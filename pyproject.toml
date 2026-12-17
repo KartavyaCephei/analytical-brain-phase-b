@@ -1,0 +1,22 @@
+[project]
+name = "cephei-phase-b"
+version = "0.1.0"
+description = "Phase B: the question flow (spec docs/specs/2026-12-17-phase-b-spec.md)"
+requires-python = ">=3.12"
+dependencies = [
+  "psycopg[binary,pool]>=3.2",
+  "python-dotenv>=1.0",
+  "babel>=2.16",
+  "langfuse>=2",
+  "pydantic>=2.8",
+  "pyyaml>=6",
+  "jsonschema>=4.23",
+  "sqlglot>=26",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

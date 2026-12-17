@@ -1,0 +1,467 @@
+# Synthetic Ossie 0.3.0.dev0 document + CEPHEI extension (fixture beta). No real entities.
+version: 0.3.0.dev0
+name: model_beta
+description: Synthetic model for fixture beta
+datasets:
+- name: flows_b
+  source:
+    kind: table
+    identifier:
+    - wh_b
+    - flows_b
+  primary_key:
+  - flow_id
+  fields:
+  - name: flow_id
+    expression:
+      sql: flow_id
+    datatype: Integer
+  - name: date_b
+    expression:
+      sql: date_b
+    datatype: Date
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        time_dimension:
+          grain: day
+  - name: entity_key
+    expression:
+      sql: entity_key
+    datatype: Integer
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          shared_dimension_id: dim_shared
+          is_primary_role: true
+  - name: channel_b
+    expression:
+      sql: channel_b
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  - name: amount_b
+    expression:
+      sql: amount_b
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        field:
+          row_filterable: true
+  - name: units_b
+    expression:
+      sql: units_b
+    datatype: Integer
+  metrics:
+  - name: measure_d
+    expression:
+      sql: SUM(amount_b)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_b
+        change_unit: pct
+        additivity: additive
+  - name: measure_e
+    expression:
+      sql: SUM(units_b)
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_b
+        null_policy: exclude
+        additivity: additive
+  - name: ratio_b
+    expression:
+      sql: SUM(amount_b) / NULLIF(SUM(units_b), 0)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        additivity: non_additive
+        ratio:
+        - measure_d
+        - measure_e
+        change_unit: pp
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_b
+        - flows_b
+      grain_keys:
+      - flow_id
+      freshness_source: column_max
+      freshness_column: date_b
+      stale_after_hours: 72
+- name: flow_lines_b
+  source:
+    kind: table
+    identifier:
+    - wh_b
+    - flow_lines_b
+  primary_key:
+  - line_id
+  fields:
+  - name: line_id
+    expression:
+      sql: line_id
+    datatype: Integer
+  - name: flow_id
+    expression:
+      sql: flow_id
+    datatype: Integer
+  - name: line_units
+    expression:
+      sql: line_units
+    datatype: Integer
+  metrics:
+  - name: measure_f
+    expression:
+      sql: SUM(line_units)
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_b
+        additivity: additive
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_b
+        - flow_lines_b
+      grain_keys:
+      - line_id
+- name: ledger_b
+  source:
+    kind: table
+    identifier:
+    - wh_b
+    - ledger_b
+  primary_key:
+  - ledger_id
+  fields:
+  - name: ledger_id
+    expression:
+      sql: ledger_id
+    datatype: Integer
+  - name: date_c
+    expression:
+      sql: date_c
+    datatype: Date
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        time_dimension:
+          grain: day
+  - name: entity_key
+    expression:
+      sql: entity_key
+    datatype: Integer
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          shared_dimension_id: dim_shared
+  - name: zone_b
+    expression:
+      sql: zone_b
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  - name: value_c
+    expression:
+      sql: value_c
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        field:
+          row_filterable: true
+  metrics:
+  - name: measure_g
+    expression:
+      sql: SUM(value_c)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_b
+        negative_baseline_mode: abs_denominator
+        additivity: additive
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_b
+        - ledger_b
+      grain_keys:
+      - ledger_id
+      freshness_source: column_max
+      freshness_column: date_c
+- name: snap_b
+  source:
+    kind: table
+    identifier:
+    - wh_b
+    - snap_b
+  primary_key:
+  - entity_key
+  - snap_date
+  fields:
+  - name: entity_key
+    expression:
+      sql: entity_key
+    datatype: Integer
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          shared_dimension_id: dim_shared
+  - name: snap_date
+    expression:
+      sql: snap_date
+    datatype: Date
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        time_dimension:
+          grain: month
+  - name: balance_b
+    expression:
+      sql: balance_b
+    datatype: Decimal
+  metrics:
+  - name: measure_h
+    expression:
+      sql: SUM(balance_b)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        additivity: semi_additive
+        semi_additive_rule: latest_snapshot
+        unit: unit_b
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_b
+        - snap_b
+      grain_keys:
+      - entity_key
+      - snap_date
+      freshness_source: column_max
+      freshness_column: snap_date
+- name: entities_b
+  source:
+    kind: table
+    identifier:
+    - wh_b
+    - entities_b
+  primary_key:
+  - entity_key
+  fields:
+  - name: entity_key
+    expression:
+      sql: entity_key
+    datatype: Integer
+  - name: entity_label
+    expression:
+      sql: entity_label
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          display_format: auto
+  - name: entity_kind
+    expression:
+      sql: entity_kind
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_b
+        - entities_b
+      grain_keys: []
+relationships:
+- name: flows_to_entities
+  from: flows_b
+  to: entities_b
+  from_columns:
+  - entity_key
+  to_columns:
+  - entity_key
+  cardinality: ManyToOne
+- name: ledger_to_entities
+  from: ledger_b
+  to: entities_b
+  from_columns:
+  - entity_key
+  to_columns:
+  - entity_key
+  cardinality: ManyToOne
+- name: snap_to_entities
+  from: snap_b
+  to: entities_b
+  from_columns:
+  - entity_key
+  to_columns:
+  - entity_key
+  cardinality: ManyToOne
+- name: flows_to_lines
+  from: flows_b
+  to: flow_lines_b
+  from_columns:
+  - flow_id
+  to_columns:
+  - flow_id
+  cardinality: OneToMany
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale:
+        babel_locale: de_DE
+        decimal_places: 1
+        null_display_label: (none_b)
+        remainder_label: rest_b
+        negative_format: parentheses
+        compact_scales:
+        - - 1000.0
+          - k_b
+        - - 1000000.0
+          - m_b
+        - - 1000000000.0
+          - g_b
+      calendar:
+        type: fiscal_month
+        fiscal_year_start_month: 4
+        fiscal_year_label: start_year
+        week_start: sun
+        timezone: Etc/GMT-3
+      warehouse_policy:
+        loader_query_budget: 200
+        loader_sampling: false
+        statement_timeout_seconds: 15
+      min_group_size: 1
+      default_view: view_b
+      stale_after_hours: 96
+      roles:
+      - name: role_b
+        access_scope: all_rows
+        allowed_views:
+        - view_b
+        - view_c
+        deny_rules:
+        - role: role_b
+          dataset:
+            parts:
+            - wh_b
+            - ledger_b
+          column: zone_b
+          op: eq
+          value_source: literal
+          values:
+          - zone_3
+      - name: role_b2
+        access_scope: all_rows
+        can_view_sql: true
+      row_grants: []
+    views:
+    - name: view_b
+      datasets:
+      - flows_b
+      - flow_lines_b
+      - entities_b
+      measures:
+      - flows_b.measure_d
+      - flows_b.measure_e
+      - flows_b.ratio_b
+      - flow_lines_b.measure_f
+      dimensions:
+      - flows_b.entity_key
+      - flows_b.channel_b
+      - entities_b.entity_label
+      - entities_b.entity_kind
+      time_dimensions:
+      - flows_b.date_b
+      ext:
+        default_time_dim: flows_b.date_b
+        default_kpis:
+        - flows_b.measure_d
+        default_time_range:
+          kind: relative
+          unit: quarter
+          n: 1
+          anchor: completed
+          calendar: fiscal
+        default_filters:
+        - filter:
+            member: flows_b.channel_b
+            op: is_not_null
+          overridable: true
+    - name: view_c
+      datasets:
+      - ledger_b
+      - entities_b
+      measures:
+      - ledger_b.measure_g
+      dimensions:
+      - ledger_b.entity_key
+      - ledger_b.zone_b
+      - entities_b.entity_label
+      time_dimensions:
+      - ledger_b.date_c
+      ext:
+        default_time_dim: ledger_b.date_c
+        default_kpis:
+        - ledger_b.measure_g
+    - name: view_d
+      datasets:
+      - snap_b
+      - entities_b
+      measures:
+      - snap_b.measure_h
+      dimensions:
+      - snap_b.entity_key
+      - entities_b.entity_kind
+      time_dimensions:
+      - snap_b.snap_date
+      ext:
+        default_time_dim: snap_b.snap_date
+        default_kpis:
+        - snap_b.measure_h

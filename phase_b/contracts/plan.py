@@ -1,0 +1,99 @@
+"""B4 output (spec 8.2)."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import model_validator
+
+from phase_b.config import LIMITS
+from phase_b.contracts.base import Contract
+from phase_b.contracts.ir import Filter, IRv1
+from phase_b.contracts.run import Purpose
+
+NotCoveredReason = Literal[
+    "detail_list_v1_1", "dependent_question_v1_1", "no_shared_dimension", "incompatible_grain",
+    "cannot_prorate_grain", "unit_mismatch", "non_additive_op", "custom_cross_fact_formula_v1_1",
+    "cross_fact_truncated_v1_1", "complex_boolean_filter_v1_1", "anti_join_v1_1",
+    "two_stage_agg_v1_1", "bucket_or_cohort_v1_1", "row_level_fact_filter_v1_1",
+    "date_diff_not_modeled", "forecast_not_supported", "action_not_supported",
+    "language_not_supported", "deferred_feature", "no_matching_member"]
+
+Route = Literal["data", "why", "explain", "catalog_overview", "distinct_values", "acknowledge",
+                "clarify", "not_covered"]
+
+
+class ClarifyOption(Contract):
+    label: str
+    ir_patch: dict
+
+
+class CrossFactCombine(Contract):
+    side_indices: list[int]
+    shared_dimensions: list[str] = []
+    ops: list[Literal["diff", "abs_diff", "pct_diff", "ratio", "sum"]] = []
+    missing_key_policy: Literal["keep_null", "zero_fill"] = "keep_null"
+    baseline_side_index: int = 1
+    row_level_requested: bool = False
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not 2 <= len(self.side_indices) <= LIMITS.max_planned_queries_per_card:
+            raise ValueError("side_indices needs 2..max_planned_queries_per_card items")
+        if self.baseline_side_index not in self.side_indices:
+            raise ValueError("baseline_side_index must be one of side_indices")
+        return self
+
+
+class DistinctValuesRequest(Contract):
+    view: str
+    dimension: str
+    filters: list[Filter] = []
+
+
+class PlannedSubQuestion(Contract):
+    sub_question_id: str
+    question_span: str
+    route: Route
+    query_plans: list[IRv1]
+    purposes: list[Purpose] = []
+    combine: CrossFactCombine | None = None
+    distinct_values: DistinctValuesRequest | None = None
+    explain_members: list[str] = []
+    clarify_question: str | None = None
+    clarify_options: list[ClarifyOption] = []
+    not_covered_reason: NotCoveredReason | None = None
+    not_covered_detail: str | None = None
+
+    @model_validator(mode="after")
+    def _check_plans(self):
+        n = len(self.query_plans)
+        if len(self.purposes) != n:
+            raise ValueError("purposes must have the same length as query_plans")
+        if self.route == "data":
+            if not 1 <= n <= LIMITS.max_planned_queries_per_card:
+                raise ValueError("data needs 1..max_planned_queries_per_card query plans")
+        elif self.route == "why":
+            if n < 1:
+                raise ValueError("why needs at least 1 query plan")
+        elif n != 0:
+            raise ValueError(f"route {self.route} takes no query plans")
+        if self.route == "not_covered" and self.not_covered_reason is None:
+            raise ValueError("not_covered needs not_covered_reason")
+        if self.route == "clarify" and (not self.clarify_question or not self.clarify_options):
+            raise ValueError("clarify needs clarify_question and at least 1 option")
+        if self.route == "distinct_values" and self.distinct_values is None:
+            raise ValueError("distinct_values needs the request")
+        return self
+
+
+class PlanOutput(Contract):
+    sub_questions: list[PlannedSubQuestion]
+    overflow_clauses: list[str] = []
+
+    @model_validator(mode="after")
+    def _check_count(self):
+        if not 1 <= len(self.sub_questions) <= LIMITS.max_sub_questions:
+            raise ValueError("sub_questions must have 1..max_sub_questions items")
+        if sum(q.route == "why" for q in self.sub_questions) > LIMITS.max_why_sub_questions:
+            raise ValueError("too many why sub-questions")
+        return self

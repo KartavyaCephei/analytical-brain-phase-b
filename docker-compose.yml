@@ -1,0 +1,13 @@
+# Local Postgres 16 + pgvector for Phase B only (its own container, port and volume).
+# Local development only: bound to 127.0.0.1; the admin login below is not a secret.
+services:
+  store:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: phase_b_admin
+      POSTGRES_PASSWORD: phase_b_admin_local
+      POSTGRES_DB: phase_b_admin
+    ports: ["127.0.0.1:55452:5432"]
+    volumes: ["phase_b_store:/var/lib/postgresql/data"]
+volumes:
+  phase_b_store: {}

@@ -1,0 +1,510 @@
+"""S1 loader (spec 4.4, 4.5): parse, refuse deferred features, run the checks, build a report.
+
+Order: Ossie validation -> document shape and CEPHEI contracts -> refusals and reference checks
+that need no warehouse statement -> checks through the runner (members, grain keys, joins,
+measures, shared dimensions). Nothing is published here; `publish` is a separate call, so any
+refusal publishes nothing. Every bad input gives a coded LoaderRefusal. Details name fields and
+counts; they never hold data values.
+"""
+from __future__ import annotations
+
+import copy
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+import psycopg
+import yaml
+from pydantic import ValidationError
+
+from phase_b.config import LIMITS
+from phase_b.contracts.ident import Ident
+from phase_b.contracts.s1_ext import (
+    DatasetExt, DimensionExt, FieldExt, MeasureExt, TenantExt, TimeDimExt, ViewSpec,
+)
+from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
+from phase_b.s1.ossie import VENDOR_NAME, validate_ossie
+from phase_b.s1.runner import ReadOnlyRunner
+
+_DIRECTION = {"higher_is_better": True, "lower_is_better": False}
+# server errors whose message names only schema objects (safe to show); all others: class only
+_SCHEMA_ERRORS = (
+    psycopg.errors.UndefinedColumn, psycopg.errors.UndefinedTable,
+    psycopg.errors.UndefinedFunction, psycopg.errors.UndefinedObject,
+    psycopg.errors.AmbiguousColumn, psycopg.errors.SyntaxError,
+    psycopg.errors.DatatypeMismatch, psycopg.errors.GroupingError,
+)
+
+
+@dataclass
+class LoadItem:
+    name: str
+    status: Literal["ok", "skipped_unverified"]
+    evidence: str
+
+
+@dataclass
+class LoadReport:
+    model: dict                      # the validated Ossie document, derived flags set
+    items: list[LoadItem] = field(default_factory=list)
+
+
+def _refuse(code: str, **detail) -> LoaderRefusal:
+    return LoaderRefusal(code, detail)
+
+
+# ---------- helpers ----------
+def _wrap(sql: str) -> str:
+    """A model expression goes in parentheses on its own lines: a `--` comment cannot hide
+    the rest of the statement."""
+    return f"(\n{sql}\n)"
+
+
+def _q(ident: Ident) -> str:
+    return ident.quoted("postgres")
+
+
+def _qcol(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+@contextmanager
+def _guard(code: str, **ctx):
+    """Turn a server error (or an unparseable model expression) into the check's own code."""
+    try:
+        yield
+    except psycopg.Error as e:
+        detail = {**ctx, "error_class": type(e).__name__}
+        if isinstance(e, _SCHEMA_ERRORS) and e.diag.message_primary:
+            detail["message"] = e.diag.message_primary
+        raise LoaderRefusal(code, detail) from None
+    except ReadOnlyViolation as e:
+        if e.code != "sql_parse_failed":
+            raise
+        raise LoaderRefusal(code, {**ctx, "error_class": "sql_parse_failed"}) from None
+
+
+def _ext(entity: dict, where: str, required: bool = True) -> dict:
+    found = [e for e in entity.get("nonportable_extensions", [])
+             if e.get("vendor_name") == VENDOR_NAME]
+    if len(found) > 1:
+        raise _refuse("cephei_ext_invalid", where=where, reason="more than one CEPHEI entry")
+    if not found:
+        if required:
+            raise _refuse("cephei_ext_missing", where=where)
+        return {}
+    return found[0]["data"]
+
+
+def _parse(model, data, where: str):
+    try:
+        return model.model_validate(data)
+    except ValidationError as e:
+        locs = sorted({".".join(str(p) for p in err["loc"]) for err in e.errors()})
+        raise _refuse("cephei_ext_invalid", where=where, fields=locs) from None
+
+
+def _only_keys(data: dict, allowed: set[str], where: str, required: set[str] = frozenset()):
+    unknown = sorted(set(data) - allowed)
+    missing = sorted(required - set(data))
+    if unknown or missing:
+        raise _refuse("cephei_ext_invalid", where=where, unknown_keys=unknown,
+                      missing_keys=missing)
+
+
+# ---------- the parsed model ----------
+class _Model:
+    def __init__(self, doc: dict):
+        self.doc = doc
+        self._document_shape()
+        data = _ext(doc, "model")
+        _only_keys(data, {"tenant", "views"}, "model", {"tenant", "views"})
+        self.tenant = _parse(TenantExt, data["tenant"], "model.tenant")
+        if not isinstance(data["views"], list):
+            raise _refuse("cephei_ext_invalid", where="model.views", reason="not a list")
+        self.views = [_parse(ViewSpec, v, "model.views") for v in data["views"]]
+        self.ds: dict[str, dict] = {}
+        self.ds_ext: dict[str, DatasetExt] = {}
+        self.fields: dict[str, dict] = {}                 # "ds.field" -> field dict
+        self.field_ext: dict[str, dict] = {}              # parsed FieldExt / DimensionExt / TimeDimExt
+        self.metrics: dict[str, dict] = {}                # "ds.metric" -> metric dict
+        self.metric_ext: dict[str, MeasureExt] = {}
+        for d in doc["datasets"]:
+            name = d["name"]
+            self.ds[name] = d
+            self.ds_ext[name] = _parse(DatasetExt, _ext(d, name), name)
+            for f in d.get("fields", []):
+                mid = f"{name}.{f['name']}"
+                self.fields[mid] = f
+                raw = _ext(f, mid, required=False)
+                _only_keys(raw, {"field", "dimension", "time_dimension"}, mid)
+                self.field_ext[mid] = {
+                    "field": _parse(FieldExt, raw["field"], mid) if "field" in raw else None,
+                    "dimension": _parse(DimensionExt, raw["dimension"], mid)
+                    if "dimension" in raw else None,
+                    "time": _parse(TimeDimExt, raw["time_dimension"], mid)
+                    if "time_dimension" in raw else None,
+                }
+            for met in d.get("metrics", []):
+                mid = f"{name}.{met['name']}"
+                self.metrics[mid] = met
+                self.metric_ext[mid] = _parse(MeasureExt, _ext(met, mid), mid)
+
+    def _document_shape(self) -> None:
+        """Duplicate names, string sources and expressions without `sql`."""
+        seen: set[str] = set()
+        for d in self.doc["datasets"]:
+            if d["name"] in seen:
+                raise _refuse("duplicate_name", kind="dataset", name=d["name"])
+            seen.add(d["name"])
+            if isinstance(d["source"], str):
+                raise _refuse("string_source_not_supported", dataset=d["name"])
+            names: set[str] = set()
+            for kind, items in (("field", d.get("fields", [])), ("metric", d.get("metrics", []))):
+                for item in items:
+                    if item["name"] in names:      # fields and metrics share one namespace
+                        raise _refuse("duplicate_name", kind=kind, dataset=d["name"],
+                                      name=item["name"])
+                    names.add(item["name"])
+                    if "sql" not in item["expression"]:
+                        raise _refuse("expression_sql_missing", dataset=d["name"],
+                                      member=item["name"])
+        rels: set[str] = set()
+        for r in self.doc.get("relationships", []):
+            if r["name"] in rels:
+                raise _refuse("duplicate_name", kind="relationship", name=r["name"])
+            rels.add(r["name"])
+
+    # --- SQL building (model expressions are always wrapped) ---
+    def table(self, ds: str) -> str:
+        return _q(self.ds_ext[ds].ident)
+
+    def expr(self, ds: str, name: str) -> str:
+        return _wrap(self.fields[f"{ds}.{name}"]["expression"]["sql"])
+
+    def projection(self, ds: str) -> str:
+        return ", ".join(f"{_wrap(f['expression']['sql'])} AS {_qcol(f['name'])}"
+                         for f in self.ds[ds].get("fields", []))
+
+
+# ---------- refusals and reference checks that need no warehouse statement ----------
+def _refuse_deferred(m: _Model) -> None:
+    t = m.tenant
+    if t.calendar.type in ("4-4-5", "4-5-4", "5-4-4"):
+        raise _refuse("deferred_feature:retail_calendar", field="calendar.type",
+                      value=t.calendar.type)
+    if t.min_group_size > 1:
+        raise _refuse("deferred_feature:k_anonymity", field="min_group_size")
+    for mid, ext in m.field_ext.items():
+        if ext["dimension"] is not None and ext["dimension"].pii == "mask":
+            raise _refuse("deferred_feature:pii_mask", field="pii", member=mid)
+    if t.warehouse_policy.max_bytes_scanned is not None:
+        raise _refuse("deferred_feature:max_bytes_scanned",
+                      field="warehouse_policy.max_bytes_scanned")
+    grants = list(t.row_grants) + [g for r in t.roles for g in r.deny_rules]
+    if any(g.value_source == "entitlement_table" for g in grants):
+        raise _refuse("deferred_feature:entitlement_rls", field="value_source=entitlement_table")
+    for r in t.roles:
+        if r.column_masks:
+            raise _refuse("deferred_feature:column_mask", field="column_masks", role=r.name)
+    for mid, ext in m.metric_ext.items():
+        if ext.semi_additive_rule in ("first", "avg"):
+            raise _refuse(f"deferred_feature:semi_additive_{ext.semi_additive_rule}",
+                          field="semi_additive_rule", member=mid)
+
+
+def _not_found(**detail) -> LoaderRefusal:
+    return LoaderRefusal("member_not_found", detail)
+
+
+def _refuse_inconsistent(m: _Model) -> None:
+    for name, d in m.ds.items():
+        ext = m.ds_ext[name]
+        if d["source"].get("identifier") != ext.ident.parts:
+            raise _refuse("ident_mismatch", dataset=name, ossie=d["source"].get("identifier"),
+                          cephei=ext.ident.parts)
+        if d.get("metrics") and not ext.grain_keys:
+            raise _refuse("grain_keys_required", dataset=name)
+        if ext.grain_keys and d.get("primary_key") and \
+                set(ext.grain_keys) != set(d["primary_key"]):
+            raise _refuse("grain_key_mismatch", dataset=name, primary_key=d["primary_key"],
+                          grain_keys=ext.grain_keys)
+        for k in [*ext.grain_keys, *d.get("primary_key", [])]:
+            if f"{name}.{k}" not in m.fields:
+                raise _not_found(dataset=name, key=k)
+        if ext.freshness_column and f"{name}.{ext.freshness_column}" not in m.fields:
+            raise _not_found(dataset=name, freshness_column=ext.freshness_column)
+    for mid, met in m.metrics.items():
+        ext = m.metric_ext[mid]
+        direction = (met.get("extended_metadata") or {}).get("desired_direction")
+        if ext.higher_is_better is not None and direction is not None \
+                and _DIRECTION.get(direction) is not ext.higher_is_better:
+            raise _refuse("direction_mismatch", member=mid,
+                          higher_is_better=ext.higher_is_better, desired_direction=direction)
+        ds = mid.split(".", 1)[0]
+        for part in ext.ratio or ():
+            if (part if "." in part else f"{ds}.{part}") not in m.metrics:
+                raise _not_found(member=mid, ratio=part)
+        for ref in list(ext.drivers) + list(ext.benchmarks):
+            if ref not in m.metrics and ref not in m.fields:
+                raise _not_found(member=mid, reference=ref)
+    for rel in m.doc.get("relationships", []):
+        for side, cols in (("from", "from_columns"), ("to", "to_columns")):
+            if rel[side] not in m.ds:
+                raise _not_found(relationship=rel["name"], dataset=rel[side])
+            for c in rel[cols]:
+                if f"{rel[side]}.{c}" not in m.fields:
+                    raise _not_found(relationship=rel["name"], dataset=rel[side], column=c)
+    view_names = {v.name for v in m.views}
+    for v in m.views:
+        for ds in v.datasets:
+            if ds not in m.ds:
+                raise _not_found(view=v.name, dataset=ds)
+        pools = ((v.measures, m.metrics), (v.dimensions, m.fields), (v.time_dimensions, m.fields))
+        for lst, pool in pools:
+            for mid in lst:
+                if mid not in pool or mid.split(".", 1)[0] not in v.datasets:
+                    raise _not_found(view=v.name, member=mid)
+        for mid in [v.ext.default_time_dim, *v.ext.alternate_time_dims]:
+            if mid not in v.time_dimensions:
+                raise _not_found(view=v.name, time_dimension=mid)
+        for mid in v.ext.default_kpis:
+            if mid not in v.measures:
+                raise _refuse("default_kpi_not_a_measure", view=v.name, member=mid)
+    t = m.tenant
+    if t.default_view is not None and t.default_view not in view_names:
+        raise _not_found(default_view=t.default_view)
+    roles = {r.name for r in t.roles}
+    known = {tuple(e.ident.parts): n for n, e in m.ds_ext.items()}
+    for r in t.roles:
+        for view in r.allowed_views or []:
+            if view not in view_names:
+                raise _not_found(role=r.name, allowed_view=view)
+        for mid in r.column_blocks:
+            if mid not in m.fields and mid not in m.metrics:
+                raise _not_found(role=r.name, column_block=mid)
+    for g in list(t.row_grants) + [g for r in t.roles for g in r.deny_rules]:
+        if g.role not in roles:
+            raise _not_found(row_grant_role=g.role)
+        ds = known.get(tuple(g.dataset.parts))
+        if ds is None:   # fail closed: a policy on nothing is a mistake
+            raise _not_found(row_grant_dataset=g.dataset.parts)
+        if f"{ds}.{g.column}" not in m.fields:
+            raise _not_found(row_grant_dataset=ds, row_grant_column=g.column)
+
+
+def _derive_row_policy(m: _Model) -> None:
+    t = m.tenant
+    touched = {tuple(g.dataset.parts) for g in t.row_grants}
+    touched |= {tuple(g.dataset.parts) for r in t.roles for g in r.deny_rules}
+    for name, d in m.ds.items():
+        _ext(d, name)["row_policy_governed"] = tuple(m.ds_ext[name].ident.parts) in touched
+
+
+# ---------- warehouse checks ----------
+class _Run:
+    """The runner with this load's effective limits (the runner itself is never changed)."""
+
+    def __init__(self, runner: ReadOnlyRunner, budget: int, timeout: int):
+        self._runner, self._budget, self._timeout = runner, budget, timeout
+
+    def __call__(self, sql: str) -> list[tuple]:
+        return self._runner.run(sql, budget=self._budget, timeout_seconds=self._timeout)
+
+
+def _limit(sample: bool) -> str:
+    return f" LIMIT {LIMITS.loader_sample_rows}" if sample else ""
+
+
+def _dups(run: _Run, table: str, exprs: list[str], not_null: bool, sample: bool) -> int:
+    """Surplus rows among repeated keys. A sample is read once (MATERIALIZED)."""
+    keys = ", ".join(f"{e} AS k{i}" for i, e in enumerate(exprs))
+    where = " WHERE " + " AND ".join(f"k{i} IS NOT NULL" for i in range(len(exprs))) \
+        if not_null else ""
+    return run(
+        f"WITH s AS MATERIALIZED (SELECT {keys} FROM {table}{_limit(sample)}) "
+        f"SELECT count(*) - (SELECT count(*) FROM (SELECT DISTINCT * FROM s{where}) d) "
+        f"FROM s{where}"
+    )[0][0]
+
+
+def _categories(run: _Run, probes: list[tuple[str, str]]) -> list[str]:
+    """pg_type.typcategory of each (table, expression); one statement."""
+    inner = ", ".join(f"(SELECT {e} FROM {t} LIMIT 1) AS x{i}" for i, (t, e) in enumerate(probes))
+    outer = ", ".join(
+        f"(SELECT typcategory::text FROM pg_type WHERE oid = pg_typeof(x{i})::oid)"
+        for i in range(len(probes)))
+    return list(run(f"SELECT {outer} FROM (SELECT {inner}) p")[0])
+
+
+def _check_members(m: _Model, run: _Run, items: list[LoadItem]) -> None:
+    for ds, d in m.ds.items():
+        fields = d.get("fields", [])
+        if not fields:
+            items.append(LoadItem(f"members:{ds}", "ok", "no declared fields"))
+            continue
+        try:
+            run(f"SELECT {m.projection(ds)} FROM {m.table(ds)} LIMIT 0")
+        except (psycopg.Error, ReadOnlyViolation) as first:
+            if isinstance(first, ReadOnlyViolation) and first.code != "sql_parse_failed":
+                raise
+            for f in fields:   # find which member fails
+                with _guard("member_not_found", member=f"{ds}.{f['name']}"):
+                    run(f"SELECT {_wrap(f['expression']['sql'])} FROM {m.table(ds)} LIMIT 0")
+            raise _not_found(dataset=ds) from None
+        items.append(LoadItem(f"members:{ds}", "ok", f"{len(fields)} field(s) resolve"))
+
+
+def _one_side_datasets(m: _Model) -> set[str]:
+    out: set[str] = set()
+    for rel in m.doc.get("relationships", []):
+        card = rel.get("cardinality", "ManyToOne")
+        if card in ("ManyToOne", "OneToOne"):
+            out.add(rel["to"])
+        if card in ("OneToMany", "OneToOne"):
+            out.add(rel["from"])
+    return out
+
+
+def _null_rows(run: _Run, table: str, expr: str, sample: bool) -> int:
+    return run(f"SELECT count(*) FILTER (WHERE k IS NULL) "
+               f"FROM (SELECT {expr} AS k FROM {table}{_limit(sample)}) s")[0][0]
+
+
+def _check_grain(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
+    one_sides = _one_side_datasets(m)
+    for ds, ext in m.ds_ext.items():
+        # NULL is refused in grain keys and in the primary key of a "one" side (dimension key);
+        # NULL foreign keys on fact tables are governed by the overlap check and null_policy.
+        null_cols = list(ext.grain_keys)
+        if ds in one_sides:
+            null_cols += [k for k in m.ds[ds].get("primary_key", []) if k not in null_cols]
+        if not null_cols:
+            continue
+        if ext.grain_keys:
+            with _guard("grain_keys_not_unique", dataset=ds):
+                dup = _dups(run, m.table(ds), [m.expr(ds, k) for k in ext.grain_keys],
+                            not_null=False, sample=sample)
+            if dup:
+                raise _refuse("grain_keys_not_unique", dataset=ds, grain_keys=ext.grain_keys,
+                              duplicates=dup)
+        for k in null_cols:
+            with _guard("grain_key_null", dataset=ds, column=k):
+                nulls = _null_rows(run, m.table(ds), m.expr(ds, k), sample)
+            if nulls:
+                raise _refuse("grain_key_null", dataset=ds, column=k, null_rows=nulls)
+        items.append(LoadItem(
+            f"grain:{ds}", "skipped_unverified" if sample else "ok",
+            f"keys {null_cols}: no duplicate and no NULL in "
+            f"{'a sample of ' if sample else ''}the table"))
+
+
+def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
+    for rel in m.doc.get("relationships", []):
+        name, card = rel["name"], rel.get("cardinality", "ManyToOne")
+        sides = {
+            "from": (rel["from"], [m.expr(rel["from"], c) for c in rel["from_columns"]]),
+            "to": (rel["to"], [m.expr(rel["to"], c) for c in rel["to_columns"]]),
+        }
+        with _guard("join_check_failed", relationship=name):
+            cats = _categories(run, [(m.table(sides["from"][0]), e) for e in sides["from"][1]]
+                               + [(m.table(sides["to"][0]), e) for e in sides["to"][1]])
+            n = len(sides["from"][1])
+            if cats[:n] != cats[n:]:
+                raise _refuse("join_check_failed", relationship=name,
+                              type_mismatch={"from": cats[:n], "to": cats[n:]})
+            one_sides = {"ManyToOne": ["to"], "OneToMany": ["from"],
+                         "OneToOne": ["from", "to"]}[card]
+            for s in one_sides:   # the "one" side must not repeat the key (fan-out)
+                ds, exprs = sides[s]
+                dup = _dups(run, m.table(ds), exprs, not_null=True, sample=sample)
+                if dup:
+                    raise _refuse("join_check_failed", relationship=name, duplicates=dup,
+                                  one_side=ds)
+            many, one = ("from", "to") if card in ("ManyToOne", "OneToOne") else ("to", "from")
+            (m_ds, m_exprs), (o_ds, o_exprs) = sides[many], sides[one]
+            keys = ", ".join(f"{e} AS k{i}" for i, e in enumerate(m_exprs))
+            names = ", ".join(f"k{i}" for i in range(len(m_exprs)))
+            notnull = " AND ".join(f"k{i} IS NOT NULL" for i in range(len(m_exprs)))
+            total, hit = run(
+                f"WITH src AS MATERIALIZED (SELECT {keys} FROM {m.table(m_ds)}{_limit(sample)}), "
+                f"mk AS (SELECT DISTINCT * FROM src WHERE {notnull}) "
+                f"SELECT count(*), count(*) FILTER (WHERE ({names}) IN "
+                f"(SELECT {', '.join(o_exprs)} FROM {m.table(o_ds)})) FROM mk"
+            )[0]
+            overlap = (hit / total) if total else 1.0
+            threshold = m.tenant.warehouse_policy.min_join_overlap
+            if overlap < threshold:
+                raise _refuse("join_check_failed", relationship=name, overlap=float(overlap),
+                              overlap_percent=float(overlap) * 100, min_overlap=threshold)
+        pct = f"{overlap * 100:.1f}%"
+        items.append(LoadItem(
+            f"join:{name}", "skipped_unverified" if sample else "ok",
+            f"same type category; no key repeats on the one side; overlap {pct}"
+            + (" (sampled)" if sample else "")))
+        if overlap < 1:   # passes the tenant threshold, but the owner should know
+            items.append(LoadItem(
+                f"join_overlap_below_100:{name}", "ok",
+                f"warning: overlap {pct} is below 100% (threshold {threshold * 100:.1f}%)"))
+
+
+def _check_measures(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
+    for mid, met in m.metrics.items():
+        ds = mid.split(".", 1)[0]
+        # sampling: proving that the SQL plans and runs is enough (no rows are read)
+        inner = f"SELECT {m.projection(ds)} FROM {m.table(ds)}" + (" LIMIT 0" if sample else "")
+        with _guard("measure_check_failed", member=mid):
+            run(f"SELECT {_wrap(met['expression']['sql'])} FROM ({inner}) t")
+        items.append(LoadItem(f"measure:{mid}", "ok", "the measure SQL runs"))
+
+
+def _check_shared_dimensions(m: _Model, run: _Run, items: list[LoadItem]) -> None:
+    used = {mid for v in m.views for mid in v.dimensions}      # only members a view uses
+    groups: dict[str, list[str]] = {}
+    for mid in sorted(used):
+        dim = m.field_ext[mid]["dimension"]
+        if dim is not None and dim.shared_dimension_id:
+            groups.setdefault(dim.shared_dimension_id, []).append(mid)
+    for sid, members in groups.items():
+        with _guard("shared_dimension_type_mismatch", shared_dimension_id=sid):
+            cats = _categories(run, [(m.table(x.split(".", 1)[0]), m.expr(*x.split(".", 1)))
+                                     for x in members])
+        if len(set(cats)) > 1:
+            raise _refuse("shared_dimension_type_mismatch", shared_dimension_id=sid,
+                          categories=dict(zip(members, cats)))
+        items.append(LoadItem(f"shared_dimension:{sid}", "ok",
+                              f"type category {cats[0]} in {len(members)} member(s)"))
+
+
+def load(path_or_doc: str | Path | dict, runner: ReadOnlyRunner) -> LoadReport:
+    """Return a LoadReport, or raise LoaderRefusal / OssieInvalid. Never publishes.
+
+    The runner's connection is closed at the end (one connection per load)."""
+    if isinstance(path_or_doc, dict):
+        doc = copy.deepcopy(path_or_doc)
+    else:
+        doc = yaml.safe_load(Path(path_or_doc).read_text(encoding="utf-8"))
+    validate_ossie(doc)
+    m = _Model(doc)
+    _refuse_deferred(m)
+    _refuse_inconsistent(m)
+
+    policy = m.tenant.warehouse_policy
+    run = _Run(runner, policy.loader_query_budget,
+               min(LIMITS.per_query_timeout_seconds, policy.statement_timeout_seconds))
+    sample = policy.loader_sampling
+    items: list[LoadItem] = []
+    try:
+        _check_members(m, run, items)
+        _check_grain(m, run, sample, items)
+        _check_joins(m, run, sample, items)
+        _check_measures(m, run, sample, items)
+        _check_shared_dimensions(m, run, items)
+    finally:
+        runner.close()
+    for v in m.views:
+        items.append(LoadItem(f"default_kpis:{v.name}", "ok",
+                              f"{len(v.ext.default_kpis)} KPI(s) are measures of the view"))
+    _derive_row_policy(m)
+    return LoadReport(model=doc, items=items)

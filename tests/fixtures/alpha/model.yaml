@@ -1,0 +1,322 @@
+# Synthetic Ossie 0.3.0.dev0 document + CEPHEI extension (fixture alpha). No real entities.
+version: 0.3.0.dev0
+name: model_alpha
+description: Synthetic model for fixture alpha
+datasets:
+- name: events_a
+  source:
+    kind: table
+    identifier:
+    - wh_a
+    - events_a
+  primary_key:
+  - event_id
+  fields:
+  - name: event_id
+    expression:
+      sql: event_id
+    datatype: Integer
+  - name: date_a
+    expression:
+      sql: date_a
+    datatype: Date
+    dimension:
+      is_time: true
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        time_dimension:
+          grain: day
+  - name: seg_id
+    expression:
+      sql: seg_id
+    datatype: Integer
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  - name: site_id
+    expression:
+      sql: site_id
+    datatype: Integer
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  - name: region_code
+    expression:
+      sql: region_code
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          allow_short_codes: true
+  - name: amount_a
+    expression:
+      sql: amount_a
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        field:
+          row_filterable: true
+  - name: qty_a
+    expression:
+      sql: qty_a
+    datatype: Integer
+  metrics:
+  - name: measure_a
+    expression:
+      sql: SUM(amount_a)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_a
+        higher_is_better: true
+        drivers:
+        - events_a.measure_b
+        additivity: additive
+  - name: measure_b
+    expression:
+      sql: SUM(qty_a)
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_a
+        additivity: additive
+  - name: ratio_a
+    expression:
+      sql: SUM(amount_a) / NULLIF(SUM(qty_a), 0)
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        additivity: non_additive
+        ratio:
+        - measure_a
+        - measure_b
+        unit: unit_a
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_a
+        - events_a
+      grain_keys:
+      - event_id
+      freshness_source: column_max
+      freshness_column: date_a
+- name: segments_a
+  source:
+    kind: table
+    identifier:
+    - wh_a
+    - segments_a
+  primary_key:
+  - seg_id
+  fields:
+  - name: seg_id
+    expression:
+      sql: seg_id
+    datatype: Integer
+  - name: seg_name
+    expression:
+      sql: seg_name
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          lookup_mode: indexed
+  - name: tier
+    expression:
+      sql: tier
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension: {}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_a
+        - segments_a
+      grain_keys: []
+- name: sites_a
+  source:
+    kind: table
+    identifier:
+    - wh_a
+    - sites_a
+  primary_key:
+  - site_id
+  fields:
+  - name: site_id
+    expression:
+      sql: site_id
+    datatype: Integer
+  - name: site_name
+    expression:
+      sql: site_name
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          pii: hide
+  - name: area
+    expression:
+      sql: area
+    datatype: String
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        dimension:
+          cardinality_cap: 100
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_a
+        - sites_a
+      grain_keys: []
+- name: event_items_a
+  source:
+    kind: table
+    identifier:
+    - wh_a
+    - event_items_a
+  primary_key:
+  - item_id
+  fields:
+  - name: item_id
+    expression:
+      sql: item_id
+    datatype: Integer
+  - name: event_id
+    expression:
+      sql: event_id
+    datatype: Integer
+  - name: item_qty
+    expression:
+      sql: item_qty
+    datatype: Integer
+  metrics:
+  - name: measure_c
+    expression:
+      sql: SUM(item_qty)
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data:
+        unit: unit_a
+        additivity: additive
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident:
+        parts:
+        - wh_a
+        - event_items_a
+      grain_keys:
+      - item_id
+relationships:
+- name: events_to_segments
+  from: events_a
+  to: segments_a
+  from_columns:
+  - seg_id
+  to_columns:
+  - seg_id
+  cardinality: ManyToOne
+- name: events_to_sites
+  from: events_a
+  to: sites_a
+  from_columns:
+  - site_id
+  to_columns:
+  - site_id
+  cardinality: ManyToOne
+- name: events_to_items
+  from: events_a
+  to: event_items_a
+  from_columns:
+  - event_id
+  to_columns:
+  - event_id
+  cardinality: OneToMany
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale:
+        babel_locale: en_US
+        decimal_places: 2
+      calendar:
+        type: gregorian
+        fiscal_year_start_month: 1
+        fiscal_year_label: end_year
+        week_start: mon
+        timezone: UTC
+      warehouse_policy:
+        loader_query_budget: 200
+        loader_sampling: false
+      min_group_size: 1
+      default_view: view_a
+      stale_after_hours: 48
+      roles:
+      - name: role_a
+        access_scope: grants
+      - name: role_all
+        access_scope: all_rows
+        can_view_sql: true
+      row_grants:
+      - role: role_a
+        dataset:
+          parts:
+          - wh_a
+          - events_a
+        column: region_code
+        op: in
+        value_source: literal
+        values:
+        - code_1
+        - code_2
+    views:
+    - name: view_a
+      datasets:
+      - events_a
+      - segments_a
+      - sites_a
+      - event_items_a
+      measures:
+      - events_a.measure_a
+      - events_a.measure_b
+      - events_a.ratio_a
+      - event_items_a.measure_c
+      dimensions:
+      - events_a.region_code
+      - segments_a.seg_name
+      - segments_a.tier
+      - sites_a.site_name
+      - sites_a.area
+      time_dimensions:
+      - events_a.date_a
+      ext:
+        default_time_dim: events_a.date_a
+        default_kpis:
+        - events_a.measure_a
