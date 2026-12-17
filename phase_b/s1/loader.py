@@ -8,6 +8,7 @@ counts; they never hold data values.
 """
 from __future__ import annotations
 
+import math
 import copy
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -284,6 +285,10 @@ def _refuse_inconsistent(m: _Model) -> None:
         for mid in r.column_blocks:
             if mid not in m.fields and mid not in m.metrics:
                 raise _not_found(role=r.name, column_block=mid)
+    for r in t.roles:
+        for g in r.deny_rules:       # a rule applies to the role it is listed under (L9)
+            if g.role != r.name:
+                raise _refuse("deny_rule_role_mismatch", listed_role=r.name, rule_role=g.role)
     for g in list(t.row_grants) + [g for r in t.roles for g in r.deny_rules]:
         if g.role not in roles:
             raise _not_found(row_grant_role=g.role)
@@ -438,7 +443,7 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
             if overlap < threshold:
                 raise _refuse("join_check_failed", relationship=name, overlap=float(overlap),
                               overlap_percent=float(overlap) * 100, min_overlap=threshold)
-        pct = f"{overlap * 100:.1f}%"
+        pct = _pct(overlap)
         items.append(LoadItem(
             f"join:{name}", "skipped_unverified" if sample else "ok",
             f"same type category; no key repeats on the one side; overlap {pct}"
@@ -447,6 +452,13 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
             items.append(LoadItem(
                 f"join_overlap_below_100:{name}", "ok",
                 f"warning: overlap {pct} is below 100% (threshold {threshold * 100:.1f}%)"))
+
+
+def _pct(overlap: float) -> str:
+    """Percent text; a value below 1 never prints as 100.0% (floors to 2 decimals instead)."""
+    if overlap < 1 and round(overlap * 100, 1) >= 100.0:
+        return f"{math.floor(overlap * 10000) / 100:.2f}%"
+    return f"{overlap * 100:.1f}%"
 
 
 def _check_measures(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:

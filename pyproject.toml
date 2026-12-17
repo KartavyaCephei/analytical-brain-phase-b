@@ -12,6 +12,7 @@ dependencies = [
   "pyyaml>=6",
   "jsonschema>=4.23",
   "sqlglot>=26",
+  "fastembed>=0.10.0",
 ]
 
 [dependency-groups]

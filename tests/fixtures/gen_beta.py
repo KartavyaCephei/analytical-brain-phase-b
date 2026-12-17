@@ -10,8 +10,10 @@ import psycopg
 from phase_b.db import migrate
 from tests.fixtures import reader
 
-DBNAME = "fixture_beta_test"
-READER = "fixture_reader_beta"
+from tests.fixtures.runid import RUN
+
+DBNAME = f"fixture_beta_test_{RUN}"
+READER = f"fixture_reader_beta_{RUN}"
 SEED = 2702
 N_FLOWS = 3000
 N_LEDGER = 2000

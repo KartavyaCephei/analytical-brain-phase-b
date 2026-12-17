@@ -31,6 +31,12 @@ LANGFUSE_ENABLED = bool(
 MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
 
+# v1 is English-only (owner decision). Used by the S2 short-code rule (spec 5.2 step 4).
+ENGLISH_STOP_WORDS = frozenset(
+    "a an and are as at be by do for from go he i if in is it me my no not of on or so the to "
+    "up us we".split())
+
+
 @dataclass(frozen=True)
 class Limits:
     # spec 7.2
@@ -63,9 +69,9 @@ class Limits:
     max_wall_clock_seconds: int = 45
     per_query_timeout_seconds: int = 10
     rrf_k: int = 60
-    # provisional; re-measured on both fixtures in Step 2
+    # provisional; re-calibrated on the real client model in Step 7
     small_catalog_max_members: int = 120
-    not_covered_min_cosine: float = 0.30
+    not_covered_min_cosine: float = 0.70
     # spec 4.5 loader checks (Step 1)
     loader_sample_rows: int = 1000      # rows per sampled check when loader_sampling is true
     session_ttl_minutes: int = 30

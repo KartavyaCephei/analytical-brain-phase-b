@@ -1,0 +1,141 @@
+"""B3: retrieval (spec 5.2). Policy first, three searches, RRF (orders only), S2 scan,
+S3 examples, one hop, small-catalog rule, cosine gate.
+
+Tenant scope: the index functions open or join the tenant scope themselves (index.scope);
+row-level security isolates tenants, and the allowed member set is in every SQL WHERE."""
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from phase_b.config import LIMITS
+from phase_b.contracts.pack import ContextPack, Normalized, PackMember
+from phase_b.contracts.user import UserContext
+from phase_b.index import cards, policy, s2, s3
+
+VENDOR = "CEPHEI"
+SEARCH_K = 20
+
+
+def rrf(lists: list[list[str]], k: int = LIMITS.rrf_k) -> dict[str, float]:
+    """Reciprocal rank fusion: score = sum 1/(k + rank), rank from 1. Orders only."""
+    scores: dict[str, float] = {}
+    for items in lists:
+        for rank, item in enumerate(items, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+    return scores
+
+
+def _views(model: dict) -> list[dict]:
+    for e in model.get("nonportable_extensions", []):
+        if e.get("vendor_name") == VENDOR:
+            return e["data"].get("views", [])
+    return []
+
+
+def _kinds(view: dict) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, kind in (("measures", "measure"), ("dimensions", "dimension"),
+                      ("time_dimensions", "time_dimension")):
+        for m in view.get(key, []):
+            out[m] = kind
+    return out
+
+
+def _hop(model: dict, chosen: set[str], allowed: set[str], views_ok: set[str] | None = None,
+         ) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    """Return ({member_id: (kind, view)}, views) added by one hop from `chosen`. Only views in
+    `views_ok` (when given) are used or named."""
+    views_hit, added = [], {}
+    rels = model.get("relationships", [])
+    for v in _views(model):
+        if views_ok is not None and v["name"] not in views_ok:
+            continue
+        kinds = _kinds(v)
+        if not chosen & set(kinds):
+            continue
+        views_hit.append(v["name"])
+        ext = v.get("ext", {})
+        cand: dict[str, str] = {}
+        if ext.get("default_time_dim"):
+            cand[ext["default_time_dim"]] = "time_dimension"
+        for df in ext.get("default_filters", []):
+            mem = df.get("filter", {}).get("member")
+            if mem:
+                cand[mem] = kinds.get(mem, "dimension")
+        in_view = set(v.get("datasets", []))
+        for r in rels:
+            if r["from"] in in_view and r["to"] in in_view:
+                for ds, cols in ((r["from"], r["from_columns"]), (r["to"], r["to_columns"])):
+                    for c in cols:
+                        cand.setdefault(f"{ds}.{c}", kinds.get(f"{ds}.{c}", "key"))
+        for mem, kind in cand.items():
+            if mem in allowed and mem not in chosen and mem not in added:
+                added[mem] = (kind, v["name"])
+    return added, views_hit
+
+
+def _refuse(reason: str, **kw) -> ContextPack:
+    return ContextPack(not_covered=True, reason=reason, **kw)
+
+
+def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
+             norm: Normalized, embed_fn, *, session_ir_active: bool = False) -> ContextPack:
+    if not norm.script_ok:
+        return _refuse("language_not_supported")
+    allowed = policy.allowed_members(model, user)
+    if not allowed:
+        return _refuse("no_allowed_members")
+
+    qvec = embed_fn([norm.text])[0]
+    vec = cards.vector_search(conn, tenant_id, version, qvec, allowed, SEARCH_K)
+    fts = cards.fts_search(conn, tenant_id, version, norm.text, allowed, SEARCH_K)
+    exact = cards.exact_search(conn, tenant_id, version, norm.text, allowed)
+    top_cosine = max((c for _, c in vec), default=None)
+
+    ranked = {"vector": [m for m, _ in vec], "fts": [m for m, _ in fts], "exact": list(exact)}
+    scores = rrf(list(ranked.values()), LIMITS.rrf_k)
+    signals: dict = {"top_cosine": top_cosine, "members": {}}
+    for name, items in ranked.items():
+        for rank, m in enumerate(items, start=1):
+            signals["members"].setdefault(m, {})[name] = rank
+
+    allowed_views = policy.allowed_views(model, user)
+    n_members = sum(1 for m in allowed if not m.startswith("view:"))   # views are not counted
+    whole = n_members <= LIMITS.small_catalog_max_members
+    if (not whole and not session_ir_active
+            and (top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)):
+        return _refuse("no_matching_member", top_cosine=top_cosine, signals=signals)
+
+    kinds: dict[str, tuple[str, str | None]] = {m: ("view", m[5:]) for m in allowed
+                                                 if m.startswith("view:")}
+    mviews = policy.member_views(model, user)       # views in which the user may see a member
+    for v in _views(model):
+        for m, kind in _kinds(v).items():
+            if v["name"] in mviews.get(m, []):
+                kinds.setdefault(m, (kind, v["name"]))
+
+    order = sorted(scores, key=lambda m: (-scores[m], m))
+    sources = {m: list(signals["members"][m]) for m in order}
+    if whole:
+        rest = sorted(allowed - set(order))
+        for m in rest:
+            sources[m] = []
+        order += rest
+        for m in order:
+            sources[m] = sources[m] + ["whole_catalog"]
+        chosen = set(order)
+    else:
+        chosen = set(order)
+
+    added, views = _hop(model, chosen, allowed, allowed_views)
+    members = [PackMember(member_id=m, kind=kinds.get(m, ("member", None))[0],
+                          view=kinds.get(m, ("member", None))[1],
+                          score=scores.get(m, 0.0), sources=sources[m]) for m in order]
+    members += [PackMember(member_id=m, kind=k, view=v, score=0.0, sources=["hop"])
+                for m, (k, v) in sorted(added.items())]
+
+    values = [asdict(h) for h in
+              s2.scan(conn, tenant_id, version, norm.text, norm.code_tokens, model, user)]
+    examples = s3.search(conn, tenant_id, version, qvec, model, user, LIMITS.max_approved_examples)
+    return ContextPack(members=members, values=values, examples=examples, views=views,
+                       whole_catalog=whole, top_cosine=top_cosine, signals=signals)

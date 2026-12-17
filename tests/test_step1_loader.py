@@ -1001,3 +1001,15 @@ def test_null_in_a_fact_foreign_key_is_accepted(fx):
     assert nulls > 0, "the fixture has NULL foreign keys on the fact table"
     report = load(fx.model, _runner(fx))
     assert {i.status for i in report.items} == {"ok"}
+
+
+def test_deny_rule_whose_role_differs_from_the_role_it_is_listed_under_is_refused(fx):
+    doc = _doc(fx)
+    roles = h.tenant(doc)["roles"]
+    for role in roles:
+        role["deny_rules"] = []
+    rule = _grant(doc, fx.meta["extra_table"], fx.meta["extra_col"], values=["value_1"])
+    rule["role"] = roles[1]["name"]
+    roles[0]["deny_rules"] = [rule]                      # listed under roles[0], names roles[1]
+    err = _refusal(fx, doc, "deny_rule_role_mismatch")
+    assert err.detail == {"listed_role": roles[0]["name"], "rule_role": roles[1]["name"]}

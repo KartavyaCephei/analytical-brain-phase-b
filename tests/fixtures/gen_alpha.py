@@ -10,8 +10,10 @@ import psycopg
 from phase_b.db import migrate
 from tests.fixtures import reader
 
-DBNAME = "fixture_alpha_test"
-READER = "fixture_reader_alpha"
+from tests.fixtures.runid import RUN
+
+DBNAME = f"fixture_alpha_test_{RUN}"
+READER = f"fixture_reader_alpha_{RUN}"
 SEED = 1701
 N_EVENTS = 3000
 

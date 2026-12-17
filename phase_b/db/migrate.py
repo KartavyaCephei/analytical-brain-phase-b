@@ -1,6 +1,7 @@
 """Create, migrate and drop Phase B databases."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import psycopg
@@ -18,9 +19,12 @@ def _dsn_for(admin_dsn: str, dbname: str) -> str:
     return make_conninfo(**params)
 
 
+_THROWAWAY = re.compile(r"(phase_b_test|fixture_alpha_test|fixture_beta_test)_[0-9a-f]{8}")
+
+
 def _refuse_unless_droppable(admin_dsn: str, dbname: str) -> None:
-    allowed = {"phase_b_test", config.DEV_DB, "fixture_alpha_test", "fixture_beta_test"}
-    if dbname not in allowed or dbname == conninfo_to_dict(admin_dsn).get("dbname"):
+    ok = dbname == config.DEV_DB or _THROWAWAY.fullmatch(dbname)
+    if not ok or dbname == conninfo_to_dict(admin_dsn).get("dbname"):
         raise ValueError(f"refusing to drop {dbname!r}")
 
 

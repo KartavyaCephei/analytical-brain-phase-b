@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TABLES = {
     "model_versions", "member_cards", "value_index", "approved_questions",
     "session_turns", "result_cache", "clarify_state", "security_audit",
-    "trace_turn", "trace_span", "gateway_audit",
+    "trace_turn", "trace_span", "gateway_audit", "s2_routes",
 }
 
 
@@ -155,7 +155,7 @@ def test_config_defaults_present():
         max_tool_steps=6, max_llm_calls=8, max_tokens=30000,
         max_wall_clock_seconds=45, per_query_timeout_seconds=10, rrf_k=60,
         session_ttl_minutes=30, clarify_ttl_minutes=30,
-        small_catalog_max_members=120, not_covered_min_cosine=0.30,
+        small_catalog_max_members=120, not_covered_min_cosine=0.70,
         max_approved_examples=3, min_value_match_length=3, short_code_length=2,
     )
     actual = {k: getattr(config.LIMITS, k, "MISSING") for k in expected}
@@ -277,8 +277,12 @@ def test_drop_guard_allows_only_the_throwaway_databases(monkeypatch):
         raise AssertionError("connected")
 
     monkeypatch.setattr(psycopg, "connect", no_connect)
-    for name in ("phase_b_test", config.DEV_DB, "fixture_alpha_test", "fixture_beta_test"):
+    for name in (config.DEV_DB, "phase_b_test_0a1b2c3d", "fixture_alpha_test_deadbeef",
+                 "fixture_beta_test_12345678"):
         migrate._refuse_unless_droppable(config.ADMIN_DSN, name)  # must not raise
-    for name in ("fixture_alpha", "fixture_beta", "fixture_test", "cephei", "postgres"):
+    for name in ("phase_b_test", "phase_b_test_x", "phase_b_test_0a1b2c3d_extra",
+                 "xphase_b_test_0a1b2c3d", "phase_b_test_0A1B2C3D", "phase_b_test_0a1b2c3d\n",
+                 "fixture_alpha_test", "fixture_beta_test",
+                 "fixture_alpha", "fixture_beta", "fixture_test", "cephei", "postgres"):
         with pytest.raises(ValueError):
             migrate._refuse_unless_droppable(config.ADMIN_DSN, name)

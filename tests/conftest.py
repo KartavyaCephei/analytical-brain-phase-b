@@ -1,4 +1,5 @@
-"""Fixtures for Phase B tests. Use only the throw-away database phase_b_test."""
+"""Fixtures for Phase B tests. Throw-away databases only: every name carries a per-run id.
+One test run at a time: a session advisory lock (tests/fixtures/lock.py)."""
 from __future__ import annotations
 
 import secrets
@@ -12,8 +13,22 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from phase_b import config
 from phase_b.db import connect, migrate
 
-TEST_DB = "phase_b_test"
+from tests.fixtures import lock
+from tests.fixtures.runid import RUN
+
+TEST_DB = f"phase_b_test_{RUN}"
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _one_run_at_a_time():
+    conn = lock.try_acquire(config.ADMIN_DSN)
+    if conn is None:
+        pytest.exit("another Phase B test run is active", returncode=3)
+    try:
+        yield
+    finally:
+        conn.close()
 
 
 def admin_conn_to(dbname: str, autocommit: bool = True) -> psycopg.Connection:

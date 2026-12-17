@@ -1,0 +1,221 @@
+"""Policy helpers shared by S2, S3 and B3: which views, members and values a user may see.
+
+`model` is a published S1 manifest / model document (dict) or a `ModelInfo`. Member ids are
+"<dataset>.<name>"; a view has the id "view:<name>". The policy filter always runs before any
+scoring (spec 5.2 step 1).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from phase_b.contracts.s1_ext import DimensionExt
+from phase_b.contracts.user import UserContext
+from phase_b.s1 import loader
+
+NON_EQUALITY_OPS = frozenset({"neq", "not_in", "gte", "lte", "between"})
+
+
+def view_member_id(view_name: str) -> str:
+    return f"view:{view_name}"
+
+
+class ModelInfo:
+    """Read-only view of a model document: members, dimensions, views, grants."""
+
+    def __init__(self, doc: dict):
+        doc = {k: v for k, v in doc.items() if not k.startswith("_")}   # e.g. _load_report
+        self.doc = doc
+        m = loader._Model(doc)
+        self._m = m
+        self.tenant = m.tenant
+        self.views = {v.name: v for v in m.views}
+        self.roles = {r.name: r for r in m.tenant.roles}
+        self.datasets = list(m.ds)
+        self.dataset_of_ident = {tuple(e.ident.parts): name for name, e in m.ds_ext.items()}
+        self.kinds: dict[str, str] = {}
+        self.dim_ext: dict[str, DimensionExt] = {}
+        for mid in m.metrics:
+            self.kinds[mid] = "measure"
+        for mid, fe in m.field_ext.items():
+            is_time = fe["time"] is not None or \
+                bool((m.fields[mid].get("dimension") or {}).get("is_time"))
+            if is_time:
+                self.kinds[mid] = "time_dimension"
+            elif fe["dimension"] is not None:
+                self.kinds[mid] = "dimension"
+            if fe["dimension"] is not None:
+                self.dim_ext[mid] = fe["dimension"]
+        self.member_views: dict[str, list[str]] = {}
+        for v in m.views:
+            for mid in (*v.measures, *v.dimensions, *v.time_dimensions):
+                self.member_views.setdefault(mid, []).append(v.name)
+        # grants per dataset (names): row grants and deny rules
+        self.grants_by_ds: dict[str, list] = {}
+        self.deny_by_ds: dict[str, list] = {}
+        for g in m.tenant.row_grants:
+            self.grants_by_ds.setdefault(self.dataset_of_ident[tuple(g.dataset.parts)], []).append(g)
+        for r in m.tenant.roles:
+            for g in r.deny_rules:
+                self.deny_by_ds.setdefault(self.dataset_of_ident[tuple(g.dataset.parts)], []).append(g)
+
+    # --- members ---
+    def field(self, member_id: str) -> dict | None:
+        return self._m.fields.get(member_id) or self._m.metrics.get(member_id)
+
+    def view_members(self, view: str) -> list[str]:
+        v = self.views[view]
+        return [*v.measures, *v.dimensions, *v.time_dimensions]
+
+    def dataset_of(self, member_id: str) -> str:
+        return member_id.split(".", 1)[0]
+
+    # --- helpers for S2 ---
+    def table(self, ds: str) -> str:
+        return self._m.table(ds)
+
+    def expr(self, member_id: str) -> str:
+        ds, name = member_id.split(".", 1)
+        return self._m.expr(ds, name)
+
+    def governed(self, ds: str) -> bool:
+        return ds in self.grants_by_ds or ds in self.deny_by_ds
+
+
+_CACHE: list[tuple[dict, ModelInfo]] = []
+
+
+def get_model(model) -> ModelInfo:
+    if isinstance(model, ModelInfo):
+        return model
+    for doc, info in _CACHE:
+        if doc is model:
+            return info
+    info = ModelInfo(model)
+    _CACHE.append((model, info))
+    del _CACHE[:-8]
+    return info
+
+
+# ---------- users: ONE pure resolver (spec 16, amendment 6, "Role scope") ----------
+# No database access. S2, S3, B3 and (Step 3b) rls.py all take policy decisions from here.
+AccessKind = Literal["UNRESTRICTED", "ALL_ROWS", "GRANTS", "DENIED"]
+
+
+@dataclass(frozen=True)
+class Predicate:
+    key: str                     # "<dataset>.<column>"
+    op: str
+    values: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Access:
+    kind: AccessKind             # UNRESTRICTED: dataset not governed; ALL_ROWS; GRANTS; DENIED
+    predicates: tuple[Predicate, ...] = ()    # GRANTS: OR of these
+    denies: tuple = ()           # deny rules of ALL the user's roles on the dataset (ANDed)
+    blocked: frozenset[str] = frozenset()     # column blocks of ALL the user's roles (ANDed)
+
+
+def _user_roles(info: ModelInfo, user: UserContext) -> list:
+    return [info.roles[n] for n in dict.fromkeys(user.roles) if n in info.roles]
+
+
+def _live(info: ModelInfo, role) -> bool:
+    """A grants role without any row grant sees nothing at all; all_rows always counts."""
+    return role.access_scope == "all_rows" or any(g.role == role.name for g in info.tenant.row_grants)
+
+
+def _eligible(info: ModelInfo, user: UserContext, view: str) -> list:
+    """Roles that count for `view`: allowed_views None, or containing it ([] = zero views)."""
+    return [r for r in _user_roles(info, user)
+            if _live(info, r) and (r.allowed_views is None or view in r.allowed_views)]
+
+
+def _values(g, user: UserContext) -> frozenset[str]:
+    if g.value_source == "literal":
+        return frozenset(str(v) for v in g.values)
+    if g.value_source == "user_attribute":
+        return frozenset(str(v) for v in user.attributes.get(g.attribute or "", []))
+    return frozenset()
+
+
+def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
+    """Row access of `user` on `dataset` through `view`.
+
+    1. eligible roles: allowed_views is None or contains the view;
+    2. per eligible role on a governed dataset: all_rows = all rows; grants = OR of that role's
+       grants on the dataset, none = FALSE;
+    3. OR across eligible roles; none gives access = DENIED (also when no role is eligible);
+    4. deny rules and column blocks of ALL the user's roles are ANDed (never weakened);
+    5. an ungoverned dataset is UNRESTRICTED for an eligible user."""
+    info = get_model(model)
+    roles = _user_roles(info, user)
+    names = {r.name for r in roles}
+    blocked = frozenset(b for r in roles for b in r.column_blocks)
+    denies = tuple(g for g in info.deny_by_ds.get(dataset, []) if g.role in names)
+    eligible = _eligible(info, user, view)
+    if not eligible or view not in info.views:
+        return Access("DENIED", (), denies, blocked)
+    if not info.governed(dataset):
+        return Access("UNRESTRICTED", (), denies, blocked)
+    if any(r.access_scope == "all_rows" for r in eligible):
+        return Access("ALL_ROWS", (), denies, blocked)
+    elig = {r.name for r in eligible}
+    preds = tuple(Predicate(f"{dataset}.{g.column}", g.op, _values(g, user))
+                  for g in info.grants_by_ds.get(dataset, []) if g.role in elig)
+    return Access("GRANTS" if preds else "DENIED", preds, denies, blocked)
+
+
+def allowed_views(model, user: UserContext) -> set[str]:
+    info = get_model(model)
+    return {v for v in info.views if _eligible(info, user, v)}
+
+
+def member_views(model, user: UserContext) -> dict[str, list[str]]:
+    """{member id: allowed views (model order) in which the user may see it}. A member is
+    visible when an allowed view that contains it gives access to its dataset and no role blocks
+    it."""
+    info = get_model(model)
+    out: dict[str, list[str]] = {}
+    for v in info.views:
+        if not _eligible(info, user, v):
+            continue
+        for m in info.view_members(v):
+            acc = resolve(info, user, v, info.dataset_of(m))
+            if acc.kind != "DENIED" and m not in acc.blocked:
+                out.setdefault(m, []).append(v)
+    return out
+
+
+def allowed_members(model, user: UserContext) -> set[str]:
+    """Visible member ids plus the ids of the allowed views ("view:<name>")."""
+    info = get_model(model)
+    return set(member_views(info, user)) | {view_member_id(v) for v in allowed_views(info, user)}
+
+
+def value_predicates(model, user: UserContext, dimension_id: str,
+                     ) -> list[tuple[str, frozenset[str]]] | None:
+    """How a dimension's values are limited for the user: None = no limit; else the list of
+    (grant column key, allowed values) to OR against a value's policy tags ([] = no value).
+    A view whose dataset has deny rules gives nothing (fail closed: those dimensions are live)."""
+    info = get_model(model)
+    ds = info.dataset_of(dimension_id)
+    preds: list[tuple[str, frozenset[str]]] = []
+    for v in member_views(info, user).get(dimension_id, []):
+        acc = resolve(info, user, v, ds)
+        if acc.denies:
+            continue
+        if acc.kind in ("UNRESTRICTED", "ALL_ROWS"):
+            return None
+        preds += [(p.key, p.values) for p in acc.predicates if p.op in ("eq", "in")]
+    return preds
+
+
+def value_visible(policy_tags: dict | None, model, user: UserContext, dimension_id: str) -> bool:
+    """Is a value of `dimension_id` (with these policy tags) visible to the user?"""
+    preds = value_predicates(model, user, dimension_id)
+    if preds is None:
+        return True
+    tags = policy_tags or {}
+    return any(vals & {str(t) for t in tags.get(key, [])} for key, vals in preds)

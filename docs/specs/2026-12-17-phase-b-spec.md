@@ -1025,6 +1025,16 @@ class TurnResponse(BaseModel):
    - `member_not_found` (also for relationships, views, grants and other references);
    - `forbidden_function`, `statement_timeout`, `read_only_violation`, `sql_parse_failed`;
    - `join_overlap_below_100` (a warning, not a refusal).
+6. **Step 2 owner decisions:**
+   - `not_covered_min_cosine = 0.70`. It is provisional: measured on the two synthetic fixtures, and re-calibrated on the real client model in Step 7.
+   - **No grant = sees nothing (fail closed).** On a governed dataset (`row_policy_governed = true`), a user whose roles all have `access_scope = "grants"` and no `row_grants` entry for that dataset sees nothing from it: 0 S2 values, 0 lookup values, 0 rows. Unrestricted access (minus deny rules) needs an explicit `access_scope = "all_rows"`. Grants across roles combine with OR per dataset. Ungoverned datasets are controlled only by `allowed_views` and `column_blocks`.
+   - **Confirmed by the owner:** in v1, any dataset with a deny rule (also `eq` / `in` deny rules) uses the `live` lookup, not S2. This is broader than 5.3 (which names only non-equality grants). It is safe (fails closed), but it costs some search recall on such datasets.
+   - **Role scope (owner, N1):** row access is resolved for each `(view, dataset)` by one policy resolver:
+     1. The eligible roles are those with `allowed_views` = None or containing the view. `[]` means zero views.
+     2. For each eligible role: `all_rows` gives all rows of the dataset for that role; `grants` gives the OR of that role's grants on the dataset, and none means FALSE.
+     3. The eligible roles combine with OR. If none gives access, the result is DENIED.
+     4. Deny rules and column blocks of **all** the user's roles are ANDed (L9).
+     5. A value or member is visible if at least one allowed view that contains it gives access. S2, S3, B3 and Step 3b `rls.py` all use this one resolver.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 

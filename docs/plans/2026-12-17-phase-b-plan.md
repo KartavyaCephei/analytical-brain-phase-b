@@ -195,6 +195,8 @@ No production code is written here. The work is test scripts in `tests/gate_engi
 ## Step 3: Engine and gateway
 Three sub-steps. Each one is committed separately.
 
+**Step 3 note N5 (from Step 2 review, owner 17 Dec):** time filters in approved S3 examples are not yet checked against user policy (marked at `phase_b/index/s3.py:93`).
+
 ### 3a: Gateway (B9) and cache (S5)
 **Files**
 - `phase_b/gateway/guard.py`: the sqlglot AST check (read-only), the allowlist, the dialect row limit on the outermost SELECT.
@@ -269,6 +271,10 @@ Six sub-steps, in order. Each one is committed separately.
 - `phase_b/flow/b0_auth.py`: verifies the signed JWT → `UserContext`. Expired token or invalid signature → refused + a `security_audit` row. It includes a test-token minter used only by the Step 7 test UI (test role table).
 - `phase_b/flow/b1_load.py`: loads the tenant settings, the published `model_version`, the resolved policies + `policy_hash`, and the S4 session.
 - Tests: valid token → `UserContext`; expired → refused + audit; bad signature → refused + audit; B1 attaches `policy_hash` (not None) before B3; B1 loads the latest published version.
+
+**Step 4a notes (from Step 2 review, owner 17 Dec):**
+- Measure partial-name recall (spec §13) together with `get_dimension_values` (`pg_trgm`). Cover both partial dimension values and partial member names.
+- `small_catalog_max_members = 120` and `not_covered_min_cosine = 0.70` stay provisional until the Step 7 real-data calibration.
 
 **Commit:** `Phase B step 4a: provider-agnostic LLM interface, SDK test adapter, B4 plan`
 
@@ -382,6 +388,7 @@ Six sub-steps, in order. Each one is committed separately.
   - The admin DSN stays strictly out of the runtime API and the `phase_b_app` config. It is used only by the offline admin CLI and the migration tooling.
   - Checkpoints are matched by an exact prefix check: `starts_with(thread_id, %s || ':')` with the tenant id as a parameter. Never an unescaped `LIKE`.
   - An empty `tenant_id` is refused.
+  - The tables cleared include `s2_routes` (added by migration 003 in Step 2), as well as every other tenant table.
   - The row counts are asserted after the deletion.
 - `phase_b/cli.py`: a thin admin CLI for F3 (approve / retire candidates), F4/F5 (replay, publish, logged override) and `delete_tenant`.
 - The `delete_tenant` test also checks: the `PostgresSaver` checkpoints whose `thread_id` starts with `{tenant_id}:` are removed; the Langfuse tag-deletion call is made (mocked); `deletion_log` has one row with no client value.
