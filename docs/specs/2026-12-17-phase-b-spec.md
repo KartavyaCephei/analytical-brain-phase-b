@@ -1059,6 +1059,10 @@ class TurnResponse(BaseModel):
    - Without the field, the existing `grain_keys_not_unique` refusal is unchanged.
    - NULL grain keys are still refused (`grain_key_null`, amendment 2), also when the field is set.
    - Every answer that uses such a dataset discloses it in `HowMade`: "includes N rows that share a grain key with another row, kept as stored". Requirement for Step 4f (B14); not built in Step 1b.
+9. **Loader statement timeout (owner decision, 18 Dec 2026):**
+   - The S1 loader (4.5) has its own per-statement limit in config: `loader_statement_timeout_seconds = 300`. Full-table checks (amendment 8, sampling off) need more than the question-time limit.
+   - The loader's timeout is `min(loader_statement_timeout_seconds, tenant.warehouse_policy.statement_timeout_seconds)`. It no longer uses `per_query_timeout_seconds`.
+   - Question-time queries (section 6 / 7.2) are unchanged: `per_query_timeout_seconds = 10`.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 

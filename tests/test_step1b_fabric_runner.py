@@ -203,6 +203,25 @@ def test_connect_error_is_scrubbed(monkeypatch):
     assert ei.value.__cause__ is None and ei.value.__suppress_context__
 
 
+def test_failed_connect_is_not_counted_as_a_statement(monkeypatch):
+    calls = {"n": 0}
+
+    def flaky(cs, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise fabric_runner.pyodbc.Error("FA004", "sign-in failed")
+        return _Conn(cs=cs, **kw)
+
+    monkeypatch.setattr(fabric_runner.pyodbc, "connect", flaky)
+    r = FabricReadOnlyRunner(_settings(), budget=1)
+    with pytest.raises(LoaderRefusal) as ei:
+        r.run("SELECT 1")
+    assert ei.value.code == "fabric_connect_failed"
+    assert r.statements == 0 and r.log == []        # nothing reached the warehouse
+    assert r.run("SELECT 1") == [(1,), (2,)]        # the budget of 1 is still available
+    assert r.statements == 1 and len(r.log) == 1
+
+
 def test_query_error_is_scrubbed_and_typed(fake, monkeypatch):
     def execute(self, sql, *params):
         raise fabric_runner.pyodbc.Error("42S22", f"Invalid column; PWD={SECRET}; UID=reader@example.test")

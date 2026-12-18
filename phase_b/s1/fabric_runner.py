@@ -187,10 +187,10 @@ class FabricReadOnlyRunner:
             raise LoaderBudgetExceeded({"budget": effective})
         timeout = self.timeout_seconds if timeout_seconds is None \
             else min(self.timeout_seconds, timeout_seconds)
+        conn = self._connection()       # a failed sign-in sends nothing: not counted
         self.statements += 1
         self.log.append(sql)
         self.timeouts_used.add(timeout)
-        conn = self._connection()
         conn.timeout = timeout          # the per-statement timeout, in seconds
         cursor = conn.cursor()
         try:

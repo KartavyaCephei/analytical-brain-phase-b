@@ -560,7 +560,7 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
 
     policy = m.tenant.warehouse_policy
     run = _Run(runner, policy.loader_query_budget,
-               min(LIMITS.per_query_timeout_seconds, policy.statement_timeout_seconds))
+               min(LIMITS.loader_statement_timeout_seconds, policy.statement_timeout_seconds))
     sample = policy.loader_sampling
     items: list[LoadItem] = []
     try:

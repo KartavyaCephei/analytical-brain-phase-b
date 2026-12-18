@@ -74,6 +74,9 @@ class Limits:
     not_covered_min_cosine: float = 0.70
     # spec 4.5 loader checks (Step 1)
     loader_sample_rows: int = 1000      # rows per sampled check when loader_sampling is true
+    # spec 16 amendment 9: the S1 loader's own per-statement cap (full-table checks);
+    # question-time queries keep per_query_timeout_seconds
+    loader_statement_timeout_seconds: int = 300
     session_ttl_minutes: int = 30
     clarify_ttl_minutes: int = 30
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time

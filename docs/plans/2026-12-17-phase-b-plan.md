@@ -128,6 +128,7 @@
 - I show the owner the checks and any `skipped_unverified` items. The owner approves, and the model is published.
 - **No commit:** the file is git-ignored. Only the loader report summary (no client values) is shown to the owner.
 - **Accepted repeated grain rows (spec §16 amendment 8, owner 18 Dec 2026):** `DatasetExt.accepted_repeated_grain_rows` (int ≥ 1, optional). With the field, the loader measures the grain-key surplus on the full dataset (no sampling; budget and timeout apply; Postgres and T-SQL) and passes only on an exact match, else `accepted_repeated_rows_changed` (declared and measured numbers). The field on a dataset without `grain_keys` is refused with `accepted_rows_without_grain_key` (static check, before any warehouse statement). Without the field, `grain_keys_not_unique` is unchanged; NULL keys are still refused. Tests: `tests/test_step1b_accepted_repeated_rows.py` (synthetic fixtures only). The client counts live only in `tenants/<tenant>/model.yaml`; the live load re-measures them and the owner approves any change.
+- **Loader statement timeout (spec §16 amendment 9, owner 18 Dec 2026):** `LIMITS.loader_statement_timeout_seconds = 300`; the loader uses `min(loader_statement_timeout_seconds, warehouse_policy.statement_timeout_seconds)`. Question-time `per_query_timeout_seconds = 10` is unchanged. Tests: `tests/test_step1b_loader_timeout.py`. A publish command (`scripts/publish_model.py`) runs `load()` and, only if it passes, the S1 publish; budget, timeout and sampling are command-line overrides in memory.
 
 ---
 
