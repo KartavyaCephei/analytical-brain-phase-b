@@ -1,0 +1,68 @@
+// Per-tenant dialect classes: the tenant calendar week start reaches the generated SQL (spec 7, B8).
+// Cube's own week bucket starts on Monday (Postgres date_trunc('week')); on T-SQL the stock bucket is
+// not a Monday week either. Both are replaced by one rule: shift the date by k days, bucket, shift back.
+//   k = (7 - index(week_start)) % 7, with mon = 0 ... sun = 6.   (sun -> k = 1, mon -> k = 0)
+// Fabric differences kept from the gate dialect: DATETIME2 casts, no MAXRECURSION hint.
+import { DateTime } from "luxon";
+import compilerPackage from "@cubejs-backend/schema-compiler";
+
+const { PostgresQuery, MssqlQuery } = compilerPackage;
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const MAXRECURSION_HINT = "{% if ctes %}\nOPTION (MAXRECURSION 0){% endif %}";
+
+export function weekShift(weekStart) {
+  const i = DAYS.indexOf(weekStart);
+  if (i < 0) throw new Error(`week_start must be one of ${DAYS.join(",")}`);
+  return (7 - i) % 7;
+}
+
+const cache = new Map();
+
+export function dialectFor(dbType, weekStart) {
+  const k = weekShift(weekStart);
+  const key = `${dbType}:${weekStart}`;
+  if (cache.has(key)) return cache.get(key);
+  let cls;
+  if (dbType === "postgres") {
+    cls = class extends PostgresQuery {
+      timeGroupedColumn(granularity, dimension) {
+        if (granularity === "week" && k !== 0) {
+          return `(date_trunc('week', ${dimension} + interval '${k} day') - interval '${k} day')`;
+        }
+        return super.timeGroupedColumn(granularity, dimension);
+      }
+    };
+  } else if (dbType === "mssql") {
+    cls = class extends MssqlQuery {
+      timeStampCast(value) {
+        return `CAST(${value} AS DATETIME2)`;
+      }
+      convertTz(field) {
+        if (!this.useNamedTimezones && DateTime.now().setZone(this.timezone).offset === 0) return field;
+        return super.convertTz(field);
+      }
+      // T-SQL: DATEDIFF(week, 0, x) counts Sunday boundaries and dateadd(week, n, 0) is labelled with a Monday.
+      // Shift x by s days so that the wanted start day falls on the Sunday boundary, then shift the label back.
+      timeGroupedColumn(granularity, dimension) {
+        if (granularity === "week") {
+          const s = (6 - DAYS.indexOf(weekStart)) % 7;
+          return `dateadd(day, ${-1 - s}, dateadd(week, DATEDIFF(week, 0, dateadd(day, ${s}, ${dimension})), 0))`;
+        }
+        return super.timeGroupedColumn(granularity, dimension);
+      }
+      sqlTemplates() {
+        const templates = super.sqlTemplates();
+        const select = templates.statements.select;
+        if (select.includes("MAXRECURSION")) {
+          if (!select.includes(MAXRECURSION_HINT)) throw new Error("Cube's MSSQL select template changed: review the MAXRECURSION override");
+          templates.statements.select = select.replace(MAXRECURSION_HINT, "");
+        }
+        return templates;
+      }
+    };
+  } else {
+    return undefined;
+  }
+  cache.set(key, cls);
+  return cls;
+}
