@@ -1,0 +1,19 @@
+{
+  "llm_model": "recorded-model-1",
+  "tool_calls": [
+    {"name": "search_catalog", "args": {"text": "measure_a"}},
+    {"name": "get_metric", "args": {"member_id": "member_1"}}
+  ],
+  "output": {
+    "sub_questions": [
+      {
+        "sub_question_id": "sq_1",
+        "question_span": "measure_a by dim_x",
+        "route": "not_covered",
+        "query_plans": [],
+        "purposes": [],
+        "not_covered_reason": "no_matching_member"
+      }
+    ]
+  }
+}

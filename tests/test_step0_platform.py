@@ -51,13 +51,13 @@ def test_other_tenant_rows_invisible(pb_db, app_conn, admin_conn):
     try:
         with connect.tenant_scope(app_conn, "tA"):
             app_conn.execute(
-                "INSERT INTO phase_b.session_turns (tenant_id, turn_id, payload) "
-                "VALUES ('tA', 'turn-a', '{}'::jsonb)"
+                "INSERT INTO phase_b.session_turns (tenant_id, turn_id, user_id, payload) "
+                "VALUES ('tA', 'turn-a', 'u', '{}'::jsonb)"
             )
         with connect.tenant_scope(app_conn, "tB"):
             app_conn.execute(
-                "INSERT INTO phase_b.session_turns (tenant_id, turn_id, payload) "
-                "VALUES ('tB', 'turn-b', '{}'::jsonb)"
+                "INSERT INTO phase_b.session_turns (tenant_id, turn_id, user_id, payload) "
+                "VALUES ('tB', 'turn-b', 'u', '{}'::jsonb)"
             )
 
         with connect.tenant_scope(app_conn, "tA"):
@@ -72,8 +72,8 @@ def test_other_tenant_rows_invisible(pb_db, app_conn, admin_conn):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             with connect.tenant_scope(app_conn, "tA"):
                 app_conn.execute(
-                    "INSERT INTO phase_b.session_turns (tenant_id, turn_id, payload) "
-                    "VALUES ('tB', 'turn-x', '{}'::jsonb)"
+                    "INSERT INTO phase_b.session_turns (tenant_id, turn_id, user_id, payload) "
+                    "VALUES ('tB', 'turn-x', 'u', '{}'::jsonb)"
                 )
 
         # tB cannot change or delete tA rows (0 rows affected, row remains)

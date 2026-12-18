@@ -30,6 +30,12 @@ LANGFUSE_ENABLED = bool(
 )
 MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
+# B0 token check (Step 4a): asymmetric algorithms only
+JWT_ALGORITHMS = ("RS256", "ES256")
+JWT_AUDIENCE = os.environ.get("PHASE_B_JWT_AUDIENCE")
+JWT_ISSUER = os.environ.get("PHASE_B_JWT_ISSUER")
+JWT_PUBLIC_KEY = os.environ.get("PHASE_B_JWT_PUBLIC_KEY")
+
 
 # v1 is English-only (owner decision). Used by the S2 short-code rule (spec 5.2 step 4).
 ENGLISH_STOP_WORDS = frozenset(
@@ -68,7 +74,16 @@ class Limits:
     max_tokens: int = 30000
     max_wall_clock_seconds: int = 45
     per_query_timeout_seconds: int = 10
+    llm_call_timeout_seconds: int = 30  # spec L6, owner Q3 18 Dec
+    llm_answer_turns: int = 2  # SDK max_turns = lookup_max + this (final answer + StructuredOutput)
+    llm_log_name_max_chars: int = 100      # refused tool name kept in ToolCall / LLMError detail
+    llm_error_detail_max_chars: int = 200  # first validation-error line kept in LLMError detail
     rrf_k: int = 60
+    recall_measure_k: int = 5  # declared measure: partial-name recall@k
+    # B4 tools (Step 4a)
+    catalog_search_k: int = 20
+    tool_term_max_chars: int = 200
+    catalog_max_results: int = 10
     # provisional; re-calibrated on the real client model in Step 7
     small_catalog_max_members: int = 120
     not_covered_min_cosine: float = 0.70
@@ -85,6 +100,9 @@ class Limits:
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time
     proof_query_timeout_seconds: int = 300
     proof_total_statements: int = 200
+    # Step 4a: test helpers (mint_test_token default life; scripts/measure_partial_recall.py)
+    test_token_ttl_seconds: int = 300
+    recall_measure_query_budget: int = 500
 
 
 LIMITS = Limits()

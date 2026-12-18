@@ -292,6 +292,99 @@ Six sub-steps, in order. Each one is committed separately.
 - Measure partial-name recall (spec §13) together with `get_dimension_values` (`pg_trgm`). Cover both partial dimension values and partial member names.
 - `small_catalog_max_members = 120` and `not_covered_min_cosine = 0.70` stay provisional until the Step 7 real-data calibration.
 
+#### Step 4a detailed plan (approved by the owner, 18 Dec 2026)
+
+- **Spec:** `docs/specs/2026-12-17-phase-b-spec.md` (rev 3). **Parent plan:** `docs/plans/2026-12-17-phase-b-plan.md`, Step 4a.
+- **Branch:** `step-4a-llm-b4-plan`. **Date:** 18 Dec 2026. **Status:** approved by the owner, 18 Dec 2026 (decisions in section 5).
+- **Contracts:** not changed. `phase_b/contracts/` is used as it is.
+- **Packages (owner approved 18 Dec):** `claude-agent-sdk` 0.2.199 (bundled CLI 2.1.352), `pyjwt` 2.15.1. Added with `uv add`.
+
+##### 1. Facts checked in the installed SDK (0.2.199)
+| Option | CLI flag it sends | Use in 4a |
+|---|---|---|
+| `tools=[]` | `--tools=` (empty: every built-in tool off) | always |
+| `disallowed_tools=[...]` | `--disallowedTools=...` | every built-in tool name, as a second lock |
+| `allowed_tools=[]` | no `--allowedTools` | empty (owner D1): an allow list auto-approves and bypasses `can_use_tool` |
+| `extra_args={"no-session-persistence": None}` | `--no-session-persistence` | the CLI saves no transcript (review B1) |
+| `mcp_servers={"phase_b": sdk_server}` + `strict_mcp_config=True` | `--mcp-config` + `--strict-mcp-config` | only our in-process server; no other MCP config is read |
+| `setting_sources=None` | **no flag: the CLI loads user and project settings, hooks, MCP servers and CLAUDE.md** | must be `[]` → `--setting-sources=` |
+| `plugins=[]`, `skills=None`, `agents=None` | no plugin, skill or sub-agent | defaults kept, asserted in the test |
+| `can_use_tool` | permission callback | refuses every tool name outside the 3 (third lock) |
+| `output_format={"type":"json_schema","schema":...}` | `--json-schema` | `PlanOutput` JSON schema; the result is still validated with Pydantic |
+| `max_turns`, `model`, `cwd` | `--max-turns`, `--model` | `cwd` = a new empty temporary folder, never the repo |
+| `env` | merged **over** the full parent `os.environ` | see the finding below |
+
+**Finding (security):** the SDK starts the CLI with the whole parent environment. `phase_b/config.py` loads `.env`, so `STORE_DSN` (the admin DSN) would reach the CLI process. `options.env` can only override keys, not remove them. **Fix in the adapter:** every inherited key that is not on a short allowlist (CLI auth, `PATH`, `SYSTEMROOT`, `TEMP`/`TMP`, `USERPROFILE`/`HOME`) is overridden with an empty value. Test: the built process environment has no `STORE_DSN`, `PHASE_B_*`, `LANGFUSE_*` or `*_DSN` value.
+
+##### 2. Files
+| File | What | Build tier |
+|---|---|---|
+| `phase_b/llm/base.py` | Provider-agnostic `LLM` protocol: `plan(prompt, tools, output_model, limits) -> LLMResult` (parsed output, tool-call log, tokens, wall time, `llm_adapter`, `llm_model`). `LLMError` codes: `timeout`, `invalid_output`, `tool_budget_exceeded`, `tool_refused`. | sonnet |
+| `phase_b/llm/tools.py` | `ToolSpec` (name, JSON schema, handler) and `ToolBudget` (counts calls, refuses over the limit). Tool output is wrapped as quoted data (SEC-13). | sonnet |
+| `phase_b/llm/sdk_test_adapter.py` | `ClaudeAgentSdkTestAdapter` (`llm_adapter = "claude_agent_sdk_test"`): the locks in section 1, the env scrub, a hard wall-clock timeout (`asyncio.wait_for`; the CLI process is stopped on timeout), Pydantic validation of the output, call logging. | **opus (hotspot)** |
+| `phase_b/llm/fake_adapter.py` | `RecordedLLM`: replays recorded responses (tool calls + final JSON) from `tests/fixtures/llm/*.json`. It runs the real tool handlers and the real `ToolBudget`. No network. | sonnet |
+| `phase_b/flow/b4_plan.py` | The prompt (placeholders only, spec 0.1); the 3 tools; the O3 budget; the H1/H2 and `FY<YY>` rules in the prompt; `PlanOutput` validation → card `status = "error"` + logged, never repaired. | sonnet |
+| `phase_b/flow/b4_tools.py` | `get_metric` (S1 definition of an allowed measure), `get_dimension_values` (`s2.lookup_values`: `pg_trgm` / live), `search_catalog` (`cards.fts_search` + `vector_search` over allowed members). All read-only and policy-filtered. | sonnet |
+| `phase_b/flow/b0_auth.py` | Verifies the signed JWT → `UserContext` (`policy_hash = None`). Expired, bad signature, wrong `aud`/`iss`, missing claim → `AuthRefused` + one `security_audit` row. Test-token minter `mint_test_token()`, used only by tests and the Step 7 test UI. | sonnet |
+| `phase_b/flow/b1_load.py` | Loads the latest published `model_version` and manifest, the tenant settings from the manifest (calendar, time zone, locale), the resolved policies, `policy_hash`, and the S4 session turns. Returns `LoadedContext` (a local dataclass, not a contract). | sonnet |
+| `phase_b/config.py` | New entries only (see open question Q3): `llm_call_timeout_seconds`, JWT settings. | sonnet |
+| `scripts/measure_partial_recall.py` | The partial-name recall measure (spec 13) on F-α and F-β; the result goes to `logs/` (git-ignored). | sonnet |
+
+##### 3. Tests that must fail first (output kept in the step report)
+Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (`pytest.mark.parametrize`).
+
+`tests/test_step4a_llm_adapter.py`
+1. `test_l6_registered_tools_are_exactly_ours`: the CLI command built by the adapter has `--tools=` (empty), `--setting-sources=` (empty), `--strict-mcp-config`, every built-in name in `--disallowedTools`, and an MCP config with **one** server (`phase_b`). Checked on the SDK's own command builder, not a copy. The command carries only the server name, so the tool list is read from that server's own `tools/list` handler: **exactly** `get_metric`, `get_dimension_values`, `search_catalog`.
+2. `test_l6_can_use_tool_refuses_other_names`: `Bash`, `Read`, `WebFetch`, `mcp__other__x` → deny.
+3. `test_l6_env_has_no_secrets`: the process environment has no `STORE_DSN`, `PHASE_B_*`, `LANGFUSE_*` or `*_DSN` value.
+4. `test_l6_cwd_is_empty_temp_dir`.
+5. `test_l6_live_init_tools` (marker `live_llm`, **skipped by default**): one real call; the CLI init message lists exactly the 3 `mcp__phase_b__*` tools. Runs only with owner approval (see Q7).
+6. `test_timeout_stops_call`: a slow fake transport → `LLMError("timeout")` within the limit.
+
+`tests/test_step4a_b4_plan.py`
+7. `test_tool_call_limit_single_question`: the 4th lookup call is refused (`3` for one sub-question).
+8. `test_tool_call_limit_grows_with_sub_questions` and the cap of 5 (see Q4).
+9. `test_invalid_plan_output_gives_error_card`: each `PlanOutput` validator (purposes length, route plan counts, too many sub-questions, unknown key) → card `status = "error"` + log row; no repair.
+10. `test_tool_output_is_quoted_data`: an injection string in a dimension value reaches the model only inside the data wrapper.
+11. `test_tools_respect_policy`: a `segment_1` user never gets `segment_2` values or disallowed members from any of the 3 tools; a value or member removed by a deny rule never comes back either.
+12. `test_prompt_is_domain_neutral`: the prompt template has no fixture view, member or value name.
+13. `test_llm_adapter_and_model_logged`: every result carries `llm_adapter` and `llm_model`.
+
+`tests/test_step4a_b0_b1.py`
+14. `test_valid_token_gives_user_context` (policy_hash is None).
+15. `test_expired_token_refused_and_audited`.
+16. `test_bad_signature_refused_and_audited`.
+17. `test_missing_claim_and_wrong_audience_refused`.
+18. `test_b1_attaches_policy_hash` (not None; stable for the same input; different when a role, attribute, allowed view or column block changes).
+19. `test_b1_loads_latest_version` (publish v1 and v2 → v2).
+20. `test_b1_refuses_zero_grant_roles` (fail closed).
+
+**Measure (defined before the run):** partial-name recall = the share of fixed fixture questions with a partial dimension value or a partial member name whose intended member/value is in the top `k` of `get_dimension_values` / `search_catalog`. The question list and `k` are fixed in the script before the first run. Logged per fixture. `120` and `0.70` stay provisional (Step 7).
+
+##### 4. Order of work
+1. Plan approval (this file). 2. Tests written (sonnet) → run (haiku) → all fail, output kept. 3. Code (sonnet; adapter by opus). 4. Step tests + full suite (haiku). 5. Final review (opus). 6. Owner approval. 7. One commit: `Phase B step 4a: provider-agnostic LLM interface, SDK test adapter, B4 plan`.
+
+##### 5. Owner decisions (18 Dec 2026)
+- **Q1 – Audit row for an unverified token:** written under the sentinel tenant `_unauthenticated`. The claimed tenant id is stored only as a SHA-256 hash in the payload, never in clear.
+- **Q2 – JWT format:** asymmetric only (`RS256` / `ES256`). `alg: none` and every `HS*` algorithm are refused. Public key from `PHASE_B_JWT_PUBLIC_KEY`. Required claims `sub` (user_id), `tenant_id`, `roles`, `exp`, `iat`, `iss`, `aud`; optional `attributes`, `tz`. Tests make a throw-away key pair.
+- **Q3 – LLM call timeout:** `llm_call_timeout_seconds = 30` in `phase_b/config.py` (B4). B11 keeps `max_wall_clock_seconds = 45`.
+- **Q4 – O3 budget:** the tool server allows up to `lookup_max` (5) during the call. After the output, code checks `calls ≤ lookup_base + lookup_per_extra × (n_sub − 1)`. Over that → card `status = "error"`, logged.
+- **Q5 – Tenant settings:** B1 reads them from the published manifest (calendar, time zone, locale). No new table.
+- **Q6 – `policy_hash`:** SHA-256 of the canonical JSON of `tenant_id`, `model_version`, sorted roles, sorted attributes, `allowed_views`, the resolved grants and deny rules per view, and the column blocks. Test 18 also checks that a change in allowed views or column blocks changes the hash.
+- **Q7 – Live call:** approved once, by hand: a placeholder question, no fixture or client data. The output (init tool list) is recorded in the step report and in `logs/`.
+- **Addition:** test 11 also covers a deny rule (a denied value or member never comes back from any of the 3 tools).
+- **Addition:** this section goes into the parent plan under Step 4a, in the Step 4a commit.
+
+##### 6. Owner decisions after the Step 4a review (18 Dec 2026)
+- **B1:** the adapter passes `--no-session-persistence`; test 1 asserts it on the SDK's own command builder.
+- **D1:** `allowed_tools` is dropped. Every tool call goes through the permission callback; a test shows the 3 tools still work.
+- **D2:** `StructuredOutput` is the only extra tool, allowed by exact name. Live test 5: our 3 tools + `StructuredOutput`, nothing else.
+- **D3:** `get_metric` returns only name, description, unit, additivity and the allowed dimensions. No expression, SQL or table names.
+- **D4:** S4 sessions are bound to (`tenant_id`, `user_id`): migration `005_session_user.sql` (renumbered: `004` is `004_gateway.sql` from step 3a) adds `session_turns.user_id NOT NULL`; B1 filters on it. Another user with the same `session_id` gets nothing.
+- **D5:** live L6 proof pending. The second developer's machine has no standalone CLI sign-in; the owner runs live test 5 later on his machine with his own sign-in, and then pins the observed init tool list in that test.
+- **D6:** the recall list adds typo and reordered items (fixed before the run) and runs on the real `bge-small` model.
+- Also fixed from the review: the real permission callback is tested (S1); the in-call budget and quoting are tested (S2); the timeout bound is documented (S5); an undecodable token gives `malformed` (S9); limits moved to `config.py` and missing calendar settings fail closed (S10); closing tags are escaped with whitespace tolerance; reserved tenant, `not_yet_valid` and `bad_claim` reasons.
+
 **Commit:** `Phase B step 4a: provider-agnostic LLM interface, SDK test adapter, B4 plan`
 
 ### 4b: B5, B6, B7 (clarify, resolve, validate)
