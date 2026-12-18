@@ -1035,6 +1035,22 @@ class TurnResponse(BaseModel):
      3. The eligible roles combine with OR. If none gives access, the result is DENIED.
      4. Deny rules and column blocks of **all** the user's roles are ANDed (L9).
      5. A value or member is visible if at least one allowed view that contains it gives access. S2, S3, B3 and Step 3b `rls.py` all use this one resolver.
+7. **Gate G decisions (owner, 18 Dec 2026; evidence: `docs/research/2026-12-17-gate-o4-results.md`):**
+   - **O4(a) PASS.** Engine B stays; no Engine A fallback. Cube's result cache is off through the REST request-body parameter `cache: "no-cache"` on every request. These 5 conditions are mandatory Step 3b requirements, each with a test:
+     1. One choke point (the engine adapter) sets `cache: "no-cache"` on every Cube request. A test proves that a caller that does not pass the flag still gets fresh data after a data load.
+     2. A concurrency test: two identical requests at the same time (Cube still writes results to its cache and joins identical queued queries) give no stale data and no cross-policy rows.
+     3. A cross-tenant isolation test: `contextToAppId` and `contextToOrchestratorId` are both set per `(tenant_id, model_version)`. The Cube default `STANDALONE` is never used.
+     4. `rls.py` fails closed: a missing tenant claim is refused (never a default tenant), and every view in a query gets its own policy (a second view is never left unfiltered).
+     5. A full SEC-3 AST checker: it matches the table alias, the bound parameter value and the exact predicate structure, not a substring. It checks every CTE or subquery that reads a governed dataset (the fact-reading side CTEs `a`, `b`, ...). It does not reject the stitch CTEs `u` and `stitched`, because they read only the pre-filtered side CTEs.
+   - **Cross-view stitch SQL form = Form C (Step 3c).** This is how 7A.3 and 7A.5 implement the `FULL OUTER JOIN` with NULL keys matched. Postgres 16 refuses `FULL JOIN ... ON a.k IS NOT DISTINCT FROM b.k` and `ON a.k = b.k OR (a.k IS NULL AND b.k IS NULL)` ("FULL JOIN is only supported with merge-joinable or hash-joinable join conditions"). Form C is:
+     - CTE `u`: `UNION ALL` of the side CTEs. Each branch gives the shared keys, its own measures, `CAST(NULL AS <type>)` for the other sides' measures, and integer presence flags `in_a` / `in_b` (1 or 0).
+     - CTE `stitched`: `GROUP BY` the shared keys, `MAX()` of each measure and flag. This is valid because each side is already aggregated to one row per key. `GROUP BY` puts NULL keys in one group, so the NULL key of A matches the NULL key of B, also for partial-NULL composite keys.
+     - Missing-side measures stay NULL (never 0) under `keep_null`. The presence flags (optional in the output) tell a missing key apart from a present key with a NULL measure.
+     - `HowMade.null_handling` discloses when NULL keys were matched across views.
+     - No magic sentinel value is used. The outer `SELECT` has no top-level set operation (SEC-1).
+     - The NULL literals for measures are always written as `CAST(NULL AS <type>)`. On Postgres 16 an untyped NULL works when some branch has a typed value, but a column that is NULL in every branch resolves to `text`, and `SUM` then fails.
+     - Tested on Postgres 16 with literal values: the same rows as a NULL-flag `FULL JOIN` for a single key, a 2-column key with partial NULLs, and missing sides. **T-SQL (`CAST(NULL AS ...)`, `GROUP BY` NULL grouping) is verified in the client Fabric leg after Step 1b.**
+   - **Step 3c uses the SQL CTE wrapper path (7A.5 step 3)** for cross-view compares. Native Cube drill-across is not used in v1 (gate result: not proven).
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 

@@ -9,3 +9,6 @@ __pycache__/
 tenants/
 logs/
 exports/
+
+# node packages (gate Cube server uses a junction; remove with cmd /c rmdir only)
+node_modules

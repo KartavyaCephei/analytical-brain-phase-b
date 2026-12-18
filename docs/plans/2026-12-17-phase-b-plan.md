@@ -238,6 +238,14 @@ Three sub-steps. Each one is committed separately.
 
 **Coverage addition (owner, 17 Dec):** `phase_b/engine/cube/live_lookup.py` implements the Step 2 `LiveLookup` protocol through Cube with the user's RLS, `LIMIT live_lookup_limit` (50) and `live_lookup_timeout_seconds` (5). Tests: the limit, the timeout and a non-equality grant (`neq`, `gte`) applied in the lookup SQL.
 
+**Gate G requirements (owner, 18 Dec; spec §16 amendment 7), each with a test:**
+1. One choke point in the engine adapter sets `cache: "no-cache"` (REST request body) on every Cube request. Test: a caller without the flag gets fresh data after a data load.
+2. Two identical requests at the same time: no stale data and no cross-policy rows.
+3. `contextToAppId` and `contextToOrchestratorId` per `(tenant_id, model_version)`, never `STANDALONE`. Test: cross-tenant isolation.
+4. `rls.py` fails closed: a missing tenant claim is refused, and every view in a query gets its own policy.
+5. `sql_checks.py`: a full SEC-3 AST check (table alias + bound value + exact predicate structure) on every fact-reading CTE. The stitch CTEs `u` / `stitched` are allowed.
+- Also from the gate review: pass the Cube process an allowlisted environment (no admin DSN), and stop it by its own PID if start-up fails.
+
 **Commit:** `Phase B step 3b: Cube engine with RLS, NULL rule and tenant calendar`
 
 ### 3c: Calculations and cross-view compare (spec 7A, 12.2–12.4)
@@ -246,6 +254,12 @@ Three sub-steps. Each one is committed separately.
 - `phase_b/engine/calc.py`: `pct_diff` sign rules, `negative_baseline_mode`, share before Top N + the remainder row, gap fill, partial periods.
 
 **Tests that must fail first:** spec 14.3 #1–#11, R1, #16 and #17.
+
+**Gate G notes (owner, 18 Dec; spec §16 amendment 7):**
+- Cross-view compares use the SQL CTE wrapper path (7A.5 step 3), not native Cube drill-across.
+- Stitch form = Form C: CTE `u` (`UNION ALL` of the side CTEs, `CAST(NULL AS <type>)` for the other side's measures, integer `in_a` / `in_b`) → CTE `stitched` (`GROUP BY` the shared keys, `MAX()`). NULL keys match. Missing-side measures stay NULL under `keep_null`. `HowMade.null_handling` discloses the NULL-key match.
+- Tests: Form C equals the reference for a single key, a composite key with partial NULLs, and a missing side; a present key with a NULL measure is told apart by `in_a` / `in_b`; side truncation (each Cube side keeps its own `LIMIT`) is detected.
+- T-SQL check of `CAST(NULL AS ...)` and `GROUP BY` NULL grouping: in the client Fabric leg after Step 1b.
 
 **Commit:** `Phase B step 3c: aggregate-first cross-view compare and calculation rules`
 
