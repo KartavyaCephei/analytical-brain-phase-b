@@ -25,7 +25,7 @@ Read this file first, then `README.md`, the spec, and the plan. This repo is cli
 | 1b: read-only warehouse runners, T-SQL loader checks, publish script; a real client model is published on the owner's machine | done |
 | 3a–7 | to do |
 
-Tests: 768 passed, 1 skipped. The skipped one is the live warehouse test.
+Tests: all pass; 1–3 tests skip on machines without live access or client files (live warehouse, live LLM, client proof files).
 
 ## 4. Key decisions (details in spec §16)
 - **Engine:** English only. Cube Core behind a `SemanticEngine` interface.

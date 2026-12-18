@@ -77,6 +77,9 @@ class Limits:
     # spec 16 amendment 9: the S1 loader's own per-statement cap (full-table checks);
     # question-time queries keep per_query_timeout_seconds
     loader_statement_timeout_seconds: int = 300
+    # spec 7.3, 7.4 gateway (B9) and result cache (S5); provisional; owner to confirm (step 3a)
+    gateway_row_limit: int = 1000
+    result_cache_ttl_minutes: int = 30
     session_ttl_minutes: int = 30
     clarify_ttl_minutes: int = 30
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time

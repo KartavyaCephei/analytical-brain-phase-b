@@ -29,7 +29,7 @@ Phase B answers business questions in plain English over a client's data warehou
    ```
    uv run pytest -q --tb=line
    ```
-   - Expected result: all pass, with 1 skipped (the live warehouse test).
+   - Expected result: all pass, with 1–3 skipped (live warehouse, live LLM, and client proof files that exist only where client data is allowed).
    - Use `--tb=line` so that no connection string is printed.
    - Only one test run at a time: a database lock enforces this.
 
