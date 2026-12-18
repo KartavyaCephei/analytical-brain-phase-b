@@ -76,6 +76,9 @@ class Limits:
     loader_sample_rows: int = 1000      # rows per sampled check when loader_sampling is true
     session_ttl_minutes: int = 30
     clarify_ttl_minutes: int = 30
+    # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time
+    proof_query_timeout_seconds: int = 300
+    proof_total_statements: int = 200
 
 
 LIMITS = Limits()

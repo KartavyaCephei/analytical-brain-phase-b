@@ -9,6 +9,7 @@ Layers (each one alone is not enough):
 from __future__ import annotations
 
 import re
+from typing import Literal, Protocol
 
 import psycopg
 import sqlglot
@@ -29,6 +30,13 @@ _FORBIDDEN_PREFIXES = (
     "pg_try_advisory", "set_config", "dblink", "lo_", "query_to_xml",
 )
 _FORBIDDEN_SUFFIXES = ("_to_xml",)
+# T-SQL: server procedures and remote/ad-hoc row sources (EXEC and INTO are caught by the AST)
+_TSQL_FORBIDDEN_PREFIXES = (
+    "sp_", "xp_", "openrowset", "openquery", "opendatasource", "openxml", "fn_xe_", "fn_get_",
+)
+_DIALECT_PREFIXES = {"postgres": _FORBIDDEN_PREFIXES, "tsql": _TSQL_FORBIDDEN_PREFIXES}
+_DIALECT_SUFFIXES = {"postgres": _FORBIDDEN_SUFFIXES, "tsql": ()}
+_TSQL_PLACEHOLDER = re.compile(r"\?")
 
 
 class LoaderBudgetExceeded(LoaderRefusal):
@@ -42,11 +50,16 @@ def _function_names(tree: exp.Expression):
         yield str(name).lower()
 
 
-def assert_single_select(sql: str) -> None:
-    """Raise ReadOnlyViolation unless `sql` is exactly one SELECT (checked on the sqlglot AST)."""
-    probe = _PLACEHOLDER.sub("NULL", sql)  # the executed text is never changed
+def assert_single_select(sql: str, dialect: str = "postgres") -> None:
+    """Raise ReadOnlyViolation unless `sql` is exactly one SELECT (checked on the sqlglot AST).
+
+    `dialect` is "postgres" (default) or "tsql"; each has its own function denylist."""
+    if dialect not in _DIALECT_PREFIXES:
+        raise ValueError("unsupported dialect")
+    placeholder = _TSQL_PLACEHOLDER if dialect == "tsql" else _PLACEHOLDER
+    probe = placeholder.sub("NULL", sql)  # the executed text is never changed
     try:
-        trees = [t for t in sqlglot.parse(probe, read="postgres") if t is not None]
+        trees = [t for t in sqlglot.parse(probe, read=dialect) if t is not None]
     except sqlglot.errors.SqlglotError:
         raise ReadOnlyViolation("sql_parse_failed", {"reason": "the statement does not parse"}) \
             from None
@@ -59,8 +72,26 @@ def assert_single_select(sql: str) -> None:
     if bad is not None:
         raise ReadOnlyViolation("not_read_only", {"inside_select": type(bad).__name__})
     for name in _function_names(tree):
-        if name.startswith(_FORBIDDEN_PREFIXES) or name.endswith(_FORBIDDEN_SUFFIXES):
+        if name.startswith(_DIALECT_PREFIXES[dialect]) \
+                or name.endswith(_DIALECT_SUFFIXES[dialect]):
             raise ReadOnlyViolation("forbidden_function", {"function": name})
+
+
+class SqlRunner(Protocol):
+    """What the loader needs from a runner (Postgres `ReadOnlyRunner`, T-SQL `FabricReadOnlyRunner`).
+
+    `type_categories` gives the type category letter (N, S, D, B, U, ...) of each
+    (quoted table, expression); the runner implements it for its own dialect."""
+
+    dialect: Literal["postgres", "tsql"]
+
+    def run(self, sql: str, params: tuple | list | None = None, *,
+            budget: int | None = None, timeout_seconds: int | None = None) -> list[tuple]: ...
+
+    def type_categories(self, probes: list[tuple[str, str]], *, budget: int | None = None,
+                        timeout_seconds: int | None = None) -> list[str]: ...
+
+    def close(self) -> None: ...
 
 
 class ReadOnlyRunner:
@@ -71,6 +102,8 @@ class ReadOnlyRunner:
     until `close()`. A call may pass a smaller `budget` or `timeout_seconds` (the runner itself
     is never changed by the caller).
     """
+
+    dialect = "postgres"
 
     def __init__(self, dsn: str, budget: int, timeout_seconds: int | None = None):
         self._dsn = dsn
@@ -105,6 +138,17 @@ class ReadOnlyRunner:
 
     def __exit__(self, *exc):
         self.close()
+
+    def type_categories(self, probes: list[tuple[str, str]], *, budget: int | None = None,
+                        timeout_seconds: int | None = None) -> list[str]:
+        """pg_type.typcategory of each (quoted table, expression); one statement."""
+        inner = ", ".join(f"(SELECT {e} FROM {t} LIMIT 1) AS x{i}"
+                          for i, (t, e) in enumerate(probes))
+        outer = ", ".join(
+            f"(SELECT typcategory::text FROM pg_type WHERE oid = pg_typeof(x{i})::oid)"
+            for i in range(len(probes)))
+        return list(self.run(f"SELECT {outer} FROM (SELECT {inner}) p",
+                             budget=budget, timeout_seconds=timeout_seconds)[0])
 
     def run(self, sql: str, params: tuple | list | None = None, *,
             budget: int | None = None, timeout_seconds: int | None = None) -> list[tuple]:

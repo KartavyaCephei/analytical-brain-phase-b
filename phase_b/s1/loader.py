@@ -26,7 +26,10 @@ from phase_b.contracts.s1_ext import (
 )
 from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
 from phase_b.s1.ossie import VENDOR_NAME, validate_ossie
-from phase_b.s1.runner import ReadOnlyRunner
+from phase_b.s1.fabric_runner import FabricError
+
+_QUERY_FAILED = ("fabric_query_failed", "warehouse_query_failed")  # a statement failed; the model is at fault
+from phase_b.s1.runner import SqlRunner
 
 _DIRECTION = {"higher_is_better": True, "lower_is_better": False}
 # server errors whose message names only schema objects (safe to show); all others: class only
@@ -36,6 +39,9 @@ _SCHEMA_ERRORS = (
     psycopg.errors.AmbiguousColumn, psycopg.errors.SyntaxError,
     psycopg.errors.DatatypeMismatch, psycopg.errors.GroupingError,
 )
+# Fabric (SQLSTATE): invalid column, invalid object, syntax / access (these name objects only);
+# a conversion error (22xxx) can quote a data value, so its message is never shown
+_FABRIC_SCHEMA_STATES = ("42S22", "42S02", "42S01", "42000")
 
 
 @dataclass
@@ -62,11 +68,13 @@ def _wrap(sql: str) -> str:
     return f"(\n{sql}\n)"
 
 
-def _q(ident: Ident) -> str:
-    return ident.quoted("postgres")
+def _q(ident: Ident, dialect: str) -> str:
+    return ident.quoted(dialect)
 
 
-def _qcol(name: str) -> str:
+def _qcol(name: str, dialect: str) -> str:
+    if dialect == "tsql":
+        return "[" + name.replace("]", "]]") + "]"
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -79,6 +87,14 @@ def _guard(code: str, **ctx):
         detail = {**ctx, "error_class": type(e).__name__}
         if isinstance(e, _SCHEMA_ERRORS) and e.diag.message_primary:
             detail["message"] = e.diag.message_primary
+        raise LoaderRefusal(code, detail) from None
+    except FabricError as e:
+        if e.code not in _QUERY_FAILED:   # connection and settings errors are not the model's
+            raise
+        d = e.detail if isinstance(e.detail, dict) else {}
+        detail = {**ctx, "error_class": d.get("error_class"), "sqlstate": d.get("sqlstate")}
+        if d.get("sqlstate") in _FABRIC_SCHEMA_STATES and d.get("message"):
+            detail["message"] = d["message"]
         raise LoaderRefusal(code, detail) from None
     except ReadOnlyViolation as e:
         if e.code != "sql_parse_failed":
@@ -116,8 +132,9 @@ def _only_keys(data: dict, allowed: set[str], where: str, required: set[str] = f
 
 # ---------- the parsed model ----------
 class _Model:
-    def __init__(self, doc: dict):
+    def __init__(self, doc: dict, dialect: str = "postgres"):
         self.doc = doc
+        self.dialect = dialect
         self._document_shape()
         data = _ext(doc, "model")
         _only_keys(data, {"tenant", "views"}, "model", {"tenant", "views"})
@@ -179,13 +196,13 @@ class _Model:
 
     # --- SQL building (model expressions are always wrapped) ---
     def table(self, ds: str) -> str:
-        return _q(self.ds_ext[ds].ident)
+        return _q(self.ds_ext[ds].ident, self.dialect)
 
     def expr(self, ds: str, name: str) -> str:
         return _wrap(self.fields[f"{ds}.{name}"]["expression"]["sql"])
 
     def projection(self, ds: str) -> str:
-        return ", ".join(f"{_wrap(f['expression']['sql'])} AS {_qcol(f['name'])}"
+        return ", ".join(f"{_wrap(f['expression']['sql'])} AS {_qcol(f['name'], self.dialect)}"
                          for f in self.ds[ds].get("fields", []))
 
 
@@ -227,6 +244,11 @@ def _refuse_inconsistent(m: _Model) -> None:
                           cephei=ext.ident.parts)
         if d.get("metrics") and not ext.grain_keys:
             raise _refuse("grain_keys_required", dataset=name)
+        if ext.accepted_repeated_grain_rows is not None and not ext.grain_keys:
+            # Spec 16.8: the declared surplus has no meaning without a grain key. Static check:
+            # it fires before any warehouse statement.
+            raise _refuse("accepted_rows_without_grain_key", dataset=name,
+                          declared=ext.accepted_repeated_grain_rows)
         if ext.grain_keys and d.get("primary_key") and \
                 set(ext.grain_keys) != set(d["primary_key"]):
             raise _refuse("grain_key_mismatch", dataset=name, primary_key=d["primary_key"],
@@ -311,36 +333,48 @@ def _derive_row_policy(m: _Model) -> None:
 class _Run:
     """The runner with this load's effective limits (the runner itself is never changed)."""
 
-    def __init__(self, runner: ReadOnlyRunner, budget: int, timeout: int):
+    def __init__(self, runner: SqlRunner, budget: int, timeout: int):
         self._runner, self._budget, self._timeout = runner, budget, timeout
+        self.dialect = getattr(runner, "dialect", "postgres")
 
     def __call__(self, sql: str) -> list[tuple]:
         return self._runner.run(sql, budget=self._budget, timeout_seconds=self._timeout)
 
+    def categories(self, probes: list[tuple[str, str]]) -> list[str]:
+        """Type category of each (quoted table, expression); the runner knows its dialect."""
+        return self._runner.type_categories(probes, budget=self._budget,
+                                            timeout_seconds=self._timeout)
 
-def _limit(sample: bool) -> str:
-    return f" LIMIT {LIMITS.loader_sample_rows}" if sample else ""
+
+def _rows(run: _Run, n: int | None) -> tuple[str, str]:
+    """(prefix after SELECT, suffix after the source) that cap a SELECT at n rows:
+    `TOP n` on T-SQL, `LIMIT n` on Postgres. n None: no cap."""
+    if n is None:
+        return "", ""
+    return (f"TOP {n} ", "") if run.dialect == "tsql" else ("", f" LIMIT {n}")
+
+
+def _sample_rows(sample: bool) -> int | None:
+    return LIMITS.loader_sample_rows if sample else None
 
 
 def _dups(run: _Run, table: str, exprs: list[str], not_null: bool, sample: bool) -> int:
-    """Surplus rows among repeated keys. A sample is read once (MATERIALIZED)."""
+    """Surplus rows among repeated keys (rows - distinct keys). The sample is read once."""
+    top, limit = _rows(run, _sample_rows(sample))
     keys = ", ".join(f"{e} AS k{i}" for i, e in enumerate(exprs))
+    names = ", ".join(f"k{i}" for i in range(len(exprs)))
     where = " WHERE " + " AND ".join(f"k{i} IS NOT NULL" for i in range(len(exprs))) \
         if not_null else ""
     return run(
-        f"WITH s AS MATERIALIZED (SELECT {keys} FROM {table}{_limit(sample)}) "
-        f"SELECT count(*) - (SELECT count(*) FROM (SELECT DISTINCT * FROM s{where}) d) "
-        f"FROM s{where}"
+        f"SELECT CAST(COALESCE(SUM(c - 1), 0) AS BIGINT) FROM "
+        f"(SELECT COUNT(*) AS c FROM (SELECT {top}{keys} FROM {table}{limit}) s{where} "
+        f"GROUP BY {names}) g"
     )[0][0]
 
 
 def _categories(run: _Run, probes: list[tuple[str, str]]) -> list[str]:
-    """pg_type.typcategory of each (table, expression); one statement."""
-    inner = ", ".join(f"(SELECT {e} FROM {t} LIMIT 1) AS x{i}" for i, (t, e) in enumerate(probes))
-    outer = ", ".join(
-        f"(SELECT typcategory::text FROM pg_type WHERE oid = pg_typeof(x{i})::oid)"
-        for i in range(len(probes)))
-    return list(run(f"SELECT {outer} FROM (SELECT {inner}) p")[0])
+    """Type category of each (table, expression); one statement, built by the runner."""
+    return run.categories(probes)
 
 
 def _check_members(m: _Model, run: _Run, items: list[LoadItem]) -> None:
@@ -350,13 +384,17 @@ def _check_members(m: _Model, run: _Run, items: list[LoadItem]) -> None:
             items.append(LoadItem(f"members:{ds}", "ok", "no declared fields"))
             continue
         try:
-            run(f"SELECT {m.projection(ds)} FROM {m.table(ds)} LIMIT 0")
-        except (psycopg.Error, ReadOnlyViolation) as first:
+            top, limit = _rows(run, 0)
+            run(f"SELECT {top}{m.projection(ds)} FROM {m.table(ds)}{limit}")
+        except (psycopg.Error, FabricError, ReadOnlyViolation) as first:
             if isinstance(first, ReadOnlyViolation) and first.code != "sql_parse_failed":
+                raise
+            if isinstance(first, FabricError) and first.code not in _QUERY_FAILED:
                 raise
             for f in fields:   # find which member fails
                 with _guard("member_not_found", member=f"{ds}.{f['name']}"):
-                    run(f"SELECT {_wrap(f['expression']['sql'])} FROM {m.table(ds)} LIMIT 0")
+                    run(f"SELECT {top}{_wrap(f['expression']['sql'])} "
+                        f"FROM {m.table(ds)}{limit}")
             raise _not_found(dataset=ds) from None
         items.append(LoadItem(f"members:{ds}", "ok", f"{len(fields)} field(s) resolve"))
 
@@ -373,8 +411,9 @@ def _one_side_datasets(m: _Model) -> set[str]:
 
 
 def _null_rows(run: _Run, table: str, expr: str, sample: bool) -> int:
-    return run(f"SELECT count(*) FILTER (WHERE k IS NULL) "
-               f"FROM (SELECT {expr} AS k FROM {table}{_limit(sample)}) s")[0][0]
+    top, limit = _rows(run, _sample_rows(sample))
+    return run(f"SELECT CAST(COALESCE(SUM(CASE WHEN k IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) "
+               f"FROM (SELECT {top}{expr} AS k FROM {table}{limit}) s")[0][0]
 
 
 def _check_grain(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
@@ -387,22 +426,35 @@ def _check_grain(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
             null_cols += [k for k in m.ds[ds].get("primary_key", []) if k not in null_cols]
         if not null_cols:
             continue
+        accepted = ext.accepted_repeated_grain_rows
         if ext.grain_keys:
-            with _guard("grain_keys_not_unique", dataset=ds):
-                dup = _dups(run, m.table(ds), [m.expr(ds, k) for k in ext.grain_keys],
-                            not_null=False, sample=sample)
-            if dup:
-                raise _refuse("grain_keys_not_unique", dataset=ds, grain_keys=ext.grain_keys,
-                              duplicates=dup)
+            if accepted is not None:
+                # Owner-accepted repeated rows (spec 16.8): measure on the FULL dataset, never a sample.
+                with _guard("accepted_repeated_rows_changed", dataset=ds):
+                    dup = _dups(run, m.table(ds), [m.expr(ds, k) for k in ext.grain_keys],
+                                not_null=False, sample=False)
+                if dup != accepted:
+                    raise _refuse("accepted_repeated_rows_changed", dataset=ds,
+                                  grain_keys=ext.grain_keys, declared=accepted, measured=dup)
+            else:
+                with _guard("grain_keys_not_unique", dataset=ds):
+                    dup = _dups(run, m.table(ds), [m.expr(ds, k) for k in ext.grain_keys],
+                                not_null=False, sample=sample)
+                if dup:
+                    raise _refuse("grain_keys_not_unique", dataset=ds,
+                                  grain_keys=ext.grain_keys, duplicates=dup)
         for k in null_cols:
             with _guard("grain_key_null", dataset=ds, column=k):
                 nulls = _null_rows(run, m.table(ds), m.expr(ds, k), sample)
             if nulls:
                 raise _refuse("grain_key_null", dataset=ds, column=k, null_rows=nulls)
-        items.append(LoadItem(
-            f"grain:{ds}", "skipped_unverified" if sample else "ok",
-            f"keys {null_cols}: no duplicate and no NULL in "
-            f"{'a sample of ' if sample else ''}the table"))
+        if accepted is not None:
+            evidence = (f"keys {null_cols}: {accepted} accepted repeated grain rows matched on the full "
+                        f"dataset; no NULL in {'a sample of ' if sample else ''}the table")
+        else:
+            evidence = (f"keys {null_cols}: no duplicate and no NULL in "
+                        f"{'a sample of ' if sample else ''}the table")
+        items.append(LoadItem(f"grain:{ds}", "skipped_unverified" if sample else "ok", evidence))
 
 
 def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
@@ -429,14 +481,17 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
                                   one_side=ds)
             many, one = ("from", "to") if card in ("ManyToOne", "OneToOne") else ("to", "from")
             (m_ds, m_exprs), (o_ds, o_exprs) = sides[many], sides[one]
+            top, limit = _rows(run, _sample_rows(sample))
             keys = ", ".join(f"{e} AS k{i}" for i, e in enumerate(m_exprs))
-            names = ", ".join(f"k{i}" for i in range(len(m_exprs)))
+            onekeys = ", ".join(f"{e} AS j{i}" for i, e in enumerate(o_exprs))
+            match = " AND ".join(f"o.j{i} = mk.k{i}" for i in range(len(m_exprs)))
             notnull = " AND ".join(f"k{i} IS NOT NULL" for i in range(len(m_exprs)))
-            total, hit = run(
-                f"WITH src AS MATERIALIZED (SELECT {keys} FROM {m.table(m_ds)}{_limit(sample)}), "
-                f"mk AS (SELECT DISTINCT * FROM src WHERE {notnull}) "
-                f"SELECT count(*), count(*) FILTER (WHERE ({names}) IN "
-                f"(SELECT {', '.join(o_exprs)} FROM {m.table(o_ds)})) FROM mk"
+            total, hit = run(   # the sample is read once; EXISTS is valid on both dialects
+                f"SELECT COUNT(*), CAST(COALESCE(SUM(CASE WHEN EXISTS "
+                f"(SELECT 1 FROM (SELECT {onekeys} FROM {m.table(o_ds)}) o WHERE {match}) "
+                f"THEN 1 ELSE 0 END), 0) AS BIGINT) "
+                f"FROM (SELECT DISTINCT * FROM (SELECT {top}{keys} FROM {m.table(m_ds)}{limit}) "
+                f"src WHERE {notnull}) mk"
             )[0]
             overlap = (hit / total) if total else 1.0
             threshold = m.tenant.warehouse_policy.min_join_overlap
@@ -465,7 +520,8 @@ def _check_measures(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -
     for mid, met in m.metrics.items():
         ds = mid.split(".", 1)[0]
         # sampling: proving that the SQL plans and runs is enough (no rows are read)
-        inner = f"SELECT {m.projection(ds)} FROM {m.table(ds)}" + (" LIMIT 0" if sample else "")
+        top, limit = _rows(run, 0 if sample else None)
+        inner = f"SELECT {top}{m.projection(ds)} FROM {m.table(ds)}{limit}"
         with _guard("measure_check_failed", member=mid):
             run(f"SELECT {_wrap(met['expression']['sql'])} FROM ({inner}) t")
         items.append(LoadItem(f"measure:{mid}", "ok", "the measure SQL runs"))
@@ -489,7 +545,7 @@ def _check_shared_dimensions(m: _Model, run: _Run, items: list[LoadItem]) -> Non
                               f"type category {cats[0]} in {len(members)} member(s)"))
 
 
-def load(path_or_doc: str | Path | dict, runner: ReadOnlyRunner) -> LoadReport:
+def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     """Return a LoadReport, or raise LoaderRefusal / OssieInvalid. Never publishes.
 
     The runner's connection is closed at the end (one connection per load)."""
@@ -498,7 +554,7 @@ def load(path_or_doc: str | Path | dict, runner: ReadOnlyRunner) -> LoadReport:
     else:
         doc = yaml.safe_load(Path(path_or_doc).read_text(encoding="utf-8"))
     validate_ossie(doc)
-    m = _Model(doc)
+    m = _Model(doc, getattr(runner, "dialect", "postgres"))
     _refuse_deferred(m)
     _refuse_inconsistent(m)
 

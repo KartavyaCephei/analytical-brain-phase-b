@@ -127,6 +127,7 @@
 - The loader validates it against the client warehouse (read-only, through the gateway).
 - I show the owner the checks and any `skipped_unverified` items. The owner approves, and the model is published.
 - **No commit:** the file is git-ignored. Only the loader report summary (no client values) is shown to the owner.
+- **Accepted repeated grain rows (spec §16 amendment 8, owner 18 Dec 2026):** `DatasetExt.accepted_repeated_grain_rows` (int ≥ 1, optional). With the field, the loader measures the grain-key surplus on the full dataset (no sampling; budget and timeout apply; Postgres and T-SQL) and passes only on an exact match, else `accepted_repeated_rows_changed` (declared and measured numbers). The field on a dataset without `grain_keys` is refused with `accepted_rows_without_grain_key` (static check, before any warehouse statement). Without the field, `grain_keys_not_unique` is unchanged; NULL keys are still refused. Tests: `tests/test_step1b_accepted_repeated_rows.py` (synthetic fixtures only). The client counts live only in `tenants/<tenant>/model.yaml`; the live load re-measures them and the owner approves any change.
 
 ---
 
@@ -365,6 +366,8 @@ Six sub-steps, in order. Each one is committed separately.
 **Coverage additions (owner, 17 Dec):**
 - `b14_answer.py` enforces `max_charts_per_turn = 6` across parallel cards; extra charts are demoted to `overflow_tables` by the spec 10 priority order.
 - Tests: (a) a 2-question parallel turn with a verified `turn_summary` and 2 verdict ids; (b) the broad single question (3 runs → 1 KPI card + 2 charts, narrative ≤ 180 tokens, subtitles and `how_made` filled); (c) B12 narration is unchanged by a prompt-injection string in warehouse data; (d) 3 cards with 3 charts each → 6 charts kept, 3 in `overflow_tables`.
+
+**Accepted repeated grain rows (spec §16 amendment 8):** `HowMade` discloses every dataset of the answer that declares `accepted_repeated_grain_rows`: "includes N rows that share a grain key with another row, kept as stored". Test: an answer on such a dataset carries the disclosure with the declared N; an answer on a dataset without the field carries none.
 
 **Trace write rule (owner, 17 Dec):** `trace_turn` and `trace_span` are insert-once. `phase_b_app` has only SELECT and INSERT on them. A span is written once, when its step completes, with its final status. It is never updated later. Test: an UPDATE on a trace row as `phase_b_app` raises `InsufficientPrivilege`.
 

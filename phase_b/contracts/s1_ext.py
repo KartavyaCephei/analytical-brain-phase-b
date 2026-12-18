@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import StrictInt, field_validator, model_validator
 
 
 from phase_b.contracts.base import Contract, check_timezone
@@ -109,6 +109,16 @@ class DatasetExt(Contract):
     freshness_column: str | None = None
     stale_after_hours: int | None = None
     row_policy_governed: bool = False
+    # Surplus rows (rows - distinct grain keys) that the owner accepted: rows beyond the first
+    # per grain key. Needs grain_keys (the loader refuses otherwise).
+    accepted_repeated_grain_rows: StrictInt | None = None
+
+    @field_validator("accepted_repeated_grain_rows")
+    @classmethod
+    def _copies(cls, v):
+        if v is not None and v < 1:
+            raise ValueError("accepted_repeated_grain_rows must be >= 1")
+        return v
 
 
 class FieldExt(Contract):

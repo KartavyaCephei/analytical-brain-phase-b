@@ -13,11 +13,16 @@ dependencies = [
   "jsonschema>=4.23",
   "sqlglot>=26",
   "fastembed>=0.10.0",
+  "pyodbc>=5.5.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "duckdb>=2.0.1",
+    "pytest>=8",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["fabric: live Fabric warehouse test (skipped when the connection variables are absent)"]

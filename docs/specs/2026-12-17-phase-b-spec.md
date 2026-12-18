@@ -1051,6 +1051,14 @@ class TurnResponse(BaseModel):
      - The NULL literals for measures are always written as `CAST(NULL AS <type>)`. On Postgres 16 an untyped NULL works when some branch has a typed value, but a column that is NULL in every branch resolves to `text`, and `SUM` then fails.
      - Tested on Postgres 16 with literal values: the same rows as a NULL-flag `FULL JOIN` for a single key, a 2-column key with partial NULLs, and missing sides. **T-SQL (`CAST(NULL AS ...)`, `GROUP BY` NULL grouping) is verified in the client Fabric leg after Step 1b.**
    - **Step 3c uses the SQL CTE wrapper path (7A.5 step 3)** for cross-view compares. Native Cube drill-across is not used in v1 (gate result: not proven).
+8. **Accepted repeated grain rows (owner decision, 18 Dec 2026):**
+   - Client data is accepted as it comes. Phase B never removes duplicate or repeated rows.
+   - `DatasetExt.accepted_repeated_grain_rows: int | None = None`. When set, it must be an integer ≥ 1; any other value is a contract error. It is the number of surplus rows that the owner accepted: the rows beyond the first in each group of rows that share a grain key (surplus = rows − distinct grain keys). The rows of a group may differ in other columns; they are not necessarily full copies.
+   - When the field is set, the loader's grain check (4.5 #2) measures the surplus on the **full** dataset, never on a sample, within `loader_query_budget` and the statement timeout, on every dialect. The check passes only if the measured surplus equals the declared number. If the numbers differ, the loader refuses with `accepted_repeated_rows_changed`. The refusal reports the declared and the measured numbers.
+   - If the field is set on a dataset that has no `grain_keys`, the loader refuses with `accepted_rows_without_grain_key`.
+   - Without the field, the existing `grain_keys_not_unique` refusal is unchanged.
+   - NULL grain keys are still refused (`grain_key_null`, amendment 2), also when the field is set.
+   - Every answer that uses such a dataset discloses it in `HowMade`: "includes N rows that share a grain key with another row, kept as stored". Requirement for Step 4f (B14); not built in Step 1b.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 
