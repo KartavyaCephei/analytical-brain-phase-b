@@ -1,33 +1,61 @@
 # Cephei Phase B: the question flow
 
-This folder holds **only** Phase B. It is local work: there is no remote, and nothing is pushed.
+Phase B answers business questions in plain English over a client's data warehouse, in a governed way: read-only, row-level security, no LLM-written SQL.
 
-## Every file and folder
+**Start here:** `docs/HANDOFF.md` (status, decisions, work split), then the spec and the plan.
+
+## Setup
+1. **Install the tools:**
+   - Python 3.12+ and [uv](https://docs.astral.sh/uv/);
+   - Docker Desktop;
+   - Git.
+   - Node 20+ only if you work on the Cube engine (Step 3b).
+2. **Start the local database** (Postgres 16 + pgvector on `127.0.0.1:55452`):
+   ```
+   docker compose up -d
+   ```
+3. **Create `.env` in the repo root.** It is git-ignored; never commit it.
+   ```
+   STORE_DSN=postgresql://phase_b_admin:phase_b_admin_local@127.0.0.1:55452/phase_b_admin
+   ```
+   - This is the local admin login from `docker-compose.yml`, for local development only.
+   - Optional settings are read in `phase_b/config.py`, for example the `LLM_*`, `MODEL_*` and `LANGFUSE_*` keys.
+   - Leave `PHASE_B_APP_PASSWORD` unset: the tests create a random one.
+4. **Install the packages:**
+   ```
+   uv sync
+   ```
+5. **Run the tests:**
+   ```
+   uv run pytest -q --tb=line
+   ```
+   - Expected result: all pass, with 1 skipped (the live warehouse test).
+   - Use `--tb=line` so that no connection string is printed.
+   - Only one test run at a time: a database lock enforces this.
+
+## Folders
 | Path | What it is |
 |---|---|
-| `README.md` | This map. |
-| `CLAUDE.md` | Rules for the assistant (owner rules, workflow, model tiering). |
-| `pyproject.toml`, `uv.lock` | Python project and pinned packages (`uv sync`). |
-| `docker-compose.yml` | Our own local Postgres 16 + pgvector (port 55452). |
-| `.env` | Local settings (git-ignored). Only the local database login. |
-| `.gitignore` | Keeps `.env`, `tenants/`, `logs/` and `exports/` out of git. |
-| `docs/specs/2026-12-17-phase-b-spec.md` | **What** to build. Frozen, revision 3. |
-| `docs/plans/2026-12-17-phase-b-plan.md` | **How**, step by step (steps 0–7). |
-| `phase_b/` | The product code. |
-| `phase_b/config.py` | Every limit and setting (no numbers elsewhere in the code). |
-| `phase_b/db/migrations/001_schema.sql` | Our tables and the row-level security rules. |
-| `phase_b/db/migrate.py` | Creates the roles and the database, and applies the migrations. |
-| `phase_b/db/connect.py` | Connects as the limited app user, and runs work inside one tenant. |
-| `phase_b/index/meta.py`, `phase_b/startup.py` | Startup check: the embedding model must match the index. |
-| `tests/` | The tests (`uv run pytest`). |
-| `tenants/` | (created later, git-ignored) the hand-filled client context. |
-| `logs/` | (created later, git-ignored) run logs. |
+| `docs/specs/` | The spec: **what** to build (frozen; changes only as §16 amendments). |
+| `docs/plans/` | The plan: **how**, step by step. |
+| `docs/research/` | Gate evidence. |
+| `docs/HANDOFF.md` | Status, decisions, who builds what. |
+| `phase_b/config.py` | Every limit and setting. No numbers live elsewhere in the code. |
+| `phase_b/contracts/` | Pydantic contracts: model extension, IR, plan, run, response. Shared by everyone; change only with an amendment. |
+| `phase_b/db/` | Migrations (RLS schema), roles, connections. |
+| `phase_b/s1/` | Semantic-model loader, publish, read-only warehouse runners (Postgres, Fabric/T-SQL, DuckDB). |
+| `phase_b/index/` | Member cards, value index (S2), approved questions (S3), policy resolver. |
+| `phase_b/flow/` | Question-flow steps (B2 normalize, B3 retrieve; more to come). |
+| `scripts/` | Proof, dry-run and publish commands (client-neutral). |
+| `tests/` | Tests. Fixtures F-α and F-β build synthetic warehouses in throw-away databases. |
+| `tests/gate_engine/` | Cube gate scripts and server (`node_modules` is not in git; see `docs/HANDOFF.md`). |
+| `tenants/`, `logs/`, `exports/` | Git-ignored. Client facts live only here, on machines that are allowed to hold them. |
 
-## Commands
-- Start the database: `docker compose up -d`
-- Install the packages: `uv sync`
-- Run the tests: `uv run pytest -q`
-
-## Related folders (read-only references, never changed from here)
-- `C:\Kartavya_Cephei\cephei_question_flow`: the POC. The spec and plan call it `cephei/` (code), `tests/gate_engine/` (engine gate) and `docs/...` (design page, research, gate results). Code is copied from it only when a plan step says "reuse".
-- The onboarding repo (Phase A, another developer): not touched in any way (no clone, pull, push or commit).
+## Working rules (short; full list in `CLAUDE.md`)
+- **Order of work:** spec → plan → failing tests (show the output) → code → review → owner approval → one commit per step.
+- **Client data:**
+  - nothing client-specific in code, tests, prompts or docs;
+  - warehouses are read-only, and every query goes through the gateway;
+  - live warehouse queries cost money, so use the synthetic fixtures.
+- **Secrets:** never print or commit them.
+- **Tests:** a test may touch only its own throw-away database.

@@ -3,8 +3,9 @@
 The folder map is in `README.md`. The spec is `docs/specs/2026-12-17-phase-b-spec.md` (FROZEN rev 3). The plan is `docs/plans/2026-12-17-phase-b-plan.md`. The code and the agents must stay client-neutral (spec 0.1).
 
 ## Folders
-- This folder holds only Phase B. It is local only: no remote, no push.
-- The POC at `C:\Kartavya_Cephei\cephei_question_flow` is a read-only reference. Never edit it from here.
+- This repo holds only Phase B. Remote: `KartavyaCephei/analytical-brain-phase-b` (owner approved, 19 Dec 2026). Push only with the owner's approval.
+- Two developers work in parallel; the split is in `docs/HANDOFF.md`.
+- The POC (`cephei_question_flow`) is a read-only reference. Never edit it from here.
 - The onboarding repo (Phase A) must not be touched in any way.
 - When onboarding is finished, `phase_b/` joins the onboarding repo, on the owner's instruction.
 
