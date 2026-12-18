@@ -557,3 +557,39 @@ def test_a_grant_on_a_joined_dataset_the_query_does_not_read_still_limits_the_ro
         assert got == expected and got != total
     finally:
         runner.close()
+
+
+def test_decision1_an_all_rows_role_sees_every_fact_row_also_those_without_a_lookup_row(proc, pb_db, fixture_alpha):
+    """A grant on the lookup (dimension) dataset limits the role that holds it (test above). A role with
+    access_scope all_rows and no deny rule gets no predicate at all: fact rows with a blank key (NULL seg_id) and
+    fact rows whose key has no lookup row are all counted, with the measure alone and joined to the lookup."""
+    d = doc("alpha")
+    h.tenant(d)["row_grants"] = [{"role": "role_a", "dataset": {"parts": ["wh_a", "segments_a"]}, "column": "tier",
+                                  "op": "eq", "value_source": "literal", "values": ["tier_1"]}]
+    NO_LOOKUP = [(900101, dt.date(2024, 6, 2), 999, 1, "code_1", Decimal("1.00"), 7),     # key 999: no lookup row
+                 (900102, dt.date(2024, 6, 2), None, 1, "code_1", Decimal("1.00"), 11)]   # blank key
+    eng, runner = engine_for(proc, fixture_alpha, pb_db)
+    tenant = new_tenant()
+    eng.register(tenant, 1, d)
+    _insert(fixture_alpha, NO_LOOKUP)
+    try:
+        usr = user(tenant, "role_all")
+        orphan = ref(fixture_alpha, "SELECT COUNT(*), COALESCE(SUM(qty_a), 0) FROM wh_a.events_a e WHERE NOT EXISTS "
+                                    "(SELECT 1 FROM wh_a.segments_a s WHERE s.seg_id = e.seg_id)")[0]
+        assert orphan[0] >= 2 and orphan[1] >= 18                                  # the fixture has such rows
+        total = ref(fixture_alpha, "SELECT SUM(qty_a) FROM wh_a.events_a")
+        # 1) the measure alone
+        assert RUN(eng.run(_ir(), usr, ctx(tenant))).rows == total
+        # 2) joined to the lookup: group by a lookup column; nothing is dropped, orphans fall in the NULL group
+        by_seg = RUN(eng.run(_ir(dimensions=["segments_a.seg_name"]), usr, ctx(tenant)))
+        expected = ref(fixture_alpha, "SELECT s.seg_name, SUM(e.qty_a) FROM wh_a.events_a e "
+                                      "LEFT JOIN wh_a.segments_a s USING (seg_id) GROUP BY 1")
+        assert sort_rows(by_seg.rows) == sort_rows(expected)
+        assert sum(r[1] for r in by_seg.rows) == total[0][0]
+        assert dict(by_seg.rows)[None] >= orphan[1]
+        # 3) the compiled SQL has no predicate and no join (the group rows above equal the reference group rows)
+        cq = eng.compile(_ir(), usr, ctx(tenant))
+        assert "WHERE" not in cq.cube_sql.upper().split("FROM", 1)[1] and "JOIN" not in cq.cube_sql
+    finally:
+        _delete(fixture_alpha, [x[0] for x in NO_LOOKUP])
+        runner.close()

@@ -16,6 +16,7 @@ The folder map is in `README.md`. The spec is `docs/specs/2026-12-17-phase-b-spe
 
 ## Workflow
 spec → plan → failing tests (show the output) → implement → review → owner approval → one commit per step. Commit only when the owner approves.
+- Builders stop after writing the failing tests and show the failing pytest output before writing any implementation.
 
 ## Owner rules (compulsory)
 - Never act blindly on any input (owner, Gemini, other models, own earlier output): review it, and ask the owner when something needs clarification.

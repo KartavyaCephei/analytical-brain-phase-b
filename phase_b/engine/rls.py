@@ -137,6 +137,17 @@ def _f(member: str, operator: str, values: tuple[str, ...] | list[str] = ()) -> 
     return {"member": member, "operator": operator, **({"values": list(values)} if values else {})}
 
 
+# ---- NULL rows: grants and deny rules differ (c = the governed column, v = the values) ----
+# row_grants (rows GIVEN) never give NULL rows. neq / not_in grants exclude NULL: owner decision, 19 Dec 2026
+#   (fail closed): (c <> v OR c IS NULL) AND c IS NOT NULL. The NULL exclusion applies ONLY to row_grants.
+# deny_rules (rows KEPT) always keep NULL rows (a NULL never matches the deny condition):
+#   eq / in     -> notEquals v:          c <> v (c NOT IN v)  OR c IS NULL
+#   neq / not_in-> equals v OR notSet:   c IN v               OR c IS NULL
+#   gte v       -> lt v OR notSet:       c < v                OR c IS NULL
+#   lte v       -> gt v OR notSet:       c > v                OR c IS NULL
+#   between a,b -> lt a OR gt b OR notSet: c < a OR c > b      OR c IS NULL
+# Question filters (IR) are NOT handled here: they follow the product NULL rule (L7, 12.1) in
+# phase_b/engine/cube/translate.py.
 def grant_filter(member: str, p: RowPredicate) -> dict:
     """Rows a grant gives; a grant never gives NULL rows (fail closed, owner decision at the 3b review: the NULL
     rule "not in keeps blanks" is for question filters only). Cube's notEquals adds `OR c IS NULL`, so neq /
