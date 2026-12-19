@@ -1,6 +1,6 @@
 # Phase B handoff
 
-Read this file first, then `README.md`, the spec, and the plan. This repo is client-neutral: client facts never go into git.
+Read this file first (AI agents: `AGENTS.md` → `CLAUDE.md`), then `README.md`, the spec, and the plan. This repo is client-neutral: client facts never go into git.
 
 ## 1. What Phase B is
 - **The product:** a business user asks a question in plain English. Phase B answers with numbers, a chart and a "how made" note.
@@ -60,10 +60,11 @@ Tests: all pass; 1–3 tests skip on machines without live access or client file
 
 ## 7. Not in this repo
 - **The POC** (`cephei_question_flow`): plan lines that say "Reuse:" point to it. Ask the owner for files if needed.
-- **Cube `node_modules`** (core team only). Run this in `tests/gate_engine/cube/`:
+- **Cube `node_modules`** (needed by everyone: the step 3b tests start a real Cube server; Node 20+). Run this in **both** `phase_b/engine/cube/server/` and `tests/gate_engine/cube/`:
   ```
-  npm install @cubejs-backend/server-core@1.7.42 @cubejs-backend/postgres-driver@1.7.42
+  npm install @cubejs-backend/server@1.7.42 @cubejs-backend/postgres-driver@1.7.42
   ```
+  `node_modules` is git-ignored; never commit it.
   If `node_modules` is a junction, remove it only with `cmd /c rmdir`.
 
 ## 8. Open items
