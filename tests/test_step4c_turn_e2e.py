@@ -43,7 +43,7 @@ from phase_b.flow import b1_load, b6_resolve, b7_validate, turn
 from phase_b.flow.b0_auth import AuthRefused, mint_test_token
 from phase_b.flow.b5_clarify import ClarifyAnswer
 from phase_b.gateway.gateway import Gateway
-from phase_b.flow.steps import (FakeAnswer, FakeNarrate, FakeNumberCheck, FakeShape, ListTraceSink,
+from phase_b.flow.steps import (FakeAnswer, FakeCardVisuals, FakeNarrate, FakeNumberCheck, FakeShape, ListTraceSink,
                                 MemorySessionStore, Narration)
 from phase_b.index import s2
 from phase_b.index.s2 import StubLiveLookup
@@ -153,7 +153,7 @@ class SpyNarrate:
         self.calls: list[tuple] = []
         self.usage = usage
 
-    async def narrate(self, ctx, card, runs):
+    async def narrate(self, ctx, card, runs, shaped):
         self.calls.append((card.sub_question_id, list(runs)))
         return self.usage or Narration(text=None)
 
@@ -239,7 +239,8 @@ class Harness:
             public_key=self.keys.pub, store_connect=lambda: connect.connect_app(self.pb_db),
             engine=engine or self.world.eng, llm=self.llm, embed_fn=fake_embed,
             live_for=self.live_for or (lambda ctx, gctx: StubLiveLookup()),
-            distinct_for=lambda ctx, gctx: self.distinct, shape=self.shape, narrate=self.narrate, number_check=FakeNumberCheck(),
+            distinct_for=lambda ctx, gctx: self.distinct, shape=self.shape, card_visuals=FakeCardVisuals(),
+            narrate=self.narrate, number_check=FakeNumberCheck(),
             answer=FakeAnswer(), session=self.session, trace=self.trace, now=lambda: now)
 
     def run(self, *sqs: PlannedSubQuestion, role=None, uid="user_1", tz=None, now=NOW, question=QUESTION,

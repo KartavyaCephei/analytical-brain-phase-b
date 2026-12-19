@@ -1,0 +1,341 @@
+"""C3 interface acceptance tests. Synthetic in-memory engine; no warehouse calls.
+
+Run only by the coordinator. The existing session-level test lock still applies.
+Infrastructure and B0-B7 are stubbed; run_turn, card fan-out, run shaping,
+visual/narration/check wiring and persistence boundaries remain real.
+"""
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import inspect
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from typing import Mapping, get_type_hints
+
+import pytest
+
+from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.contracts.plan import CrossFactCombine, PlannedSubQuestion, PlanOutput
+from phase_b.contracts.response import AnswerCard
+from phase_b.contracts.run import QueryRun
+from phase_b.flow import b10_shape, steps, turn
+
+
+NOW = datetime(2025, 3, 15, tzinfo=timezone.utc)
+SENTINELS = ("SENTINEL_ROW_9", 987654.321)
+MEASURE = "events_a.measure_b"
+DIM = "events_a.region_code"
+
+
+def ir(measure=MEASURE):
+    return IRv1(view="view_a", measures=[measure], time=TimeRange(kind="all_time"))
+
+
+def question(sid="sq_1", count=1, combine=None):
+    return PlannedSubQuestion(
+        sub_question_id=sid, question_span="Synthetic total", route="data",
+        query_plans=[ir() for _ in range(count)], purposes=["headline_kpi"] * count,
+        combine=combine)
+
+
+def run_model():
+    return QueryRun(run_id="sq_1_r0", sub_question_id="sq_1", purpose="headline_kpi",
+                    ir=ir(), sql=None, params=None, statements=0, rows_meta=None,
+                    shape=None, status="ok")
+
+
+def test_shaped_run_moves_without_changing_its_frozen_thirteen_fields():
+    cls = steps.ShapedRun
+    assert b10_shape.ShapedRun is cls
+    assert cls.__module__ == "phase_b.flow.steps"
+    assert [f.name for f in dataclasses.fields(cls)] == [
+        "run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
+        "display_formats", "asked_for", "suggestions", "message", "narrate", "notices", "aux_runs"]
+    first = cls(run_model(), [], "", "measure_b", None, None)
+    second = cls(run_model(), [], "", "measure_b", None, None)
+    assert (first.asked_for, first.message, first.narrate) == (False, None, True)
+    for name in ("display_formats", "suggestions", "notices", "aux_runs"):
+        assert not getattr(first, name)
+        assert getattr(first, name) is not getattr(second, name)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        first.rows = []
+
+
+@pytest.mark.parametrize("rows", [[SENTINELS], []])
+def test_fake_shape_wraps_query_run_and_preserves_rows_by_column(rows):
+    original = run_model()
+    shaped = asyncio.run(steps.FakeShape().shape(None, None, original, rows, [DIM, MEASURE]))
+    assert isinstance(shaped, steps.ShapedRun)
+    assert isinstance(shaped.run, QueryRun)
+    assert shaped.run.run_id == original.run_id
+    assert shaped.run.rows_meta.row_count == len(rows)
+    assert shaped.rows == [dict(zip([DIM, MEASURE], row)) for row in rows]
+    assert original.shape is None
+
+
+def test_protocols_fakes_and_new_signatures():
+    cases = [
+        (steps.ShapeStep, steps.FakeShape(), "shape", ["ctx", "gctx", "run", "rows", "columns"], True),
+        (steps.NarrateStep, steps.FakeNarrate(), "narrate", ["ctx", "card", "runs", "shaped"], True),
+        (steps.NumberCheckStep, steps.FakeNumberCheck(), "check", ["narrative", "runs", "shaped"], False),
+        (steps.CardVisualsStep, steps.FakeCardVisuals(), "build", ["ctx", "card", "shaped"], False),
+    ]
+    for proto, fake, method, names, is_async in cases:
+        assert isinstance(fake, proto)
+        assert not isinstance(object(), proto)
+        assert list(inspect.signature(getattr(fake, method)).parameters) == names
+        assert list(inspect.signature(getattr(proto, method)).parameters) == ["self", *names]
+        assert inspect.iscoroutinefunction(getattr(fake, method)) is is_async
+        assert inspect.iscoroutinefunction(getattr(proto, method)) is is_async
+        if "shaped" in names:
+            assert get_type_hints(getattr(proto, method))["shaped"] == Mapping[str, steps.ShapedRun]
+    # GatewayContext is imported only under TYPE_CHECKING in steps.py.
+    for method in (steps.ShapeStep.shape, steps.FakeShape.shape):
+        assert get_type_hints(method, localns={"GatewayContext": object})["return"] is steps.ShapedRun
+    assert get_type_hints(steps.CardVisualsStep.build)["return"] is AnswerCard
+    assert get_type_hints(turn.TurnDeps)["card_visuals"] is steps.CardVisualsStep
+
+    class OldNarrate:
+        async def narrate(self, ctx, card, runs):
+            pass
+
+    class OldCheck:
+        def check(self, narrative, runs):
+            return True
+
+    # Runtime Protocol checks inspect member presence, not argument signatures.
+    for old, method, args in [(OldNarrate(), "narrate", (None, None, [], {})),
+                              (OldCheck(), "check", (None, [], {}))]:
+        with pytest.raises(TypeError):
+            inspect.signature(getattr(old, method)).bind(*args)
+
+
+def test_fake_visuals_returns_identical_card():
+    card = turn._card("sq_1", "Synthetic total", "data", "ok")
+    assert steps.FakeCardVisuals().build(None, card, {}) is card
+
+
+@dataclasses.dataclass
+class Resolved:
+    ir: IRv1
+    today: object = NOW.date()
+
+
+class Recorder:
+    def __init__(self):
+        self.saved = []
+        self.spans = []
+        self.events = []
+        self.visuals = []
+        self.narrations = []
+        self.checks = []
+        self.barrier = None
+
+    def save_turn(self, *args, **kwargs):
+        self.saved.append((args, kwargs))
+
+    def span(self, *args, **kwargs):
+        self.spans.append((args, kwargs))
+
+    def build(self, ctx, card, shaped):
+        self.events.append((ctx.user.user_id, card.sub_question_id, "visuals"))
+        # A harmless card change proves the returned card reaches narration and the response.
+        built = card.model_copy(update={"follow_ups": ["Visuals built"]})
+        self.visuals.append((ctx.user.user_id, built, shaped))
+        return built
+
+    async def narrate(self, ctx, card, runs, shaped):
+        self.events.append((ctx.user.user_id, card.sub_question_id, "narrate"))
+        self.narrations.append((ctx.user.user_id, card, runs, shaped))
+        if self.barrier is not None:
+            if len(self.narrations) == 2:
+                self.barrier.set()
+            await asyncio.wait_for(self.barrier.wait(), timeout=5)
+        return steps.Narration(text="Verified")
+
+    def check(self, narrative, runs, shaped):
+        self.checks.append((narrative, runs, shaped))
+        return True
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    rec = Recorder()
+    plans = {"user_a": PlanOutput(sub_questions=[question()])}
+    rows = {"user_a": [SENTINELS]}
+    statuses = {}
+    validation = {}
+
+    async def verify(deps, token):
+        return SimpleNamespace(user_id=token, tenant_id="tenant_synthetic", policy_hash="policy_synthetic")
+
+    async def load(deps, user, session_id):
+        return SimpleNamespace(user=user, tenant_id=user.tenant_id, model_version=1)
+
+    async def plan(t, text, timings, **kwargs):
+        return SimpleNamespace(status="ok", plan=plans[t.ctx.user.user_id], llm=None), None
+
+    async def validate(t, sq, clarify_base):
+        return SimpleNamespace(status=validation.get(sq.sub_question_id, "ok"),
+                               code="deferred_feature", detail=None, offered_alternative=None)
+
+    def no_connection():
+        raise AssertionError("C3 tests must not open a database connection")
+
+    async def db(deps, fn, *args, **kwargs):
+        # Only these stubbed infrastructure functions may enter the database seam.
+        assert fn in (turn._resolve_all, turn._detect, turn.turn_counter.count)
+        return fn(None, *args, **kwargs)
+
+    class Engine:
+        async def run(self, query, user, gctx, **kwargs):
+            await asyncio.sleep(0)
+            status = statuses.get(query.measures[0], "ok")
+            return SimpleNamespace(status=status, sql=None, params=None, from_cache=False,
+                                   error_code=None, notes=[], rows=rows[user.user_id] if status == "ok" else [],
+                                   columns=[DIM, MEASURE])
+
+    monkeypatch.setattr(turn, "_verify", verify)
+    monkeypatch.setattr(turn, "_load", load)
+    monkeypatch.setattr(turn, "_plan", plan)
+    monkeypatch.setattr(turn, "_validate", validate)
+    monkeypatch.setattr(turn, "_db", db)
+    monkeypatch.setattr(turn, "gateway_context", lambda ctx, tid: SimpleNamespace(turn_id=tid))
+    monkeypatch.setattr(turn.b6_resolve, "resolve_ir", lambda query, ctx, **kw: Resolved(query))
+    monkeypatch.setattr(turn, "_resolve_all", lambda conn, live, ctx, queries: [[] for _ in queries])
+    monkeypatch.setattr(turn, "_detect", lambda conn, live, ctx, sq, resolved: (resolved.ir, None, None))
+    monkeypatch.setattr(turn.turn_counter, "count", lambda conn, tenant, tid: 0)
+    deps = turn.TurnDeps(
+        public_key="synthetic", store_connect=no_connection, engine=Engine(), llm=None, embed_fn=None,
+        live_for=lambda ctx, gctx: None, distinct_for=lambda ctx, gctx: None,
+        shape=steps.FakeShape(), card_visuals=rec, narrate=rec, number_check=rec,
+        answer=steps.FakeAnswer(), session=rec, trace=rec, now=lambda: NOW)
+
+    async def run(user="user_a"):
+        return await turn.run_turn(user, "Synthetic total", None, deps=deps)
+
+    return SimpleNamespace(rec=rec, plans=plans, rows=rows, statuses=statuses, validation=validation,
+                           deps=deps, run=run)
+
+
+def assert_delivery(rec, expected):
+    assert len(rec.narrations) == len(rec.checks) == len(rec.visuals) == len(expected)
+    for user, card, runs, shaped in rec.narrations:
+        assert shaped.keys() == expected[user].keys()
+        assert {rid: s.rows for rid, s in shaped.items()} == expected[user]
+        assert all(isinstance(s, steps.ShapedRun) for s in shaped.values())
+        assert all(isinstance(r, QueryRun) for r in runs)
+        assert all(next(r for r in runs if r.run_id == rid) == s.run for rid, s in shaped.items())
+        assert card.follow_ups == ["Visuals built"]
+        assert sum(mapping is shaped for _, _, mapping in rec.checks) == 1
+        assert sum(mapping is shaped for _, _, mapping in rec.visuals) == 1
+
+
+def test_rows_reach_narrate_and_check_but_never_session_or_trace(harness):
+    h = harness
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "ok"
+    assert_delivery(h.rec, {"user_a": {"sq_1_r0": [dict(zip([DIM, MEASURE], SENTINELS))]}})
+    assert len(h.rec.saved) == 1 and h.rec.spans
+    recorded = repr((h.rec.saved, h.rec.spans))
+    for value in SENTINELS:
+        assert str(value) not in recorded
+    assert response.answers[0].follow_ups == ["Visuals built"]
+
+
+def test_concurrent_turns_with_identical_run_ids_keep_rows_isolated(harness):
+    h = harness
+    h.plans["user_b"] = h.plans["user_a"]
+    h.rows["user_b"] = [("SENTINEL_ROW_OTHER", 123456.789)]
+
+    async def both():
+        h.rec.barrier = asyncio.Event()
+        return await asyncio.wait_for(asyncio.gather(h.run(), h.run("user_b")), timeout=10)
+
+    responses = asyncio.run(both())
+    assert all(r.answers[0].status == "ok" for r in responses)
+    assert len({r.turn_id for r in responses}) == 2
+    assert_delivery(h.rec, {u: {"sq_1_r0": [dict(zip([DIM, MEASURE], rs[0]))]}
+                            for u, rs in h.rows.items()})
+    assert h.rec.narrations[0][3] is not h.rec.narrations[1][3]
+    assert len(h.rec.saved) == 2
+    for row in h.rows.values():
+        for value in row[0]:
+            assert str(value) not in repr((h.rec.saved, h.rec.spans))
+
+
+@pytest.mark.parametrize("status", ["ok", "partial", "empty", "policy_denied", "not_covered", "error"])
+def test_visuals_once_before_narrate_only_for_data_bearing_statuses(harness, status):
+    h = harness
+    if status == "partial":
+        sq = question(count=2)
+        sq = sq.model_copy(update={"query_plans": [ir(), ir("events_a.measure_c")]})
+        h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+        h.statuses["events_a.measure_c"] = "error"
+    elif status in ("policy_denied", "not_covered"):
+        h.validation["sq_1"] = status
+    else:
+        h.statuses[MEASURE] = status
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == status
+    if status in ("ok", "partial", "empty"):
+        assert h.rec.events == [("user_a", "sq_1", "visuals"), ("user_a", "sq_1", "narrate")]
+        expected_rows = [] if status == "empty" else [dict(zip([DIM, MEASURE], SENTINELS))]
+        assert_delivery(h.rec, {"user_a": {"sq_1_r0": expected_rows}})
+    else:
+        assert h.rec.events == h.rec.visuals == h.rec.narrations == h.rec.checks == []
+
+
+@pytest.mark.parametrize("case", [1, 2, 3])
+def test_crossview_rows_and_derived_values_reach_all_consumers(harness, monkeypatch, case):
+    h = harness
+    sq = question(count=2, combine=CrossFactCombine(side_indices=[0, 1], ops=["diff"]))
+    sq = sq.model_copy(update={"query_plans": [ir(), ir("events_b.measure_c")]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+    derived, labels = {"diff": 12.0}, {"pct_diff": "new (baseline was 0)"}
+
+    async def cross(*args, **kwargs):
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=1, error_code=None,
+                               notes=[], case=case, rows=[SENTINELS], columns=[DIM, MEASURE],
+                               side_totals={0: {MEASURE: 20.0}, 1: {"events_b.measure_c": 8.0}},
+                               derived_metrics=derived, derived_labels=labels,
+                               side_status={0: "ok", 1: "ok"}, offered_alternative=None)
+
+    monkeypatch.setattr(turn, "run_crossview", cross)
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "ok"
+    expected = [dict(zip([DIM, MEASURE], SENTINELS))] if case == 2 else [
+        {MEASURE: 20.0, "events_b.measure_c": 8.0}]
+    assert_delivery(h.rec, {"user_a": {"sq_1_r0": expected}})
+    run = h.rec.narrations[0][2][0]
+    assert run.derived_metrics == derived and run.derived_labels == labels
+    assert h.rec.narrations[0][3][run.run_id].run == run
+
+
+def test_multiple_cards_get_separate_run_maps(harness):
+    h = harness
+    h.plans["user_a"] = PlanOutput(sub_questions=[question(), question("sq_2")])
+    response = asyncio.run(h.run())
+    assert [c.status for c in response.answers] == ["ok", "ok"]
+    assert len(h.rec.visuals) == len(h.rec.narrations) == len(h.rec.checks) == 2
+    for _, card, runs, shaped in h.rec.narrations:
+        assert set(shaped) == {f"{card.sub_question_id}_r0"}
+        assert len(runs) == 1
+        assert sum(mapping is shaped for _, _, mapping in h.rec.checks) == 1
+        assert sum(mapping is shaped for _, _, mapping in h.rec.visuals) == 1
+        assert [event for event in h.rec.events if event[1] == card.sub_question_id] == [
+            ("user_a", card.sub_question_id, "visuals"), ("user_a", card.sub_question_id, "narrate")]
+    assert h.rec.narrations[0][3] is not h.rec.narrations[1][3]
+
+
+def test_no_match_empty_card_still_builds_visuals(harness, monkeypatch):
+    h = harness
+    monkeypatch.setattr(turn, "_apply_values", lambda query, values: turn._Values(query, kind="empty"))
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "empty"
+    assert len(h.rec.visuals) == 1
+    assert h.rec.visuals[0][2] == {}
+    assert response.answers[0].follow_ups == ["Visuals built"]
+    # Empty cards need no LLM call; if the interface is invoked, visuals must precede it.
+    assert h.rec.events[0] == ("user_a", "sq_1", "visuals")
