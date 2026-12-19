@@ -78,7 +78,7 @@ def test_protocol_names_and_methods_exist():
     for fake, method in [("FakeShape", "shape"), ("FakeNarrate", "narrate"), ("FakeAnswer", "build")]:
         assert inspect.iscoroutinefunction(getattr(getattr(s, fake)(), method)), fake     # these three are async
     assert not inspect.iscoroutinefunction(s.FakeNumberCheck().check)
-    assert list(inspect.signature(s.FakeShape().shape).parameters) == ["ctx", "gctx", "run", "rows", "columns"]
+    assert list(inspect.signature(s.FakeShape().shape).parameters) == ["ctx", "gctx", "run", "rows", "columns", "resolved"]
     assert list(inspect.signature(s.FakeNarrate().narrate).parameters) == ["ctx", "card", "runs", "shaped"]
     span = inspect.signature(s.ListTraceSink().span).parameters
     for name in ("tenant_id", "turn_id", "step", "sub_question_id", "run_id"):
@@ -112,7 +112,7 @@ def test_other_fakes_do_nothing_but_record():
     s = _steps()
     nar = asyncio.run(s.FakeNarrate().narrate(None, _card(), [], {}))
     assert isinstance(nar, s.Narration) and nar.text is None and nar.llm_calls == 0
-    assert s.FakeNumberCheck().check("text", [], {}) is True
+    assert s.FakeNumberCheck().check(None, "text", [], {}) is True
     resp = asyncio.run(s.FakeAnswer().build(ctx=None, turn_id="t", trace_id="x", cards=[_card()], runs_by_card={},
                                             overflow_clauses=["c"], metrics=_metrics()))
     assert isinstance(resp, TurnResponse) and resp.turn_id == "t" and resp.trace_id == "x"
@@ -176,9 +176,9 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
     session, trace = s.MemorySessionStore(), s.ListTraceSink()
 
     class Shape(s.FakeShape):
-        async def shape(self, ctx, gctx, run, rows, columns):
+        async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
             events.append("shape")
-            return await super().shape(ctx, gctx, run, rows, columns)
+            return await super().shape(ctx, gctx, run, rows, columns, resolved)
 
     class Narrate(s.FakeNarrate):
         async def narrate(self, ctx, card, runs, shaped):
@@ -186,9 +186,9 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
             return await super().narrate(ctx, card, runs, shaped)
 
     class Check(s.FakeNumberCheck):
-        def check(self, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped):
             events.append("number_check")
-            return super().check(narrative, runs, shaped)
+            return super().check(ctx, narrative, runs, shaped)
 
     class Answer(s.FakeAnswer):
         async def build(self, **kw):

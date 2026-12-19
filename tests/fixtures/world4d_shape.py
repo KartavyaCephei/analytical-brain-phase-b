@@ -35,9 +35,10 @@ SEAM CONTRACT these tests expect from b10_shape:
       rows(run) -> list[dict]                       rows of the run (not a new statement)
       grand_total(run, *, scope="filtered"|"unfiltered") -> dict[str, float|None]   ONE statement
       scalar_total(run) -> dict[str, float|None]    ONE statement (ungrouped, same scope)
-      diagnose(run) -> obj with .filter_index: int | None   ONE statement
-      live_lookup(dimension_id, term, user) -> list[str]    ONE statement (3b live lookup path;
-                                                    the 3b policy filter runs inside it)
+      diagnose(run) -> obj with .has_rows: bool | None   ONE statement: the run re-run with the user's
+                                                    filters removed (None: the statement failed, not a cap hit)
+      live_lookup(dimension_id, term, user) -> list[str]    NOT used by B10 any more (owner, 19 Dec 2026):
+                                                    the fake records a call so tests can assert none
     The fake raises GatewayRefusal("statement_cap_exceeded") when the next statement would exceed
     LIMITS.max_total_warehouse_statements_per_turn (as gateway._reserve_slot does).
     ValueIndex protocol (S2 value index, pg_trgm):
@@ -127,6 +128,14 @@ def m_negative_baseline(mode: str, member: str | None = None):
     return mut
 
 
+def m_locked_default(flt):
+    """A non-overridable view default filter (B6 adds it to the IR; applied lists it)."""
+    def mut(doc: dict, name: str) -> None:
+        h.views(doc)[0]["ext"]["default_filters"] = [{"filter": flt.model_dump(mode="json"),
+                                                      "overridable": False}]
+    return mut
+
+
 def ctx(name: str, role: str | None = None, *mutations):
     doc = doc_with_roles(name, *mutations)
     return w.ctx_of(doc, role or W[name].all_rows_role)
@@ -202,13 +211,13 @@ class FakeEngineSource:
 
     def __init__(self, rows: list[dict] | None = None, *, grand_total: dict | None = None,
                  unfiltered_total: dict | None = None, scalar_total: dict | None = None,
-                 filter_index: int | None = None, prior: int = 0,
+                 has_rows: bool | None = True, prior: int = 0,
                  live_values: list | None = None):
         self._rows = list(rows or [])
         self._grand_total = grand_total
         self._unfiltered_total = unfiltered_total
         self._scalar_total = scalar_total
-        self._filter_index = filter_index
+        self._has_rows = has_rows
         self._live_values = list(live_values or [])
         self.statements = prior
         self.calls: list[str] = []
@@ -244,7 +253,7 @@ class FakeEngineSource:
     def diagnose(self, run):
         self.calls.append("diagnose")
         self._count()
-        return SimpleNamespace(filter_index=self._filter_index)
+        return SimpleNamespace(has_rows=self._has_rows)
 
     def live_lookup(self, dimension_id, term, user):
         """Like the 3b path: the policy filter for `user` runs inside the lookup."""

@@ -73,6 +73,15 @@ NOTICE_NO_MATCH = "No data matches a value given for a filter."
 Q_VALUE_AMBIGUOUS = "More than one value fits what you wrote. Which one do you mean?"
 NOTICE_NUMBER_CHECK = "The summary was withheld because a number in it did not match the data."
 NOTICE_NARRATIVE_FAILED = "The summary is not available."
+# a cross-view derived value that is None (a NULL side total) and has no engine label (owner, 19 Dec 2026);
+# the second one is for a NULL non-baseline side (provisional, owner to confirm)
+LABEL_BASELINE_MISSING = "baseline missing"
+LABEL_VALUE_MISSING = "value missing"
+_VISUAL_FIELDS = ("kpi_cards", "charts", "tables", "overflow_tables")
+# the verdict of a card: the visuals step can never change these
+_VERDICT_FIELDS = ("sub_question_id", "question_span", "route", "status", "partial", "narrative", "narrative_notice",
+                   "verdict_target_id", "side_status", "not_covered_reason", "not_covered_detail",
+                   "offered_alternative", "clarify_state_id", "clarify_question", "clarify_options", "how_made")
 
 
 @dataclass
@@ -208,40 +217,55 @@ def _run_of(sq: PlannedSubQuestion, i: int, ir: IRv1 | None, status: str, *, sql
                     status=status, error_code=code, cache_hit=cache_hit)
 
 
-async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, today,
+async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
                   notes: list[str]) -> tuple[QueryRun, ShapedRun | None]:
-    """One run. Returns the run and, when it ran ok or empty, its ShapedRun (rows in memory only)."""
-    res = await t.deps.engine.run(ir, t.ctx.user, t.gctx, today=today)
+    """One run. Returns the run and, when it ran ok or empty, its ShapedRun (rows in memory only).
+    `resolved` is this plan's B6 ResolvedIR; shape gets it for the tz, today, time range and compare."""
+    res = await t.deps.engine.run(ir, t.ctx.user, t.gctx, today=resolved.today)
     run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params,
                   statements=0 if res.from_cache else (1 if res.sql else 0), cache_hit=res.from_cache,
                   code=res.error_code)
     notes += res.notes
     if res.status not in _OK_RUN:
         return run, None
-    shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns)
+    shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
     return shaped.run, shaped
 
 
-async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], today, notes: list[str]):
-    """The cross-view run. Returns (run, CrossViewResult, ShapedRun | None)."""
-    res = await run_crossview(t.deps.engine, irs, sq.combine, t.ctx.user, t.gctx, today=today)
-    run = _run_of(sq, 0, irs[sq.combine.side_indices[0]], res.status, sql=res.sql, params=res.params,
+def _derived_labels(res, combine) -> dict[str, str]:
+    """The engine labels, plus a label for a None value (a NULL side total) without one: LABEL_BASELINE_MISSING
+    when the baseline side total is NULL (or unknown), else LABEL_VALUE_MISSING."""
+    labels = dict(res.derived_labels)
+    base = (res.side_totals or {}).get(combine.baseline_side_index)
+    base_null = not base or any(v is None for v in base.values())
+    for op, value in res.derived_metrics.items():
+        if value is None and op not in labels:
+            labels[op] = LABEL_BASELINE_MISSING if base_null else LABEL_VALUE_MISSING
+    return labels
+
+
+async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved, notes: list[str]):
+    """The cross-view run. Returns (run, CrossViewResult, ShapedRun | None). `resolved` is the B6 ResolvedIR of the
+    first side (the run's IR)."""
+    res = await run_crossview(t.deps.engine, irs, sq.combine, t.ctx.user, t.gctx, today=resolved.today)
+    # the run id uses the first side index, as the error path in _run_plans does: never a clash with a single plan
+    first = sq.combine.side_indices[0]
+    run = _run_of(sq, first, irs[first], res.status, sql=res.sql, params=res.params,
                   statements=res.statements, code=res.error_code)
     notes += res.notes
     if res.status not in _OK_RUN:
         return run, res, None
-    run = run.model_copy(update={"derived_metrics": dict(res.derived_metrics),
-                                 "derived_labels": dict(res.derived_labels)})
+    labels = _derived_labels(res, sq.combine)
+    run = run.model_copy(update={"derived_metrics": dict(res.derived_metrics), "derived_labels": labels})
     if res.case == 2:
         rows, columns = res.rows, res.columns
     else:       # cases 1 and 3: the engine total of each side, one row
         idx = sq.combine.side_indices
         columns = [m for i in idx for m in irs[i].measures]
         rows = [tuple(res.side_totals.get(i, {}).get(m) for i in idx for m in irs[i].measures)]
-    shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, rows, columns)
+    shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, rows, columns, resolved)
     # the engine's cross-view values win over anything shape set; the ShapedRun carries the same run
-    final = shaped.run.model_copy(update={"derived_metrics": dict(res.derived_metrics),
-                                          "derived_labels": dict(res.derived_labels)})
+    final = shaped.run.model_copy(update={"derived_metrics": dict(res.derived_metrics), "derived_labels": labels})
     return final, res, dataclasses.replace(shaped, run=final)
 
 
@@ -465,7 +489,7 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
                 if sq.combine is None else []
             card = _status_card(sq, "empty", narrative_notice=NOTICE_NO_MATCH,
                                 verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
-            return t.deps.card_visuals.build(t.ctx, card, {}), runs    # no statement ran: no rows, no narration
+            return await _visuals(t, card, {}), runs    # no statement ran: no rows, no narration
     irs = [irs[i] if o.kind == "empty" else o.ir for i, o in enumerate(outs)]
     options = question = None
     clar = next((o for o in outs if o.kind == "clarify"), None)
@@ -489,7 +513,10 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
                      clarify_question=question, clarify_options=list(options)), []
     if vr.status != "ok":       # B7 returns clarify only for route clarify (b7_validate): fail closed
         return _status_card(sq, "error"), []
-    return await _run_plans(t, sq, irs, [r.today for r in resolved], skip=empties)
+    # shape gets the B6 facts (tz, today, time range, compare) with the FINAL IR of each plan (after B6 values and
+    # the detectors, which change filters only)
+    final_resolved = [dataclasses.replace(r, ir=ir) for r, ir in zip(resolved, irs)]
+    return await _run_plans(t, sq, irs, final_resolved, skip=empties)
 
 
 async def _empty_run(sq: PlannedSubQuestion, i: int, ir: IRv1) -> tuple[QueryRun, None]:
@@ -497,7 +524,7 @@ async def _empty_run(sq: PlannedSubQuestion, i: int, ir: IRv1) -> tuple[QueryRun
     return _run_of(sq, i, ir, "empty", code="value_no_match"), None
 
 
-async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: list,
+async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved: list,
                      skip: set[int] = frozenset()) -> tuple[AnswerCard, list[QueryRun]]:
     """Every run of the card in parallel. Per-run isolation (S3): a run that raises is that run status error (class
     name only) and the card is partial when some runs are ok."""
@@ -505,12 +532,12 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
     cross_idx = set(sq.combine.side_indices) if sq.combine is not None else set()
     jobs: dict = {}
     if sq.combine is not None:
-        jobs["cross"] = _cross(t, sq, irs, todays[sq.combine.side_indices[0]], notes)
+        jobs["cross"] = _cross(t, sq, irs, resolved[sq.combine.side_indices[0]], notes)
     for i, ir in enumerate(irs):
         if i in skip:                                   # B6: no value matched, no statement runs for this plan
             jobs[i] = _empty_run(sq, i, ir)
         elif i not in cross_idx:
-            jobs[i] = _single(t, sq, i, ir, todays[i], notes)
+            jobs[i] = _single(t, sq, i, ir, resolved[i], notes)
     results = dict(zip(jobs, await asyncio.gather(*jobs.values(), return_exceptions=True)))
     runs: list[QueryRun] = []
     shaped: dict[str, ShapedRun] = {}           # this card only; rows stay in memory (never stored or traced)
@@ -529,7 +556,7 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
             side_status, offered = dict(cres.side_status), cres.offered_alternative
         else:
             run, sr = res
-        if sr is not None:
+        if sr is not None and sr.run.status in _OK_RUN:      # shape may mark a run error: its rows are not shown
             shaped[run.run_id] = sr
         runs.append(run)
     if notes:
@@ -548,10 +575,26 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
     card = _status_card(sq, status, code, None, side_status=side_status, partial=partial,
                         offered_alternative=offered,
                         verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
+    if status == "empty":       # spec 7.6 / 10: an empty card has no LLM text; it shows B10's note + suggestions
+        notes = list(dict.fromkeys(sr.message for sr in shaped.values() if sr.message))
+        if notes:
+            card = card.model_copy(update={"narrative_notice": " ".join(notes)})
     if status in ("ok", "partial", "empty"):
-        card = t.deps.card_visuals.build(t.ctx, card, shaped)
+        card = await _visuals(t, card, shaped)
         card = await _narrate(t, card, runs, shaped)
     return card, runs
+
+
+async def _visuals(t: _Turn, card: AnswerCard, shaped: dict[str, ShapedRun]) -> AnswerCard:
+    """Card visuals (4d). The verdict fields are always taken back from the input card, so the step can never change
+    the status, the narrative or the ids. A failure keeps the card, its status and its runs, with no visuals (like
+    narrate)."""
+    try:
+        built = t.deps.card_visuals.build(t.ctx, card, shaped)
+    except Exception as e:      # noqa: BLE001 - the data and the runs stay; the visuals are lost
+        await t.span("visuals_error", sub_question_id=card.sub_question_id, **_exc_fields(e))
+        return card.model_copy(update={f: [] for f in _VISUAL_FIELDS})
+    return built.model_copy(update={f: getattr(card, f) for f in _VERDICT_FIELDS})
 
 
 async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
@@ -561,7 +604,7 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     try:
         narration = await t.deps.narrate.narrate(t.ctx, card, runs, shaped)
         t.narrations.append(narration)
-        good = t.deps.number_check.check(narration.text, runs, shaped)
+        good = t.deps.number_check.check(t.ctx, narration.text, runs, shaped)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
         await t.span("narrate_error", sub_question_id=card.sub_question_id, **_exc_fields(e))
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})

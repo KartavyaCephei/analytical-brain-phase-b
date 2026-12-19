@@ -14,6 +14,7 @@ from phase_b.contracts.plan import PlanOutput
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.b6_resolve import ResolvedIR
 
 if TYPE_CHECKING:
     from phase_b.gateway.gateway import GatewayContext
@@ -51,10 +52,12 @@ class ShapedRun:
 @runtime_checkable
 class ShapeStep(Protocol):
     """Implemented by 4d (B10). Async and non-blocking: await only. It may run warehouse
-    statements (grand total, SEC-9 denominator) only through `gctx`, so every statement
-    carries the turn id and counts in the per-turn cap."""
+    statements (grand total, SEC-9 denominator, the empty-result diagnostic) only through `gctx`, so every
+    statement carries the turn id and counts in the per-turn cap. `resolved` is the B6 ResolvedIR of the run
+    (tz, today, time range, compare); turn.py always passes it (owner decision, 19 Dec 2026)."""
     async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
-                    rows: list[tuple], columns: list[str]) -> ShapedRun: ...
+                    rows: list[tuple], columns: list[str],
+                    resolved: ResolvedIR | None = None) -> ShapedRun: ...
 
 
 @runtime_checkable
@@ -75,8 +78,10 @@ class NarrateStep(Protocol):
 
 @runtime_checkable
 class NumberCheckStep(Protocol):
-    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O."""
-    def check(self, narrative: str | None, runs: list[QueryRun], shaped: Mapping[str, ShapedRun]) -> bool: ...
+    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O. `ctx` is the turn's
+    LoadedContext: numbers are parsed with the tenant locale (owner Q1, 19 Dec 2026)."""
+    def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
+              shaped: Mapping[str, ShapedRun]) -> bool: ...
 
 
 @runtime_checkable
@@ -107,7 +112,8 @@ class TraceSink(Protocol):
 
 class FakeShape:
     async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
-                    rows: list[tuple], columns: list[str]) -> ShapedRun:
+                    rows: list[tuple], columns: list[str],
+                    resolved: ResolvedIR | None = None) -> ShapedRun:
         scalar = len(rows) == 1 and not (run.ir is not None and run.ir.dimensions)
         shaped = run.model_copy(update={
             "shape": "scalar" if scalar else "category_breakdown",
@@ -129,7 +135,8 @@ class FakeNarrate:
 
 
 class FakeNumberCheck:
-    def check(self, narrative: str | None, runs: list[QueryRun], shaped: Mapping[str, ShapedRun]) -> bool:
+    def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
+              shaped: Mapping[str, ShapedRun]) -> bool:
         return True
 
 
