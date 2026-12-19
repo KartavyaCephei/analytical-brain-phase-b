@@ -274,8 +274,9 @@ class WhyLLM(RecordedLLM):
     llm_adapter = "recorded_fake_why"
 
     def __init__(self, steps=(), findings=FINDINGS, *, tokens=(100, 50), llm_calls=None, delay=0.0, error=None,
-                 cost_usd=None):
+                 cost_usd=None, cache_read=None):
         self.steps = list(steps)
+        self.cache_read = cache_read          # the cache-read part of tokens[0] (as the SDK adapter reports it)
         super().__init__({"tool_calls": [{k: v for k, v in s.items() if k != "before"} for s in self.steps],
                           "output": {"findings": list(findings)}, "input_tokens": tokens[0],
                           "output_tokens": tokens[1], "llm_calls": llm_calls, "cost_usd": cost_usd,
@@ -308,6 +309,8 @@ class WhyLLM(RecordedLLM):
         res = await super().run(tools=[self._observed(t) for t in tools], **kw)
         if self.error:
             raise LLMError(self.error)
+        if self.cache_read is not None:
+            res = dataclasses.replace(res, cache_read_input_tokens=self.cache_read)
         return res
 
 
@@ -1080,4 +1083,104 @@ def test_fix4_sdk_adapter_adds_the_usage_of_each_model_turn_to_the_budget_once()
                                 usage={"input_tokens": i, "output_tokens": o, "cache_read_input_tokens": 999})
     budget = ToolBudget(1)
     _sdk_run([am("m1", 10, 5), am("m1", 10, 5), am("m2", 20, 7), _sdk_result()], budget=budget)
-    assert budget.tokens == (10 + 999 + 5) + (20 + 999 + 7)
+    # the limit counter: new tokens only (owner decision, B11 token limit) - cache-read tokens never count
+    assert budget.tokens == (10 + 5) + (20 + 7)
+
+
+# ================================================================ 10. owner fixes (step 5 review round 2)
+# ---- fix 7: the adapter refuses a turn cap below 1 (the SDK drops a falsy --max-turns: 0 would remove the cap)
+@pytest.mark.parametrize("bad", [0, -1, True, "3"])
+def test_fix7_the_adapter_refuses_a_turn_cap_below_one_or_not_a_whole_number(tmp_path, bad):
+    a = ClaudeAgentSdkTestAdapter(cli_path="claude.exe")
+    kw = dict(system_prompt="s", tools=[_tid_tool([])], budget=ToolBudget(1), model="m", output_model=WhyAnswer,
+              cwd=str(tmp_path))
+    with pytest.raises(LLMError) as e:
+        a.build_options(**kw, max_turns=bad)
+    assert e.value.code == "adapter_error"
+    cap: list = []
+    with pytest.raises(LLMError) as e:
+        _sdk_run([_sdk_result()], captured=cap, max_turns=bad)
+    assert e.value.code == "adapter_error" and cap == []          # no SDK call
+
+
+def test_fix7_the_adapter_turn_cap_none_is_the_b4_default_and_8_is_8(tmp_path):
+    a = ClaudeAgentSdkTestAdapter(cli_path="claude.exe")
+    kw = dict(system_prompt="s", tools=[_tid_tool([])], budget=ToolBudget(1), model="m", output_model=WhyAnswer,
+              cwd=str(tmp_path))
+    assert a.build_options(**kw, max_turns=None).max_turns == MAX_TURNS
+    assert a.build_options(**kw, max_turns=8).max_turns == 8
+
+
+# ---- fix 8: add_usage counts only a dict usage and only whole-number values
+@pytest.mark.parametrize("usage", [None, [1, 2], "usage", {"input_tokens": "5"}, {"input_tokens": 1.5},
+                                   {"input_tokens": True}, {"output_tokens": False}])
+def test_fix8_add_usage_counts_zero_for_a_usage_that_is_not_a_dict_of_whole_numbers(usage):
+    b = ToolBudget(1)
+    b.add_usage("t1", usage)
+    assert b.tokens == 0
+
+
+def test_fix8_add_usage_counts_a_normal_usage_dict():
+    b = ToolBudget(1)
+    b.add_usage("t1", {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 3})
+    b.add_usage("t2", {"input_tokens": "x", "output_tokens": 7})         # the bad value counts 0, the good one counts
+    assert b.tokens == 18 + 7
+
+
+@pytest.mark.parametrize("usage", [[1, 2], "usage", {"input_tokens": "5"}, {"input_tokens": 1.5}])
+def test_fix8_sdk_consume_with_a_bad_usage_does_not_raise(usage):
+    budget = ToolBudget(1)
+    msg = AssistantMessage(content=[], model="m", message_id="m1", usage=usage)
+    res = _sdk_run([msg, _sdk_result()], budget=budget)
+    assert res.output == WhyAnswer(findings=["x"]) and budget.tokens == 0
+
+
+# ---- fix 9: the B11 token limit counts new tokens only (input + cache write + output; cache read never counts)
+def test_fix9_budget_counts_new_tokens_only():
+    b = ToolBudget(1)
+    b.add_usage("t1", {"input_tokens": 10, "cache_read_input_tokens": 50_000, "cache_creation_input_tokens": 4,
+                       "output_tokens": 6})
+    assert b.tokens == 20
+
+
+def test_fix9_sdk_adapter_reports_the_cache_read_part_and_input_tokens_keep_all():
+    res = _sdk_run([_sdk_result(usage={"input_tokens": 10, "cache_read_input_tokens": 200,
+                                       "cache_creation_input_tokens": 4, "output_tokens": 5})])
+    assert (res.input_tokens, res.cache_read_input_tokens, res.output_tokens) == (214, 200, 5)
+
+
+def test_fix9_per_step_cache_read_above_the_limit_with_few_new_tokens_is_not_partial(hx):
+    big = {**s_cmp(hx), "usage": {"input_tokens": 100, "cache_read_input_tokens": LIMITS.max_tokens + 5_000,
+                                  "output_tokens": 10}}
+    res, rc, llm = why(hx, baseline(hx), [big, s_cmp(hx)])
+    assert (res.status, res.partial, res.partial_reason) == ("ok", False, None)
+    assert "a" in llm.results[0] and "a" in llm.results[1]
+
+
+def test_fix9_per_step_new_tokens_above_the_limit_are_partial_max_tokens(hx):
+    big = {**s_cmp(hx), "usage": {"input_tokens": 10, "cache_creation_input_tokens": LIMITS.max_tokens,
+                                  "cache_read_input_tokens": 1_000, "output_tokens": 10}}
+    res, rc, llm = why(hx, baseline(hx), [big, s_cmp(hx)])
+    assert (res.status, res.partial, res.partial_reason) == ("partial", True, "max_tokens")
+    assert llm.results[1] == {"error": "max_tokens"}
+
+
+def test_fix9_end_of_run_cache_read_above_the_limit_with_few_new_tokens_is_not_partial_and_keeps_all_tokens(hx):
+    cache = LIMITS.max_tokens + 10_000
+    res, rc, llm = why(hx, baseline(hx), [s_cmp(hx)], tokens=(100 + cache, 50), cache_read=cache)
+    assert (res.status, res.partial, res.partial_reason) == ("ok", False, None)
+    assert (res.tokens_in, res.tokens_out) == (100 + cache, 50)          # all tokens kept for the metrics
+
+
+def test_fix9_end_of_run_new_tokens_above_the_limit_are_partial_max_tokens(hx):
+    res, rc, llm = why(hx, baseline(hx), [s_cmp(hx)], tokens=(LIMITS.max_tokens + 500, 100), cache_read=500)
+    assert (res.status, res.partial, res.partial_reason) == ("partial", True, "max_tokens")
+
+
+def test_fix9_the_turn_metrics_tokens_in_still_include_cache_tokens(hx):
+    cache = LIMITS.max_tokens + 10_000
+    _why_plan(hx, steps=[s_cmp(hx)], tokens=(100 + cache, 50), cache_read=cache)
+    resp = _turn(hx)
+    c = cards(resp)["sq_1"]
+    assert (c.route, c.status, c.partial) == ("why", "ok", False)
+    assert (resp.metrics.tokens_in, resp.metrics.tokens_out) == (100 + cache, 50)

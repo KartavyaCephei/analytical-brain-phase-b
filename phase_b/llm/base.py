@@ -35,6 +35,7 @@ class LLMResult:
     llm_model: str = ""
     llm_calls: int | None = None        # LLM calls the adapter made for this run (None: not reported)
     reported_cost_usd: float | None = None   # cost the provider reported (SDK total_cost_usd)
+    cache_read_input_tokens: int | None = None   # the cache-read part of input_tokens (B11 token limit excludes it)
 
     @property
     def cost_usd(self) -> float:

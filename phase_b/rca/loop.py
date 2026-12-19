@@ -147,7 +147,8 @@ async def run_why(rc: RcaContext, question: str, llm: LLM) -> WhyResult:
         return result("partial", rc.stop, **usage)
     if calls > limits.max_llm_calls:
         return result("partial", "max_llm_calls", **usage)
-    if t_in + t_out > limits.max_tokens:
+    # the token limit counts new tokens only: cache-read tokens never count (owner decision); metrics keep all tokens
+    if t_in - (res.cache_read_input_tokens or 0) + t_out > limits.max_tokens:
         return result("partial", "max_tokens", **usage)
     if rc.runs and all(r.status == "empty" for r in rc.runs):
         return result("empty", **usage)

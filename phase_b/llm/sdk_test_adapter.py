@@ -186,7 +186,10 @@ class ClaudeAgentSdkTestAdapter:
                       model: str, output_model: type[BaseModel], cwd: str,
                       state: _CallState | None = None,
                       max_turns: int | None = None) -> ClaudeAgentOptions:
-        """max_turns: the caller's turn cap (B11: LIMITS.max_llm_calls); None -> MAX_TURNS (B4)."""
+        """max_turns: the caller's turn cap (B11: LIMITS.max_llm_calls); None -> MAX_TURNS (B4). A cap that is not a
+        whole number >= 1 is refused: the SDK drops a falsy --max-turns, so 0 would remove the cap."""
+        if max_turns is not None and (type(max_turns) is not int or max_turns < 1):
+            raise LLMError("adapter_error", "max_turns must be a whole number >= 1")
         state = state if state is not None else _CallState()
         names = [t.name for t in tools]
         if len(set(names)) != len(names) or not all(n and n.isidentifier() for n in names):
@@ -324,7 +327,8 @@ class ClaudeAgentSdkTestAdapter:
                          input_tokens=_all_input_tokens(usage),
                          output_tokens=usage.get("output_tokens"), wall_seconds=wall,
                          llm_adapter=LLM_ADAPTER, llm_model=model,
-                         reported_cost_usd=result.total_cost_usd)
+                         reported_cost_usd=result.total_cost_usd,
+                         cache_read_input_tokens=usage.get("cache_read_input_tokens"))
 
     @staticmethod
     async def _consume(query_fn: QueryFn, user_prompt: str,
