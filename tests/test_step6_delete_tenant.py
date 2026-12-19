@@ -28,7 +28,7 @@ EXTRA = {
     "session_turns": "turn_id, payload, user_id", "result_cache": "cache_key",
     "clarify_state": "clarify_state_id", "security_audit": "", "trace_turn": "trace_id",
     "trace_span": "span_id", "gateway_audit": "", "s2_routes": "model_version, dimension_id, route",
-    "turn_statements": "turn_id", "verdicts": "verdict_target_id, turn_id, user_id, verdict",
+    "turn_statements": "turn_id, statements", "verdicts": "verdict_target_id, turn_id, user_id, verdict",
     "turn_ratings": "turn_id, user_id, rating",
     "replay_runs": "run_id, from_version, to_version, status",
     "publish_log": "from_version, to_version, outcome"}
@@ -38,7 +38,7 @@ VALUES = {
     "user_id": "'u'", "cache_key": "'k'", "clarify_state_id": "'c'", "trace_id": "'tr'",
     "span_id": "'sp'", "route": "'live'", "verdict_target_id": "'card'", "verdict": "'correct'",
     "rating": "3", "run_id": "'r'", "from_version": "1", "to_version": "2", "status": "'passed'",
-    "outcome": "'published'"}
+    "outcome": "'published'", "statements": "1"}
 CKPT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
 
 
@@ -58,7 +58,7 @@ def world(admin_conn):
     made_stub = c.execute("SELECT to_regclass('phase_b.turn_statements')").fetchone()[0] is None
     if made_stub:
         c.execute("CREATE TABLE phase_b.turn_statements (tenant_id text NOT NULL, "
-                  "turn_id text NOT NULL, PRIMARY KEY (tenant_id, turn_id))")
+                  "turn_id text NOT NULL, statements int NOT NULL, PRIMARY KEY (tenant_id, turn_id))")
     for tenant in (TENANT, OTHER):
         for tbl in TENANT_TABLES:
             cols = EXTRA[tbl]
