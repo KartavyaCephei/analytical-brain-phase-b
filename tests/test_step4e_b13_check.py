@@ -25,9 +25,17 @@ def test_compact_edges(locale, value, ok):
     assert check(local('1.2 M', locale), [source(value)], locale) is ok
 
 
-@pytest.mark.parametrize('value,ok', [(0.12345, True), (0.12355, True), (0.123449, False), (0.123551, False)])
+@pytest.mark.parametrize('value,ok', [(0.12345, True), (0.12355, False),  # owner 19 Dec 2026: round half up (spec 9.3 line 795 conflict)
+     (0.123449, False), (0.123551, False)])
 def test_percent_edges(locale, value, ok):
     assert check(local('12.35%', locale), [source(derived={'pct_diff:measure': value})], locale, units={'pct_diff:measure': 'pct'}) is ok
+
+
+@pytest.mark.parametrize('printed,value,ok', [
+    ('1.2 M', 1250000, False), ('1.2 M', 1150000, True), ('1.2 M', 1249999.99, True),
+    ('-1.2 M', -1150000, True), ('-1.2 M', -1250000, False), ('-1.3 M', -1250000, True)])
+def test_round_half_up_edges(locale, printed, value, ok):
+    assert check(local(printed, locale), [source(value)], locale) is ok
 
 
 def test_card_scope(locale):
@@ -172,3 +180,47 @@ def test_shaped_defaults(locale):
     assert check_card('180m code 00123', [shaped], locale=locale, question_numbers=set()).ok
     assert not check_card('180m code 123', [shaped], locale=locale, question_numbers=set()).ok
 
+
+
+# ---- review fixes (opus review of B13) ----
+@pytest.mark.parametrize('text,value', [('revenue reached 3 billion', 3), ('revenue 1.2bn', 1.2),
+                                        ('about 42 thousand orders', 42), ('3 Mio', 3), ('1.2 Mrd', 1.2)])
+def test_unknown_scale_fails(locale, text, value):
+    from phase_b.flow.b13_check import check_card
+    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(), units={'measure': 'm'})
+    assert not r.ok
+    assert any(f.reason == 'unknown_scale' for f in r.failures)
+
+
+def test_configured_scale_still_works_after_scale_words(locale):
+    assert check(local('1.2 M', locale), [source(1200000)], locale)
+    assert check('2 Q', [source(20000)], locale)
+    assert check('3 millionaire', [source(3)], locale, units={})
+
+
+def test_null_label_not_required(locale):
+    assert check('Revenue was 42.', [source(42, derived={'pct_diff:measure': None},
+                                            labels={'pct_diff:measure': 'sign change'})], locale)
+    assert not check('Revenue was 42 and 12%.', [source(42, derived={'pct_diff:measure': None},
+                                                        labels={'pct_diff:measure': 'sign change'})], locale)
+
+
+@pytest.mark.parametrize('text,ok', [('total 1234-56-78', False), ('on 2026-12-19', True)])
+def test_invalid_iso_date_not_blanked(locale, text, ok):
+    assert check(text, [source(42)], locale, question_numbers=set()) is ok
+
+
+def test_none_text_is_ok(locale):
+    from phase_b.flow.b13_check import check_card
+    r = check_card(None, [source(42)], locale=locale)
+    assert r.ok and r.failures == []
+
+
+def test_question_number_strings(locale):
+    from phase_b.flow.b13_check import check_card
+    assert check_card('5', [source(42)], locale=locale, question_numbers={'5', 'abc', '1,000'}).ok
+
+
+def test_none_subtitle(locale):
+    from dataclasses import replace
+    assert check('42', [replace(source(42), subtitle=None)], locale)
