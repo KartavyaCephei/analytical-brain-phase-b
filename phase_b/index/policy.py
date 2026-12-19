@@ -63,6 +63,26 @@ class ModelInfo:
     def field(self, member_id: str) -> dict | None:
         return self._m.fields.get(member_id) or self._m.metrics.get(member_id)
 
+    # --- read-only accessors (B7); return the loader's mappings, do not mutate them ---
+    def is_field(self, member_id: str) -> bool:
+        """A dataset column (any field, dimension or not)."""
+        return member_id in self._m.fields
+
+    def is_metric(self, member_id: str) -> bool:
+        return member_id in self._m.metrics
+
+    def field_datatype(self, member_id: str) -> str | None:
+        return self._m.fields[member_id].get("datatype")
+
+    def metric_ext(self, member_id: str):
+        """MetricExt of a measure, or None."""
+        return self._m.metric_ext.get(member_id)
+
+    def field_extension(self, member_id: str, kind: str):
+        """The field's `kind` ext ("field" | "dimension" | "time"), or None."""
+        fe = self._m.field_ext.get(member_id)
+        return fe.get(kind) if fe is not None else None
+
     def view_members(self, view: str) -> list[str]:
         v = self.views[view]
         return [*v.measures, *v.dimensions, *v.time_dimensions]

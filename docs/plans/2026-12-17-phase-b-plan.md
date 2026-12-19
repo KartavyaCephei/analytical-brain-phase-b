@@ -367,7 +367,7 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 
 ##### 5. Owner decisions (18 Dec 2026)
 - **Q1 – Audit row for an unverified token:** written under the sentinel tenant `_unauthenticated`. The claimed tenant id is stored only as an HMAC-SHA256 (keyed by `PHASE_B_AUDIT_HMAC_KEY`) in the payload field `claimed_tenant_hmac`, never in clear.
-- **Q2 – JWT format:** asymmetric only (`RS256` / `ES256`). `alg: none` and every `HS*` algorithm are refused. Public key from `PHASE_B_JWT_PUBLIC_KEY`. Required claims `sub` (user_id), `tenant_id`, `roles`, `exp`, `iat`, `iss`, `aud`; optional `attributes`, `tz`. Tests make a throw-away key pair. Required settings (B0 fails closed with `AuthConfigError`, no audit row, if one is unset, blank or not valid UTF-8): `PHASE_B_AUDIT_HMAC_KEY` (secret, no default), `PHASE_B_JWT_AUDIENCE`, `PHASE_B_JWT_ISSUER`.
+- **Q2 – JWT format:** asymmetric only (`RS256` / `ES256`). `alg: none` and every `HS*` algorithm are refused. Public key from `PHASE_B_JWT_PUBLIC_KEY`. Required claims `sub` (user_id), `tenant_id`, `roles`, `exp`, `iat`, `iss`, `aud`; optional `attributes`, `tz`. Tests make a throw-away key pair. Required settings (B0 fails closed with `AuthConfigError`, no audit row, if one is unset, blank or not valid UTF-8): `PHASE_B_AUDIT_HMAC_KEY` (secret, no default, at least `AUDIT_HMAC_KEY_MIN_BYTES` = 32 bytes after strict UTF-8 encoding; bytes, not characters), `PHASE_B_JWT_AUDIENCE`, `PHASE_B_JWT_ISSUER`. A verified `tenant_id` must match `TENANT_ID_PATTERN` = `^[A-Za-z0-9_-]{1,64}$` (whole string; no `:`, so the `{tenant_id}:` thread-id prefix stays unambiguous), else `AuthRefused("bad_tenant_id")` with one audit row (payload: reason and `claimed_tenant_hmac` only). `sub` keeps the existing text rule only (not part of a thread-id prefix).
 - **Q3 – LLM call timeout:** `llm_call_timeout_seconds = 30` in `phase_b/config.py` (B4). B11 keeps `max_wall_clock_seconds = 45`.
 - **Q4 – O3 budget:** the tool server allows up to `lookup_max` (5) during the call. After the output, code checks `calls ≤ lookup_base + lookup_per_extra × (n_sub − 1)`. Over that → card `status = "error"`, logged.
 - **Q5 – Tenant settings:** B1 reads them from the published manifest (calendar, time zone, locale). No new table.
@@ -405,6 +405,133 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 **Coverage additions, utility routes and clarify (owner, 17 Dec):**
 - `phase_b/flow/routes.py`: `distinct_values` execution (one engine query, non-PII, policy-filtered, `distinct_values_limit`); `catalog_overview` formatting from S1 (allowed views and measures only); `acknowledge` reply (code text, 0 queries, 0 extra LLM calls).
 - Tests: `distinct_values` respects the limit and the user policy; `catalog_overview` lists only allowed views; `acknowledge` makes 0 warehouse statements; a free-text clarify answer runs B2 → B3 → B4 with the paused context; an expired `clarify_state` (past `clarify_ttl_minutes`) is refused and the user is asked to ask again.
+
+#### Step 4b detailed plan (approved by the owner, 19 Dec 2026; answers in section 11)
+
+**1. Scope and boundaries**
+- Builds plain per-card functions. No LangGraph (4c), no shape or empty-result diagnostic (4d), no narrate (4e), no S4 writer or HowMade (4f).
+- No SQL compile, no RLS predicate, no stitching. Those are 3b / 3c (`engine/rls.py`, `crossview.py`, `calc.py`). B7 only decides and refuses.
+- Contracts are not changed. New flow-level models live in the flow modules.
+- Builds on 4a (`b1_load.LoadedContext`, `policy_hash`) and on `index/policy.py` (the one policy resolver, amendment 6).
+- Dates use stdlib `datetime` and `zoneinfo` only (no `python-dateutil`; `tzdata` is already locked for Windows).
+
+**2. Files**
+| File | Content |
+|---|---|
+| `phase_b/flow/b6_resolve.py` | Pure date functions: `resolve_time(tr, calendar, tz, today)`, `resolve_compare(...)`, fiscal year, half, quarter, week, `same_elapsed_days` clamp, time zone precedence, `default_time_range`; filter value resolution through `s2.lookup_values`. A `today` (or clock) argument everywhere; no wall-clock call inside. |
+| `phase_b/flow/b5_clarify.py` | `ClarifyState` model (flow-level); `write_state`, `resume` (tenant + user match, expiry, `model_version` / `policy_hash` check, one-time use); detectors: role-playing tie, open current period, which active card. |
+| `phase_b/flow/b7_validate.py` | Ordered checks on one `PlannedSubQuestion` (section 5); returns ok, or a card status with a reason. Writes `security_audit` for policy denials (SEC-8). |
+| `phase_b/flow/routes.py` | `catalog_overview` (S1, 0 queries), `acknowledge` (code text, 0 queries, 0 LLM calls), `distinct_values` (one query through a `DistinctValuesSource` protocol, non-PII, policy-filtered, `distinct_values_limit`). |
+| `phase_b/flow/security_audit.py` | Helper that writes `security_audit` rows for flow events (`policy_denied`, `clarify_mismatch`). |
+| `tests/fixtures/world4b_clarify.py` | Test-only model variants for B5: role-playing date pair with no primary. |
+| `tests/fixtures/world4b_dates.py` | Test helpers for B6: calendar settings read from the synthetic model documents, plus test-only variants. |
+| `tests/fixtures/world4b_routes.py` | Test-only model variants for routes: a second, smaller view with its own role; a `pii: hide` dimension; a recording fake `DistinctValuesSource`. |
+| `tests/fixtures/world4b_validate.py` | B7 test world: model variants (some the S1 loader would refuse at publish) and a `LoadedContext` built from the model document; no warehouse. |
+| `tests/test_step4b_*.py` | One test file per module. All data tests run on F-α and F-β. |
+
+**3. Date rules (B6), with test vectors.** Ranges are `[start, end)`, end exclusive. "Today" is the local date in the effective time zone.
+| Case | Fixture / settings | Today (local) | Expected range |
+|---|---|---|---|
+| `FY2024`, `end_year`, start month 1 | F-α | any | 2024-01-01 .. 2025-01-01 |
+| `FY2024`, `end_year`, start month 4 | variant of F-β | any | 2023-04-01 .. 2024-04-01 |
+| `FY2024`, `start_year`, start month 4 | F-β | any | 2024-04-01 .. 2025-04-01 |
+| H1 of FY2024 | F-β | any | 2024-04-01 .. 2024-10-01 |
+| H2 of FY2024 | F-β | any | 2024-10-01 .. 2025-04-01 |
+| last completed quarter (`completed`, quarter, n=1, offset=0) | F-β | 2025-02-10 | 2024-10-01 .. 2025-01-01 |
+| same, offset=1 | F-β | 2025-02-10 | 2024-07-01 .. 2024-10-01 |
+| last completed week, `week_start` sun | F-β | 2025-01-08 | 2024-12-29 .. 2025-01-05 |
+| `rolling`, day, n=90 | F-α | 2025-03-31 | 2025-01-01 .. 2025-04-01 |
+| `to_date` month | F-α | 2025-03-15 | 2025-03-01 .. 2025-03-16 |
+| previous period, `same_elapsed_days` | F-α | 2025-03-15 | 2025-02-01 .. 2025-02-16 |
+| previous period, `same_elapsed_days`, month-end clamp | F-α | 2025-03-31 | 2025-02-01 .. 2025-03-01 |
+| same, leap year | F-α | 2024-03-30 | 2024-02-01 .. 2024-03-01 |
+| same period last year, `same_elapsed_days`, leap day | F-α | 2024-02-29 | 2023-02-01 .. 2023-03-01 |
+| previous period, `full_prior_period` | F-α | 2025-03-15 | 2025-02-01 .. 2025-03-01 |
+| time zone: instant 2024-12-31T22:30Z, `to_date` month | F-β (`Etc/GMT-3` = UTC+3) | 2025-01-01 | 2025-01-01 .. 2025-01-02 |
+| same instant | F-α (UTC) | 2024-12-31 | 2024-12-01 .. 2025-01-01 |
+| `4-4-5` calendar reaches B6 | variant | any | refused, `deferred_feature:retail_calendar` |
+- Clamp rule (proposed): the compared period has the same elapsed day count, cut at the last day of the shorter period. Never runs into the next period.
+- An independent answer key for these vectors is made by a second model (Antigravity) and checked against this table before the tests are written.
+
+**4. Clarify (B5)**
+- `clarify_state.payload` holds: `turn_id`, `sub_question_id`, paused IR, options (IR patches), `model_version`, `policy_hash`, `user_id`; `expires_at` = now + `clarify_ttl_minutes`.
+- Resume order: (1) row not found, or tenant / user mismatch (also a NULL `user_id`) → refused, one `security_audit` row (`clarify_mismatch`); (2) expired → refused, ask again, no audit row; (3) already used → refused, no audit row; (4) `model_version` or `policy_hash` changed → restart that card from B2; (5) option picked → the patched IR is re-validated through `IRv1`, then B6 → B7 for that card only; (6) free text → B2 → B3 → B4 with the paused context.
+- One-time use: the used row is overwritten in place with a tombstone `{"used": true}` in the same transaction as the resume. It is not deleted there.
+- The sweep of expired and used clarify rows is built in 4f. Step 6 `delete_tenant` also removes them.
+- Detectors: a value that matches 2 or more role-playing dimensions and none is primary; an open current period that may mean the earlier year (rule in Q4); 2 or more active data cards for a follow-up (function only; 4f supplies the cards).
+
+**5. Validate (B7): check order** (first failure wins; one card never blocks a sibling)
+1. Policy: every member and view is allowed for the user (`policy.allowed_members` / `allowed_views`); no column-blocked member; checked for **each side** of a compare (SEC-14). Failure → `policy_denied`, one `security_audit` row (`policy_denied`), no partial result.
+2. PII: a `pii: hide` dimension in dimensions, filters or `distinct_values` → `policy_denied` (Q6).
+3. Deferred features at question time → `not_covered` `deferred_feature:<field>`.
+4. Contract gaps the validators do not cover → `error`, logged: `side_indices` in range and unique; `combine` only on `data`; `distinct_values` / `explain_members` only on their routes; option patches valid.
+5. `row_level_fact_filter_v1_1`: a filter on a numeric fact column that is not `row_filterable`.
+6. Cross-view: closed operator set, `unit_mismatch`, `non_additive_op` (R1), dispatch case 1–4 (`no_shared_dimension` for case 4, `incompatible_grain`, `cannot_prorate_grain`). B7 returns the case; it builds no SQL.
+7. Cost: estimated statements for the card (a compare = 2; case 3 adds 1 scalar total) ≤ `max_total_warehouse_statements_per_turn` (Q1).
+- `not_covered` codes that B4 emits (`detail_list_v1_1`, `dependent_question_v1_1`, the #18 set, forecast, action, language) pass through unchanged; tests check the pass-through.
+
+**6. Routes**
+- `catalog_overview`: allowed views and their allowed measures only; no dimensions, no blocked members; returned in `AnswerCard.tables` (Q9).
+- `acknowledge`: one fixed code text in `narrative`; 0 statements, 0 LLM calls.
+- `distinct_values`: one query, `LIMIT distinct_values_limit`, user policy applied; it counts as a real statement. Until 3b, it runs against a `DistinctValuesSource` protocol with a test fake; 4c wires the engine (Q8).
+- `explain`: definitions of allowed members only; 0 queries; reuses the `b4_tools` definition.
+
+**7. Tests (failing first).** About 45 cases: the 17 date vectors × the right fixture; fiscal label F-α / F-β; H2 in F-β; month-end clamp; role-playing → clarify; clarify hijack refused + audit row; expired / used state refused; version or policy change → restart; picked option runs only that card; free text keeps the paused context; each B7 check (policy per side with audit, PII, deferred, contract gaps, `row_level_fact_filter_v1_1`, unit, R1, dispatch cases 1–4, cost); B4 reason pass-through; the 3 routes (limit, policy, PII refused, 0 statements, allowed views only).
+
+**8. Measures (defined before any run)**
+- Tests: failing count before code, then all passing; full suite with no new skip.
+- Date vectors: 100 % agreement with the independent answer key.
+- No LLM call in any 4b test.
+
+**9. Build order and tiers (parallel, one writer per file)**
+- In parallel: B6 + date tests (sonnet); B5 + clarify tests (opus: hijack and resume are security logic); B7 + tests (opus for checks 1–2 and SEC-14, sonnet for the rest, same file → one opus writer); routes + tests (sonnet).
+- Then full suite (haiku), opus review, owner approval, one commit.
+
+**10. Questions for the owner (recommendation first)**
+- **Q1 Cost in B7:** B7 refuses a card whose estimated statements exceed `max_total_warehouse_statements_per_turn` (status `error`, code `statement_budget`); the gateway stays the hard stop. Or: leave cost to the gateway only.
+- **Q2 Policy in B7:** B7 checks member, view and column-block access per side with `index/policy.py`; row predicates stay in 3b `rls.py`. Audit event names: `policy_denied`, `clarify_mismatch`.
+- **Q3 Time zone precedence:** v1 uses view > user > tenant; the "query" level is dropped, because the IR has no time zone field. The JWT `tz` claim is the user level.
+- **Q4 Open current period:** B5 asks only in the first `N` days of a period (new config key, e.g. 7) when the question has no explicit year. Otherwise `to_date`.
+- **Q5 Date rules:** approve the vectors and the clamp rule in section 3.
+- **Q6 PII in `distinct_values`:** `pii: hide` → card `policy_denied` with a short code text. (`mask` is already refused by the loader.) Also: `tests/fixtures/meta.py` names `segments_a.seg_name` as the PII dimension, but the model YAML marks `sites_a.site_name` as `hide`. Which is right?
+- **Q7 NULL label rewrite:** B8 (3b translate) turns `<null_display_label>` into `IS NULL` / `IS NOT NULL`; B6 only resolves values.
+- **Q8 `distinct_values` engine:** a small `DistinctValuesSource` protocol with a fake in 4b; 4c wires the real engine.
+- **Q9 Card fields:** `catalog_overview` in `tables`, `acknowledge` in `narrative`. Who builds the `explain` route (not in any step)?
+- **Q10 Filter value no-match / several matches:** no match → value kept, the empty-result diagnostic (4d) handles it; several matches → B5 clarify.
+- **Q11 Default time range and default filters:** B6 applies `default_time_range` when `IR.time` is None and records it; non-overridable default filters are kept by B6 even when a follow-up removes them.
+- **Q12 "Which card" follow-up:** 4b builds the B5 function; 4f wires S4 and owns the "now by month" end-to-end test.
+- **Q13 `TimeRange.calendar = "fiscal"` on a Gregorian tenant:** treated as Gregorian (fiscal start month 1), no clarify.
+- **Q14 Tier:** B5 resume and B7 policy checks run on opus (security logic not on the CLAUDE.md list). OK?
+
+**11. Owner answers (19 Dec 2026)**
+- **Q1:** B7 refuses early (`error`, `statement_budget`); the gateway stays the hard stop.
+- **Q2:** yes, through `index/policy.py`. Audit events `policy_denied` and `clarify_mismatch` (helper `phase_b/flow/security_audit.py`).
+- **Q3:** view > user > tenant; the JWT `tz` claim is the user level.
+- **Q4:** yes: first 7 days of a period (`LIMITS.open_period_clarify_days`), only when the question names no year.
+- **Q5:** vectors and clamp rule approved. The independent answer key is allowed (no client data). It is checked before the commit.
+- **Q6:** PII refused with a short text. The model YAML is right (`sites_a.site_name` is `hide`). Note: `tests/fixtures/meta.py` `pii_dim` is the dimension that step 1 and step 2 tests *make* PII by mutation, not a statement about the YAML (F-β `entities_b.entity_label` is not PII in its YAML either). Changing it changes step 1 / 2 tests, so it is raised with the owner before any edit; 4b uses the YAML `hide` dimension on F-α and the `pii_dim` mutation on F-β.
+- **Q7:** NULL label rewrite in the 3b translator.
+- **Q8:** `DistinctValuesSource` protocol and a fake in 4b; the core team wires it in 4c.
+- **Q9:** the `explain` route is built in 4b (`routes.py`): definitions of allowed members only, 0 queries.
+- **Q10, Q11:** as proposed.
+- **Q12:** 4b builds the B5 function; 4f wires it.
+- **Q13:** treated as Gregorian, no clarify.
+- **Q14:** yes, opus.
+- **Owner review decisions (19 Dec 2026):**
+  - 1. Tombstone approved. The sweep of expired and used clarify rows is in 4f. Step 6 `delete_tenant` also removes them.
+  - 2. `distinct_values` on a dataset with a deny rule: fail closed for now (empty card, no query). 4c lists values through the 3b live lookup with deny rules applied.
+  - 3. Distinct values travel in a separate result object (`TableSpec` has no rows). 4f maps it into the response. An amendment only if the contract cannot carry it.
+  - 4. `same_period_last_year` for weeks = -364 days.
+  - 5. `to_date` with n>1 = last n periods to date. An offset shifts today back first, with month-end clamp.
+  - 6. Open-period window = days 1 to 7 inclusive, incl. halves and fiscal periods.
+  - 7. Unknown member: quiet `not_covered` `no_matching_member`, no audit row. Known but hidden member: `policy_denied` plus one audit row. Same user-facing text for both (no existence oracle).
+    - `explain` with allowed + unknown (or hidden) members: the whole card is refused quietly.
+    - `distinct_values` follows the same rule in B7 and routes.
+    - Unknown ids are not stored in the audit.
+    - In 4f both cases show the same card. `policy_denied` stays only in audit and logs.
+  - B0 (owner order, added to 4b): `PHASE_B_AUDIT_HMAC_KEY` must be at least 32 bytes after UTF-8 encoding, else `AuthConfigError`. `tenant_id` must fully match `^[A-Za-z0-9_-]{1,64}$`, else `AuthRefused` `bad_tenant_id` with one audit row (fail-open item 2 from the 4a review).
+  - `meta.py` is left as is (owner).
+- **Branch:** 4b is rebased onto `main` after the owner merges 4a; the plan section goes in the same commit.
 
 **Commit:** `Phase B step 4b: clarify state, date resolution, validation and refusals`
 

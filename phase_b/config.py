@@ -37,6 +37,11 @@ JWT_AUDIENCE_ENV = "PHASE_B_JWT_AUDIENCE"
 JWT_ISSUER_ENV = "PHASE_B_JWT_ISSUER"
 # Required secret: HMAC-SHA256 key for the claimed tenant in auth_refused audit rows. No default.
 AUDIT_HMAC_KEY_ENV = "PHASE_B_AUDIT_HMAC_KEY"
+# Owner 19 Dec: shorter -> AuthConfigError. Counted in BYTES after strict UTF-8 encoding, not chars.
+AUDIT_HMAC_KEY_MIN_BYTES = 32
+# Owner 19 Dec: a verified tenant_id must match this (whole string), else B0 refuses
+# "bad_tenant_id". No ':' so the `{tenant_id}:` thread-id prefix (plan, Step 0) stays unambiguous.
+TENANT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 JWT_PUBLIC_KEY = os.environ.get("PHASE_B_JWT_PUBLIC_KEY")
 
 
@@ -100,6 +105,9 @@ class Limits:
     result_cache_ttl_minutes: int = 30
     session_ttl_minutes: int = 30
     clarify_ttl_minutes: int = 30
+    # spec 3.1 B5, 12 open current period (owner Q4, step 4b): B5 asks whether the earlier year is
+    # meant only in the first N days of a period and only when the question names no year
+    open_period_clarify_days: int = 7
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time
     proof_query_timeout_seconds: int = 300
     proof_total_statements: int = 200

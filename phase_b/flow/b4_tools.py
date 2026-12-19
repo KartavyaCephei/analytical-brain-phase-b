@@ -41,6 +41,10 @@ def _definition(info: policy.ModelInfo, member_id: str, user) -> dict:
             "dimensions": dims}
 
 
+# public name for other flow modules (the routes); `_definition` stays for existing callers
+definition = _definition
+
+
 def make_tools(conn, ctx: LoadedContext, live: s2.LiveLookup, embed_fn) -> list[ToolSpec]:
     user, tenant, version = ctx.user, ctx.tenant_id, ctx.model_version
     info = policy.get_model(ctx.manifest)

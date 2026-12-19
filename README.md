@@ -22,10 +22,11 @@ Phase B answers business questions in plain English over a client's data warehou
    - Optional settings are read in `phase_b/config.py`, for example the `LLM_*`, `MODEL_*` and `LANGFUSE_*` keys.
    - Leave `PHASE_B_APP_PASSWORD` unset: the tests create a random one.
    - To run the question flow (not needed for the tests), set these required settings:
-     - `PHASE_B_AUDIT_HMAC_KEY` (secret, no default);
+     - `PHASE_B_AUDIT_HMAC_KEY` (secret, no default, at least 32 bytes after UTF-8 encoding);
      - `PHASE_B_JWT_AUDIENCE` (not blank);
      - `PHASE_B_JWT_ISSUER` (not blank).
-   - If one is missing, the token check stops with a configuration error.
+   - If one is missing (or the key is too short), the token check stops with a configuration error.
+   - A token `tenant_id` must match `^[A-Za-z0-9_-]{1,64}$`; other tenant ids are refused.
 4. **Install the packages:**
    ```
    uv sync

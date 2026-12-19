@@ -585,6 +585,97 @@ def test_kid_header_does_not_change_the_key_for_a_good_token(app_conn, keys):
                         audit_conn=app_conn).tenant_id == CLAIMED_TENANT
 
 
+# ---------- owner (4a fail-open fixes): HMAC key length, tenant_id format ----------
+HMAC_MIN_LOG = f"auth config error: {HMAC_ENV} shorter than the minimum length"
+
+
+def test_hmac_key_minimum_is_a_named_setting_of_32_bytes():
+    from phase_b import config
+    assert config.AUDIT_HMAC_KEY_MIN_BYTES == 32
+
+
+def test_every_test_hmac_key_meets_the_minimum():
+    from phase_b import config
+    for key in (TEST_HMAC_KEY, TEST_HMAC_KEY + "-other"):
+        assert len(key.encode("utf-8")) >= config.AUDIT_HMAC_KEY_MIN_BYTES
+
+
+# bytes are counted after strict UTF-8 encoding, not characters (documented choice)
+_SHORT_KEYS = {"ascii_31": "k" * 31,
+               "multibyte_31_bytes": "\u00e9" * 15 + "k"}        # 16 chars, 31 bytes
+_OK_KEYS = {"ascii_32": "k" * 32,
+            "multibyte_32_bytes": "\u00e9" * 16}                 # 16 chars (< 32), 32 bytes
+
+
+@pytest.mark.parametrize("token_kind", ["good_token", "bad_token"])
+@pytest.mark.parametrize("name", sorted(_SHORT_KEYS))
+def test_hmac_key_below_32_bytes_is_a_config_error(app_conn, keys, caplog, monkeypatch, name,
+                                                   token_kind):
+    key = _SHORT_KEYS[name]
+    assert len(key.encode("utf-8")) == 31
+    priv, pub = keys.rsa
+    monkeypatch.setenv(HMAC_ENV, key)
+    token = _mint(priv) if token_kind == "good_token" else "not-a-token"
+    _config_refused(app_conn, caplog, token, public_key=pub, audience=AUD, issuer=ISS)
+    assert HMAC_MIN_LOG in caplog.text
+    assert key not in caplog.text                              # name only, never the value
+
+
+def test_short_hmac_key_is_checked_before_any_token_or_server_key(app_conn, caplog, monkeypatch):
+    monkeypatch.setenv(HMAC_ENV, "k" * 31)
+    _config_refused(app_conn, caplog, "\ud800.\ud800.\ud800", public_key="not a pem key",
+                    audience=AUD, issuer=ISS)
+    assert HMAC_MIN_LOG in caplog.text
+    assert "verification key unusable" not in caplog.text
+
+
+@pytest.mark.parametrize("name", sorted(_OK_KEYS))
+def test_hmac_key_of_32_bytes_is_accepted(app_conn, keys, monkeypatch, name):
+    key = _OK_KEYS[name]
+    assert len(key.encode("utf-8")) == 32
+    priv, pub = keys.rsa
+    monkeypatch.setenv(HMAC_ENV, key)
+    assert verify_token(_mint(priv), public_key=pub, audience=AUD, issuer=ISS,
+                        audit_conn=app_conn).tenant_id == CLAIMED_TENANT
+    err, new = _refused(app_conn, _mint(priv, ttl_seconds=-60), pub)
+    assert err.reason == "expired" and len(new) == 1
+    assert new[0][1]["claimed_tenant_hmac"] == _hmac(CLAIMED_TENANT, key)
+
+
+def test_tenant_id_pattern_is_a_named_setting():
+    from phase_b import config
+    assert config.TENANT_ID_PATTERN == r"^[A-Za-z0-9_-]{1,64}$"
+
+
+_BAD_TENANT_IDS = ["t:a", "a:b:c", ":", "a b", "a.b", "a/b", "a\\b", "a%b", "a'b", "a*b",
+                   "\u00e9t", "t\uff11", "x" * 65]
+
+
+@pytest.mark.parametrize("tenant", _BAD_TENANT_IDS)
+def test_tenant_id_outside_the_pattern_is_refused_and_audited(app_conn, keys, tenant):
+    priv, pub = keys.rsa
+    err, new = _refused(app_conn, _mint(priv, tenant_id=tenant), pub)
+    assert err.reason == "bad_tenant_id"
+    assert len(new) == 1 and new[0][0] == "auth_refused"
+    # exact payload: the reason and the keyed HMAC only, so the tenant id is never in clear
+    assert new[0][1] == {"reason": "bad_tenant_id", "claimed_tenant_hmac": _hmac(tenant)}
+
+
+@pytest.mark.parametrize("tenant", ["a", "Z", "0", "x" * 64, "A-b_9", "t4a_0123456789", "-", "_"])
+def test_tenant_id_inside_the_pattern_is_accepted(app_conn, keys, tenant):
+    priv, pub = keys.rsa
+    before = _audit_rows(app_conn)
+    user = verify_token(_mint(priv, tenant_id=tenant), public_key=pub, audience=AUD, issuer=ISS,
+                        audit_conn=app_conn)
+    assert user.tenant_id == tenant
+    assert _audit_rows(app_conn) == before
+
+
+@pytest.mark.parametrize("value", ["abc\n", "abc\r\n", "a" * 64 + "\n", ""])
+def test_tenant_id_check_matches_the_whole_string(value):
+    assert b0_auth._valid_tenant_id(value) is False
+
+
 # ---------- B1 ----------
 _BASE: dict[str, object] = {}
 

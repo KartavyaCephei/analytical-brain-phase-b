@@ -4,7 +4,9 @@ Only RS256 and ES256 are accepted. The header algorithm is checked BEFORE the si
 library never picks the algorithm from the token (no `none`, no HS*). Every refusal writes exactly
 one audit row under the sentinel tenant; the claimed tenant is stored only as an HMAC-SHA256 keyed
 by the required secret PHASE_B_AUDIT_HMAC_KEY. Audience, issuer and that key are configuration:
-unset or blank -> AuthConfigError before any token data is read (fail closed, no audit row)."""
+unset or blank (or a key under config.AUDIT_HMAC_KEY_MIN_BYTES bytes) -> AuthConfigError before any
+token data is read (fail closed, no audit row). A verified tenant_id must match
+config.TENANT_ID_PATTERN, else the refusal reason is "bad_tenant_id"."""
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +14,7 @@ import hmac
 import logging
 import math
 import os
+import re
 import time
 import unicodedata
 
@@ -120,6 +123,17 @@ def _required_setting(value, env_name: str) -> str:
     return value
 
 
+def _audit_hmac_key() -> str:
+    """PHASE_B_AUDIT_HMAC_KEY: required, and at least AUDIT_HMAC_KEY_MIN_BYTES bytes after strict
+    UTF-8 encoding (bytes, not characters: the HMAC uses the encoded bytes)."""
+    key = _required_setting(None, config.AUDIT_HMAC_KEY_ENV)
+    if len(key.encode("utf-8")) < config.AUDIT_HMAC_KEY_MIN_BYTES:
+        log.error("auth config error: %s shorter than the minimum length",
+                  config.AUDIT_HMAC_KEY_ENV)
+        raise AuthConfigError(f"{config.AUDIT_HMAC_KEY_ENV} shorter than the minimum length")
+    return key
+
+
 def _expected_algorithm(public_key: str) -> str:
     """The one algorithm the server key allows: RSA -> RS256, EC P-256 -> ES256, else a config error."""
     try:
@@ -149,6 +163,14 @@ def _bad_text(value) -> bool:
     return any(unicodedata.category(c) in ("Cc", "Cf") for c in value)
 
 
+_TENANT_ID_RE = re.compile(config.TENANT_ID_PATTERN)
+
+
+def _valid_tenant_id(value) -> bool:
+    """The whole string matches TENANT_ID_PATTERN (fullmatch: '$' alone would let 'abc\\n' in)."""
+    return isinstance(value, str) and _TENANT_ID_RE.fullmatch(value) is not None
+
+
 def _check_claims(claims: dict) -> UserContext:
     if _has_lone_surrogate(claims):                   # signed, but not valid text: refuse cleanly
         raise _Reject("bad_claim")
@@ -159,6 +181,8 @@ def _check_claims(claims: dict) -> UserContext:
         raise _Reject("bad_claim")
     if _bad_text(claims["tenant_id"]) or _bad_text(claims["sub"]):
         raise _Reject("bad_claim")
+    if not _valid_tenant_id(claims["tenant_id"]):     # e.g. ':' breaks the thread-id prefix
+        raise _Reject("bad_tenant_id")
     attributes = claims.get("attributes", {})
     if not isinstance(attributes, dict):
         raise _Reject("bad_claim")
@@ -225,10 +249,11 @@ def verify_token(token: str, *, public_key: str, audit_conn, audience: str | Non
 
     Settings are checked first, before any token data: audience / issuer omitted (None) are read
     from PHASE_B_JWT_AUDIENCE / PHASE_B_JWT_ISSUER now; the audit HMAC key comes only from
-    PHASE_B_AUDIT_HMAC_KEY. Any of them unset or blank (also whitespace) -> AuthConfigError."""
+    PHASE_B_AUDIT_HMAC_KEY. Any of them unset or blank (also whitespace), or the HMAC key shorter
+    than config.AUDIT_HMAC_KEY_MIN_BYTES bytes (strict UTF-8) -> AuthConfigError."""
     audience = _required_setting(audience, config.JWT_AUDIENCE_ENV)
     issuer = _required_setting(issuer, config.JWT_ISSUER_ENV)
-    hmac_key = _required_setting(None, config.AUDIT_HMAC_KEY_ENV)
+    hmac_key = _audit_hmac_key()
     try:
         return _verify(token, public_key, audience, issuer)
     except AuthConfigError:
