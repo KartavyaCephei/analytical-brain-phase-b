@@ -184,6 +184,7 @@ class _Turn:
     distinct: DistinctValuesSource
     now: datetime
     narrations: list[Narration] = field(default_factory=list)
+    shaped: dict[str, ShapedRun] = field(default_factory=dict)      # all cards, rows in memory for this turn only
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -197,11 +198,6 @@ def _start(deps: TurnDeps, ctx: LoadedContext, turn_id: str, now: datetime) -> _
     gctx = gateway_context(ctx, turn_id)
     return _Turn(deps=deps, ctx=ctx, turn_id=turn_id, gctx=gctx, live=deps.live_for(ctx, gctx),
                  distinct=deps.distinct_for(ctx, gctx), now=now)
-
-
-def _time_text(r) -> str:
-    """The period B6 resolved, in plain words, for the 'default applied' note."""
-    return f"{r.time.start} to {r.time.end}" if r.time.start and r.time.end else "all time"
 
 
 # ================================================================ run results -> QueryRun
@@ -461,7 +457,7 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         code = next(c for o in outs for c in o.codes)
         await t.span("b6_values_refused", sub_question_id=sq.sub_question_id, error_code=code)
         return _status_card(sq, "not_covered", f"deferred_feature:value_resolution_{code}"), []
-    plan_notes = {i: {**notes.dropped_note(o.dropped_given), **notes.default_notes(r.applied, _time_text(r))}
+    plan_notes = {i: {**notes.dropped_note(o.dropped_given), **notes.default_notes_of(r)}
                   for i, (o, r) in enumerate(zip(outs, resolved))}
     empties = {i for i, o in enumerate(outs) if o.kind == "empty"}
     if empties:
@@ -546,7 +542,8 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
         if sr is not None:
             shaped[run.run_id] = dataclasses.replace(sr, run=notes.with_notes(sr.run, label))
         runs.append(run)
-    snap = notes.snapshot_note(engine_notes)
+    snap = {**notes.snapshot_note(engine_notes),
+            **(notes.duplicate_note(shaped.values()) if sq.combine is None else {})}
     if snap:
         runs = [notes.with_notes(r, snap) for r in runs]
         shaped = {k: dataclasses.replace(v, run=notes.with_notes(v.run, snap)) for k, v in shaped.items()}
@@ -567,6 +564,7 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
                         offered_alternative=offered,
                         verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
     if status in ("ok", "partial", "empty"):
+        t.shaped.update(shaped)
         card = t.deps.card_visuals.build(t.ctx, card, shaped)
         card = await _narrate(t, card, runs, shaped)
     return card, runs
@@ -663,7 +661,8 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
     for r in runs:
         runs_by_card.setdefault(r.sub_question_id, []).append(r)
     response = await deps.answer.build(ctx=ctx, turn_id=turn_id, trace_id=trace_id, cards=cards,
-                                       runs_by_card=runs_by_card, overflow_clauses=overflow, metrics=metrics)
+                                       runs_by_card=runs_by_card, overflow_clauses=overflow, metrics=metrics,
+                                       shaped=t.shaped if t is not None else None)
     if t is not None:
         await t.span("answer", cards=len(cards), statements=statements)
         await asyncio.to_thread(deps.session.save_turn, ctx, session_id=session_id, turn_id=turn_id,

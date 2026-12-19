@@ -42,7 +42,7 @@ def test_turn_summary_only_when_verified(fx, pb_db):
         return "Summary text.", Narration(text="x", llm_calls=1, tokens_in=10, tokens_out=4, cost_usd=0.5)
 
     class Bad:
-        def check(self, narrative, runs):
+        def check(self, narrative, runs, shaped):
             return False
     ok = build(b14_answer.AnswerBuilder(summarize=summ, number_check=FakeNumberCheck()), ctx, cs, rb)
     bad = build(b14_answer.AnswerBuilder(summarize=summ, number_check=Bad()), ctx, cs, rb)
@@ -89,13 +89,16 @@ def test_a_dropped_filter_value_is_named_and_hidden_looks_the_same(fx, pb_db):
 
 
 @pytest.mark.parametrize("code,text", [
-    ("remainder", "remainder"), ("latest_snapshot", "2024-12-31"), ("duplicate_chart", "duplicate"),
+    ("remainder", "remainder"), ("latest_snapshot", "<local 2024-12-31>"), ("duplicate_chart", "duplicate"),
     ("default_time_range", "default"), ("default_filters", "default")])
 def test_other_disclosures_present_when_given_and_absent_when_not(fx, pb_db, code, text):
     ctx = make_ctx(fx, pb_db)
     val = {"remainder": "the sum of the dropped rows", "latest_snapshot": "2024-12-31",
            "duplicate_chart": "one", "default_time_range": "last 12 months",
            "default_filters": "status is active"}[code]
+    if text.startswith("<local"):
+        from phase_b.flow import fmt
+        text = fmt.localize_dates("2024-12-31", b14_answer.policy.get_model(ctx.manifest).tenant.locale).lower()
     assert any(text in t.lower() for t in _notes(_how(_one(fx, ctx, {f"{N}{code}": val}))))
     assert _notes(_how(_one(fx, ctx))) == []
 

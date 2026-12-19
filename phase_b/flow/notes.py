@@ -46,3 +46,27 @@ def with_notes(run: QueryRun, labels: dict[str, str]) -> QueryRun:
     if not labels:
         return run
     return run.model_copy(update={"derived_labels": {**labels, **run.derived_labels}})
+
+
+def duplicate_note(shaped: Iterable) -> dict[str, str]:
+    """How many runs of a card repeat the (shape, measure, dimension, time range) of an earlier run, so that 4d's
+    visuals step dropped their chart (spec 10: no duplicates). The count is only a flag; the text is fixed."""
+    from phase_b.flow import visuals                    # 4d's own key and eligibility rule: one definition
+    seen, dups = set(), 0
+    for sr in shaped:
+        if not visuals._has_visual(sr):
+            continue
+        key = visuals._dedupe_key(sr)
+        if key in seen:
+            dups += 1
+        seen.add(key)
+    return {f"{NOTE}duplicate_chart": str(dups)} if dups else {}
+
+
+def default_notes_of(resolved) -> dict[str, str]:
+    """`default_notes` from a B6 ResolvedIR: what B6 applied and the period it resolved. A missing attribute gives no
+    note: a note never fails a card."""
+    applied = list(getattr(resolved, "applied", None) or [])
+    t = getattr(resolved, "time", None)
+    start, end = getattr(t, "start", None), getattr(t, "end", None)
+    return default_notes(applied, f"{start} to {end}" if start and end else "all time")

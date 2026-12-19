@@ -18,13 +18,14 @@ No rows are handled here (4d's card-visuals step builds visuals and tables)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Mapping
 
 from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, TableSpec
 from phase_b.flow.b1_load import LoadedContext
-from phase_b.flow.steps import Narration, NumberCheckStep
+from phase_b.flow import fmt
+from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
 from phase_b.index import policy
 
 from phase_b.flow.disclosures import DISCLOSURE, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
@@ -61,7 +62,8 @@ def _notes_of(runs: list[QueryRun]) -> list[str]:
     return out
 
 
-def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime) -> HowMade | None:
+def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime,
+              shaped: Mapping[str, ShapedRun] | None = None) -> HowMade | None:
     irs = [r for r in runs if r.ir is not None]
     if not irs:
         return None
@@ -73,6 +75,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
         for mid in r.ir.measures:
             f = info.field(mid) or {}
             defs.setdefault(mid, f.get("description") or mid)
+    loc = info.tenant.locale
     notes = _notes_of(runs)
     if any(r.ir.share is not None and r.ir.share.remainder_row and r.status in ("ok", "partial") for r in irs):
         if _TEXTS["remainder"].format(v="") not in notes:
@@ -80,13 +83,13 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     for ds in dict.fromkeys(datasets):
         n = _repeated_rows(info, ds)
         if n:
-            notes.append(GRAIN_TEXT.format(n=n))
+            notes.append(GRAIN_TEXT.format(n=fmt.number(n, loc)))
     if card.status == "policy_denied":
         gov = {_governed(info, ds) for ds in datasets}
         if len(gov) == 2:
             notes.append(MIXED_TEXT)
     for i, t in enumerate(notes):
-        defs[f"{DISCLOSURE}{i + 1}"] = t
+        defs[f"{DISCLOSURE}{i + 1}"] = fmt.localize_dates(t, loc)
     first = irs[0].ir
     as_of = {r.ir.view: r.data_as_of for r in irs}
     stale_after = timedelta(hours=info.tenant.stale_after_hours)
@@ -95,7 +98,8 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
         definitions=defs,
         filters_applied=[f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None
                          else f"{f.member} {f.op}" for r in irs for f in r.ir.filters],
-        date_ranges=[str(r.ir.time) for r in irs if r.ir.time is not None],
+        date_ranges=[fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
+                     else str(r.ir.time) for r in irs if r.ir.time is not None],
         compare_mode=first.compare.compare_mode if first.compare else None,
         null_handling=[f"Rows with no value are shown as '{info.tenant.locale.null_display_label}'."],
         share_scope=first.share.share_scope if first.share else None,
@@ -135,12 +139,12 @@ class AnswerBuilder:
 
     async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
                     runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
-                    metrics: TurnMetrics) -> TurnResponse:
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse:
         now = self._now()
         out = []
         for c in cards:
             runs = runs_by_card.get(c.sub_question_id, [])
-            how = _how_made(ctx, c, runs, now) if ctx is not None else None
+            how = _how_made(ctx, c, runs, now, shaped) if ctx is not None else None
             out.append(c.model_copy(update={"verdict_target_id": f"{turn_id}:{c.sub_question_id}",
                                             "how_made": how if how is not None else c.how_made}))
         out = _cap_charts(out, self._max)
@@ -152,7 +156,7 @@ class AnswerBuilder:
                 "llm_calls": metrics.llm_calls + usage.llm_calls, "tokens_in": metrics.tokens_in + usage.tokens_in,
                 "tokens_out": metrics.tokens_out + usage.tokens_out, "cost_usd": metrics.cost_usd + usage.cost_usd})
             all_runs = [r for rs in runs_by_card.values() for r in rs]
-            if text and (self._check is None or self._check.check(text, all_runs)):
+            if text and (self._check is None or self._check.check(text, all_runs, shaped or {})):
                 summary = text
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
                             overflow_clauses=overflow_clauses, metrics=metrics)

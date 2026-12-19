@@ -82,10 +82,11 @@ class NumberCheckStep(Protocol):
 @runtime_checkable
 class AnswerStep(Protocol):
     """Implemented by 4f (B14). Async, non-blocking. It may make the 0-or-1 summary LLM call
-    and must add that usage to the metrics it returns. No warehouse access."""
+    and must add that usage to the metrics it returns. No warehouse access. `shaped` (run_id -> ShapedRun, all cards
+    of the turn) is in memory for this call only: used to check the summary; never stored or traced."""
     async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
                     runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
-                    metrics: TurnMetrics) -> TurnResponse: ...
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse: ...
 
 
 @runtime_checkable
@@ -136,7 +137,7 @@ class FakeNumberCheck:
 class FakeAnswer:
     async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
                     runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
-                    metrics: TurnMetrics) -> TurnResponse:
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse:
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=None, answers=cards,
                             overflow_clauses=overflow_clauses, metrics=metrics)
 
