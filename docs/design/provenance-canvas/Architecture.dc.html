@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Frontend architecture</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F5F3EE;color:#1B1F23}
+a{color:#0F766E}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#EEEBE2;border-radius:4px;padding:1px 5px}
+</style>
+</helmet>
+<div style="max-width:1200px;margin:0 auto;padding:40px 40px 48px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px">
+  <div>
+    <h1 style="margin:0;font-size:34px;letter-spacing:-.02em">Frontend architecture</h1>
+    <p style="margin:8px 0 0;font-size:15px;line-height:1.55;color:#4A545D;max-width:760px">A single-page app that treats the API contract as the source of truth. The server sends a <code>TurnResponse</code>; the browser only renders it. It never builds SQL, never recomputes a number, never invents a chart.</p>
+  </div>
+
+  <!-- layers -->
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:stretch">
+      <div style="background:#14181C;color:#fff;border-radius:12px;padding:14px;font-size:13px;font-weight:700;display:flex;align-items:center">1 · Contract</div>
+      <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.55">
+        <code>docs/contracts/openapi.yaml</code> → <b>openapi-typescript</b> writes <code>api/schema.d.ts</code> → <b>openapi-fetch</b> client with one middleware that adds the signed bearer token. A CI step regenerates types and fails the build on drift, so frontend and backend cannot disagree.
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px">
+      <div style="background:#0F766E;color:#fff;border-radius:12px;padding:14px;font-size:13px;font-weight:700;display:flex;align-items:center">2 · Server state<br>TanStack Query 5</div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>useAsk</b><br>mutation. Keeps the turn in cache under its turn id. Polls while a long run is partial.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>useClarify</b><br>mutation. Replaces only the paused card in the cached turn, never the whole turn.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>useVerdict</b><br>optimistic, keyed by <code>verdict_target_id</code>. Card 2 cannot touch card 1.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>useReplayRuns</b><br>query with retry and background refresh for the review screen.</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px">
+      <div style="background:#B45309;color:#fff;border-radius:12px;padding:14px;font-size:13px;font-weight:700;display:flex;align-items:center">3 · Client state<br>Zustand 5</div>
+      <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.55">
+        One small store: <code>activeCardId</code>, <code>lensOpen</code>, <code>ribbonMode</code>, <code>sessionId</code>, <code>testUser</code>. The signed token lives in memory only, never in local storage, and 401 clears it.
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px">
+      <div style="background:#2B343C;color:#fff;border-radius:12px;padding:14px;font-size:13px;font-weight:700;display:flex;align-items:center">4 · Features</div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>ProvenanceRibbon</b><br>One segment per flow step, drawn from trace spans. Solid = code, hatched = LLM.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>Lens panel</b><br>Reads <code>HowMade</code>: definitions, filters, dates, row security, model version.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>ClarifyFork</b><br>Option chips plus free text. Only the paused card waits.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>ChartPanel</b><br><code>VisualSpec</code> → ECharts 6 option through one mapper, wrapped by echarts-for-react.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>DataTable</b><br>TanStack Table 9 with TanStack Virtual for long and overflow tables.</div>
+        <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px;font-size:13px;line-height:1.5"><b>LineageGraph</b><br>React Flow: the driver tree for "why" answers and the data model view.</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px">
+      <div style="background:#5B6670;color:#fff;border-radius:12px;padding:14px;font-size:13px;font-weight:700;display:flex;align-items:center">5 · Shell</div>
+      <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.55">
+        Vite 8, React 19, TypeScript 5.9 strict. React Router 8 with lazy routes: <code>/ask</code>, <code>/review</code>, <code>/logs</code>. Tailwind 4 through <code>@tailwindcss/vite</code>, Inter variable from Fontsource, lucide-react icons.
+      </div>
+    </div>
+  </div>
+
+  <!-- decisions -->
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+    <div style="background:#EAF7F4;border:1px solid #BFE5DE;border-radius:12px;padding:16px;font-size:13px;line-height:1.55"><b style="font-size:14px">Server is the only author</b><br>Numbers, charts, definitions and SQL text arrive finished. The UI is a renderer, so it cannot disagree with the number check.</div>
+    <div style="background:#FFF8EC;border:1px solid #F0D9AE;border-radius:12px;padding:16px;font-size:13px;line-height:1.55"><b style="font-size:14px">Errors are fixed codes</b><br>The API answers with fixed bodies (<code>unauthorized</code>, <code>invalid_clarify_state</code>). The UI maps each code to one plain sentence and never shows server text.</div>
+    <div style="background:#F1EEF9;border:1px solid #D9D1EE;border-radius:12px;padding:16px;font-size:13px;line-height:1.55"><b style="font-size:14px">Private by default</b><br>Logs show endpoint and status only. Question text and tokens are never stored in the browser or sent to analytics.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

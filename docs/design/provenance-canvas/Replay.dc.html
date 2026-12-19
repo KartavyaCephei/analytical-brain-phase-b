@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review: replay gate</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F5F3EE;color:#1B1F23}
+a{color:#0F766E}
+button{font-family:inherit}
+th{text-align:left;font-size:12px;color:#5B6670;font-weight:600;padding:10px 12px;border-bottom:1px solid #E3DFD4}
+td{padding:12px;font-size:13px;border-bottom:1px solid #EFECE3}
+</style>
+</helmet>
+<div style="max-width:1200px;margin:0 auto;padding:36px 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px">
+  <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end">
+    <div>
+      <h1 style="margin:0;font-size:30px;letter-spacing:-.02em">Replay gate: model v7 → v8</h1>
+      <p style="margin:6px 0 0;font-size:14px;color:#4A545D">Approved questions run on both versions at the same stored date. Nothing goes live until this passes or an owner overrides it with a reason.</p>
+    </div>
+    <span style="background:#FDE8E8;color:#9B1C1C;border:1px solid #F5C2C2;border-radius:999px;padding:8px 16px;font-weight:700;font-size:14px">Blocked: 2 regressions</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+    <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:16px"><div style="font-size:12px;color:#5B6670">Compared</div><div style="font-size:30px;font-weight:700">42</div></div>
+    <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:16px"><div style="font-size:12px;color:#5B6670">Skipped (retired or not approved)</div><div style="font-size:30px;font-weight:700">6</div></div>
+    <div style="background:#FFF3F3;border:1px solid #F5C2C2;border-radius:12px;padding:16px"><div style="font-size:12px;color:#9B1C1C">Regressions</div><div style="font-size:30px;font-weight:700;color:#9B1C1C">2</div></div>
+    <div style="background:#fff;border:1px solid #E3DFD4;border-radius:12px;padding:16px"><div style="font-size:12px;color:#5B6670">Policy profile</div><div style="font-size:18px;font-weight:700;margin-top:6px">p1 · as of fixed dates</div></div>
+  </div>
+
+  <div style="background:#fff;border:1px solid #E3DFD4;border-radius:14px;overflow-x:auto">
+    <table style="width:100%;border-collapse:collapse;min-width:720px">
+      <thead><tr><th>Question</th><th>As of</th><th>Result v7</th><th>Result v8</th><th>Change</th></tr></thead>
+      <tbody>
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+          <tr><td style="font-weight:600">{{r.q}}</td><td>{{r.d}}</td><td>{{r.a}}</td><td>{{r.b}}</td><td><span style="display:flex;gap:4px;align-items:center"><span style="display:block;height:10px;width:{{r.wa}}px;background:#9AA7B2;border-radius:5px"></span><span style="display:block;height:10px;width:{{r.wb}}px;background:{{r.c}};border-radius:5px"></span></span></td></tr>
+        </sc-for>
+      </tbody>
+    </table>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
+    <div style="flex:1 1 520px;background:#fff;border:1px solid #E3DFD4;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px">
+      <div style="font-weight:700;font-size:15px">Override and release anyway</div>
+      <div style="font-size:13px;color:#4A545D">Who: <b>your sign-in name</b>, filled in automatically. It cannot be typed.</div>
+      <label for="why" style="font-size:13px;font-weight:600">Reason (required)</label>
+      <textarea id="why" rows="3" placeholder="Why is this change expected?" style="border:1px solid #CFCBC0;border-radius:10px;padding:10px 12px;font:14px Inter,sans-serif;resize:vertical"></textarea>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button style="border:0;background:#B45309;color:#fff;border-radius:10px;padding:11px 20px;font-weight:600;font-size:14px">Release with override</button>
+        <button disabled style="border:1px solid #D7D2C4;background:#F0EDE4;color:#8A949D;border-radius:10px;padding:11px 20px;font-weight:600;font-size:14px">Publish (needs a passed replay)</button>
+      </div>
+    </div>
+    <div style="flex:1 1 320px;background:#fff;border:1px solid #E3DFD4;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;font-size:13px;line-height:1.5">
+      <div style="font-weight:700;font-size:15px">Publish log</div>
+      <div><b>v7</b> · released, first version</div>
+      <div><b>v8</b> · <span style="color:#9B1C1C;font-weight:600">blocked</span> · 2 regressions</div>
+      <div style="color:#5B6670">Customers keep getting v7 until v8 is released.</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rows=[['Top 5 regions by margin','2026-03-31','34%, 31%, 27%','34%, 29%, 27%',110,96,'#B91C1C'],['Orders last month','2026-02-28','8,402','8,640',100,106,'#B91C1C']];
+    return {rows:rows.map(r=>({q:r[0],d:r[1],a:r[2],b:r[3],wa:r[4],wb:r[5],c:r[6]}))};
+  }
+}
+</script>
+</body>
+</html>
