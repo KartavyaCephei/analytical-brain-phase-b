@@ -68,10 +68,10 @@ def duplicate_note(shaped: Iterable) -> dict[str, str]:
     from phase_b.flow import visuals                    # 4d's own key and eligibility rule: one definition
     seen, dups = set(), 0
     for sr in shaped:
-        if not visuals._has_visual(sr):
+        if not visuals.has_visual(sr):
             continue
         # 4d's key ignores filters; a run with other filters is not a duplicate for the user: no note for it
-        key = (visuals._dedupe_key(sr), sr.run.ir.model_dump_json(include={"filters", "compare"}) if sr.run.ir else "")
+        key = (visuals.dedupe_key(sr), sr.run.ir.model_dump_json(include={"filters", "compare"}) if sr.run.ir else "")
         if key in seen:
             dups += 1
         seen.add(key)

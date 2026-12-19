@@ -150,10 +150,18 @@ def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:
             out.append(card)
             continue
         kept = [c for ki, c in enumerate(card.charts) if (ci, ki) not in drop]
-        over = [TableSpec(run_id=rid, title=c.title,
-                          columns=[x for x in (c.dimension, *c.series, c.measure) if x], truncated=False,
-                          grand_total=None)
-                for ki, c in enumerate(card.charts) if (ci, ki) in drop for rid in (c.run_ids or [""])]
+        over = []
+        for ki, c in enumerate(card.charts):
+            if (ci, ki) not in drop:
+                continue
+            for n, rid in enumerate(c.run_ids or [""]):
+                # The chart's values move with it. They are one frame, so only the first table holds them
+                # (no copy per run id); its columns are the data's columns, so header and rows line up.
+                d = c.data if n == 0 else None
+                over.append(TableSpec(
+                    run_id=rid, title=c.title,
+                    columns=list(d.columns) if d is not None else [x for x in (c.dimension, *c.series, c.measure) if x],
+                    truncated=d.truncated if d is not None else False, grand_total=None, data=d))
         out.append(card.model_copy(update={"charts": kept, "overflow_tables": [*card.overflow_tables, *over]}))
     return out
 
