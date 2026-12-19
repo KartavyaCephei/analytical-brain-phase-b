@@ -1,0 +1,168 @@
+"""B14 answer envelope (spec 8.6, plan Step 4f). Implements flow.steps.AnswerStep.
+
+What it does:
+- puts the verdict id `<turn_id>:<sub_question_id>` on every card;
+- fills HowMade of each card that ran a query: definitions, filters, dates, RLS, data_as_of, model version, SQL only
+  for a user with a role that has `can_view_sql`, and the plain-words DISCLOSURES (owner decisions, brief 4f):
+    1 repeated grain rows (amendment 8), 2 a dropped filter value, 3 the remainder row, 4 the snapshot date,
+    5 a dropped duplicate chart, 6 a view that mixes governed and ungoverned tables (amendment 10),
+    7 a default time range / default filters;
+- enforces `max_charts_per_turn` (the demoted charts go to the card's `overflow_tables`, spec 10 priority order);
+- adds the turn summary only when 2 or more cards ran and the number check passes.
+
+Kinds 2-5 and 7 are facts of the pipeline, not of the model: the steps that know them write
+`QueryRun.derived_labels["note:<code>"] = <detail>`. The response contract has no field for these notes, so they
+are shown in `HowMade.definitions` under the key `disclosure:<code>` (open question to the manager, see report).
+Unknown and hidden values give the same text: the pipeline passes only the value, never the reason.
+No rows are handled here (4d's card-visuals step builds visuals and tables)."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Awaitable, Callable
+
+from phase_b.config import LIMITS
+from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
+from phase_b.contracts.run import QueryRun, TableSpec
+from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.steps import Narration, NumberCheckStep
+from phase_b.index import policy
+
+NOTE = "note:"
+DISCLOSURE = "disclosure:"
+_TEXTS = {
+    "filter_dropped": "{v} was not found and was left out",
+    "remainder": "The remainder row is the sum of the dropped rows",
+    "latest_snapshot": "Snapshot date used: {v}",
+    "duplicate_chart": "A duplicate chart was dropped",
+    "default_time_range": "Default time range applied: {v}",
+    "default_filters": "Default filters applied: {v}",
+}
+GRAIN_TEXT = "includes {n} rows that share a grain key with another row, kept as stored"
+MIXED_TEXT = "this view includes data you do not have access to"
+
+
+def disclosures(how: HowMade | None) -> list[str]:
+    return [v for k, v in (how.definitions if how else {}).items() if k.startswith(DISCLOSURE)]
+
+
+# thin indirections (tests patch them)
+def _datasets_of(info, view: str) -> list[str]:
+    return list(info.views[view].datasets)
+
+
+def _governed(info, ds: str) -> bool:
+    return info.governed(ds)
+
+
+def _repeated_rows(info, ds: str) -> int | None:
+    e = info._m.ds_ext.get(ds)
+    return e.accepted_repeated_grain_rows if e is not None else None
+
+
+def _can_view_sql(info, ctx: LoadedContext) -> bool:
+    return any(r.can_view_sql for name, r in info.roles.items() if name in set(ctx.user.roles))
+
+
+def _notes_of(runs: list[QueryRun]) -> list[str]:
+    out: list[str] = []
+    for r in runs:
+        for k, v in r.derived_labels.items():
+            if k.startswith(NOTE) and k[len(NOTE):] in _TEXTS:
+                t = _TEXTS[k[len(NOTE):]].format(v=v)
+                if t not in out:
+                    out.append(t)
+    return out
+
+
+def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime) -> HowMade | None:
+    irs = [r for r in runs if r.ir is not None]
+    if not irs:
+        return None
+    info = policy.get_model(ctx.manifest)
+    views = list(dict.fromkeys(r.ir.view for r in irs))
+    datasets = [ds for v in views if v in info.views for ds in _datasets_of(info, v)]
+    defs: dict[str, str] = {}
+    for r in irs:
+        for mid in r.ir.measures:
+            f = info.field(mid) or {}
+            defs.setdefault(mid, f.get("description") or mid)
+    notes = _notes_of(runs)
+    for ds in dict.fromkeys(datasets):
+        n = _repeated_rows(info, ds)
+        if n:
+            notes.append(GRAIN_TEXT.format(n=n))
+    if card.status == "policy_denied":
+        gov = {_governed(info, ds) for ds in datasets}
+        if len(gov) == 2:
+            notes.append(MIXED_TEXT)
+    for i, t in enumerate(notes):
+        defs[f"{DISCLOSURE}{i + 1}"] = t
+    first = irs[0].ir
+    as_of = {r.ir.view: r.data_as_of for r in irs}
+    stale_after = timedelta(hours=info.tenant.stale_after_hours)
+    stale = any(d is not None and now - d > stale_after for d in as_of.values())
+    return HowMade(
+        definitions=defs,
+        filters_applied=[f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None
+                         else f"{f.member} {f.op}" for r in irs for f in r.ir.filters],
+        date_ranges=[str(r.ir.time) for r in irs if r.ir.time is not None],
+        compare_mode=first.compare.compare_mode if first.compare else None,
+        null_handling=[f"Rows with no value are shown as '{info.tenant.locale.null_display_label}'."],
+        share_scope=first.share.share_scope if first.share else None,
+        rank_mode=first.rank.rank_mode if first.rank else None,
+        grain_rollup=None, missing_key_policy=None,
+        rls_applied=any(_governed(info, ds) for ds in datasets),
+        data_as_of=as_of, freshness_gap=None, stale=stale, model_version=ctx.model_version, engine="cube",
+        sql=[r.sql for r in irs if r.sql] if _can_view_sql(info, ctx) else [])
+
+
+def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:
+    """Keep the `cap` best charts of the turn (lowest `priority` first, then card order, then chart order); the
+    others become tables in their card's `overflow_tables`."""
+    ranked = sorted(((c.priority, ci, ki) for ci, card in enumerate(cards) for ki, c in enumerate(card.charts)))
+    drop = {(ci, ki) for _, ci, ki in ranked[cap:]}
+    out = []
+    for ci, card in enumerate(cards):
+        if not any((ci, ki) in drop for ki in range(len(card.charts))):
+            out.append(card)
+            continue
+        kept = [c for ki, c in enumerate(card.charts) if (ci, ki) not in drop]
+        over = [TableSpec(run_id=rid, title=c.title,
+                          columns=[x for x in (c.dimension, *c.series, c.measure) if x], truncated=False,
+                          grand_total=None)
+                for ki, c in enumerate(card.charts) if (ci, ki) in drop for rid in (c.run_ids or [""])]
+        out.append(card.model_copy(update={"charts": kept, "overflow_tables": [*card.overflow_tables, *over]}))
+    return out
+
+
+class AnswerBuilder:
+    def __init__(self, *, summarize: Callable[[LoadedContext, list[AnswerCard]], Awaitable[tuple[str | None, Narration]]] | None = None,
+                 number_check: NumberCheckStep | None = None,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 max_charts: int | None = None):
+        self._summarize, self._check, self._now = summarize, number_check, now
+        self._max = max_charts if max_charts is not None else LIMITS.max_charts_per_turn
+
+    async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
+                    runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
+                    metrics: TurnMetrics) -> TurnResponse:
+        now = self._now()
+        out = []
+        for c in cards:
+            runs = runs_by_card.get(c.sub_question_id, [])
+            how = _how_made(ctx, c, runs, now) if ctx is not None else None
+            out.append(c.model_copy(update={"verdict_target_id": f"{turn_id}:{c.sub_question_id}",
+                                            "how_made": how if how is not None else c.how_made}))
+        out = _cap_charts(out, self._max)
+        summary = None
+        ran = [c for c in out if any(r.status in ("ok", "empty") for r in runs_by_card.get(c.sub_question_id, []))]
+        if self._summarize is not None and len(ran) >= 2 and ctx is not None:
+            text, usage = await self._summarize(ctx, out)
+            metrics = metrics.model_copy(update={          # the summary call is counted even if its text is withheld
+                "llm_calls": metrics.llm_calls + usage.llm_calls, "tokens_in": metrics.tokens_in + usage.tokens_in,
+                "tokens_out": metrics.tokens_out + usage.tokens_out, "cost_usd": metrics.cost_usd + usage.cost_usd})
+            all_runs = [r for rs in runs_by_card.values() for r in rs]
+            if text and (self._check is None or self._check.check(text, all_runs)):
+                summary = text
+        return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
+                            overflow_clauses=overflow_clauses, metrics=metrics)
