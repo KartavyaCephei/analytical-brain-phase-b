@@ -8,6 +8,7 @@ from typing import Literal
 from phase_b.contracts.base import Contract
 from phase_b.contracts.plan import ClarifyOption, NotCoveredReason, Route
 from phase_b.contracts.run import TableSpec, VisualSpec
+from phase_b.contracts.s1_ext import LocaleConfig
 
 
 class HowMade(Contract):
@@ -74,3 +75,4 @@ class TurnResponse(Contract):
     answers: list[AnswerCard]
     overflow_clauses: list[str] = []
     metrics: TurnMetrics
+    locale: LocaleConfig | None = None      # tenant display config (no row values); the UI formats `data` with it

@@ -19,7 +19,55 @@ import streamlit as st  # noqa: E402
 
 from phase_b.flow import disclosures  # noqa: E402
 from ui_b import client as uc  # noqa: E402
+from ui_b import render  # noqa: E402
 from ui_b import roles  # noqa: E402
+
+
+def _draw_chart(spec, locale) -> None:
+    plan = render.chart_plan(spec, locale)
+    if plan is None:
+        return
+    st.caption(spec.title)
+    df, x, y = plan.frame, plan.x, plan.y
+    if plan.kind == "line":
+        st.line_chart(df, x=x, y=y)
+    elif plan.kind == "bar_h":
+        st.bar_chart(df, x=x, y=y, horizontal=True)
+    elif plan.kind == "bar_grouped":
+        st.bar_chart(df, x=x, y=y, stack=False)
+    elif plan.kind == "stacked_bar":
+        st.bar_chart(df, x=x, y=y, stack=True)
+    elif plan.kind == "donut":
+        import altair as alt
+        st.altair_chart(alt.Chart(df).mark_arc(innerRadius=50).encode(
+            theta=alt.Theta(y[0], type="quantitative"), color=alt.Color(x or y[0])))
+    else:                                      # bar_diverging: bars on both sides of zero
+        st.bar_chart(df, x=x, y=y, stack=False)
+    if plan.caption:
+        st.caption(plan.caption)
+
+
+def _draw_table(spec, locale) -> None:
+    built = render.table_frame(spec.data, locale)
+    if built is None:
+        return
+    st.caption(spec.title)
+    st.dataframe(built[0], hide_index=True)
+    if built[1]:
+        st.caption(built[1])
+
+
+def _draw_values(card, locale) -> None:
+    """KPI cards, charts, tables and overflow tables from `data`; a visual with no data shows nothing."""
+    shown = [render.kpi_text(k, locale) for k in card.kpi_cards]
+    shown = [s for s in shown if s]
+    for col, (title, text) in zip(st.columns(len(shown)) if shown else [], shown):
+        col.metric(title, text)
+    for c in card.charts:
+        _draw_chart(c, locale)
+    for t in [*card.tables, *card.overflow_tables]:
+        _draw_table(t, locale)
+
 
 VERDICTS = ["correct", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
             "policy_leak", "not_covered_ok", "not_covered_wrong"]
@@ -60,6 +108,7 @@ with ask_tab:
                 st.markdown(f"**{card.route}** - {card.status}")
                 if card.narrative:
                     st.write(card.narrative)
+                _draw_values(card, turn.locale)
                 if card.clarify_question:
                     st.info(card.clarify_question)
                 if card.clarify_state_id:
