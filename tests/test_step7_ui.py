@@ -142,3 +142,12 @@ def test_how_made_page_shows_notes_as_sentences_and_never_the_disclosure_key(pai
     assert not at.exception
     shown = " ".join([m.value for m in at.markdown] + [str(j.value) for j in at.json])
     assert "Zone 9 was not found and was left out" in shown and "disclosure:" not in shown
+
+
+def test_roles_file_path_comes_from_env(tmp_path, monkeypatch):
+    f = tmp_path / "r.json"
+    f.write_text('[{"label": "L", "tenant_id": "t", "user_id": "u", "roles": ["x"]}]', encoding="utf-8")
+    monkeypatch.setenv("PHASE_B_TEST_ROLES_FILE", str(f))
+    assert roles.load_roles()[0]["user_id"] == "u"
+    monkeypatch.delenv("PHASE_B_TEST_ROLES_FILE")
+    assert roles.load_roles()[0]["tenant_id"].startswith("test_")
