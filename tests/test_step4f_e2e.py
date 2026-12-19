@@ -99,3 +99,16 @@ def test_a_failure_with_row_text_does_not_reach_the_trace_or_the_logs(hx, caplog
                         default=str)
     assert secret not in traced and secret not in caplog.text
     assert "ValueError" in traced
+
+
+def test_a_real_combine_turn_names_both_sides_in_how_made(bx):
+    from phase_b.contracts.plan import CrossFactCombine
+    from phase_b.flow.b14_answer import AnswerBuilder
+    from tests.test_step3c_crossview import ir_b, ir_c
+    plan = sq(1, plans=[ir_b(), ir_c()], purposes=["cross_view_side"] * 2,
+              combine=CrossFactCombine(side_indices=[0, 1], ops=["diff"]))
+    d = dataclasses.replace(bx.deps(script(plan)), answer=AnswerBuilder())
+    resp = asyncio.run(turn.run_turn(bx.token(), "q", None, deps=d))
+    how = resp.answers[0].how_made
+    assert how is not None
+    assert ir_b().measures[0] in how.definitions and ir_c().measures[0] in how.definitions

@@ -7,7 +7,8 @@ import re
 from typing import Iterable
 
 from phase_b.contracts.run import QueryRun
-from phase_b.flow.disclosures import NOTE
+from phase_b.contracts.ir import IRv1
+from phase_b.flow.disclosures import NOTE, SIDE_IR
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 _SNAP = re.compile(r"latest snapshot (\d{4}-\d{2}-\d{2})")
@@ -94,3 +95,12 @@ def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dic
             if v not in out.setdefault(k, []):
                 out[k].append(v)
     return {k: ", ".join(v) for k, v in out.items()}
+
+
+def side_ir_labels(irs: list[IRv1], side_indices: list[int]) -> dict[str, str]:
+    """The IRs of the sides after the first, for HowMade (the cross run itself carries the first side's IR)."""
+    return {f"{SIDE_IR}{j}": irs[j].model_dump_json() for j in side_indices[1:]}
+
+
+def side_irs(labels: dict[str, str]) -> list[IRv1]:
+    return [IRv1.model_validate_json(v) for k, v in sorted(labels.items()) if k.startswith(SIDE_IR)]

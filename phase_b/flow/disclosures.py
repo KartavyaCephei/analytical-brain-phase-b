@@ -7,6 +7,7 @@ from __future__ import annotations
 from phase_b.contracts.response import HowMade
 
 NOTE = "note:"                 # key prefix on QueryRun.derived_labels (producer -> B14)
+SIDE_IR = "side_ir:"          # key prefix on the cross run: the IR (JSON) of each further side of a combine card
 DISCLOSURE = "disclosure:"     # key prefix in HowMade.definitions (B14 -> response); never shown to a user
 
 TEXTS = {

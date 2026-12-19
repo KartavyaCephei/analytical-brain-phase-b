@@ -184,6 +184,7 @@ class _Turn:
     distinct: DistinctValuesSource
     now: datetime
     narrations: list[Narration] = field(default_factory=list)
+    side_labels: dict[str, dict[str, str]] = field(default_factory=dict)      # run_id -> further sides' IRs
     shaped: dict[str, ShapedRun] = field(default_factory=dict)      # all cards, rows in memory for this turn only
 
     async def span(self, step: str, **kw) -> None:
@@ -539,6 +540,8 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
             run, sr = res
         label = (notes.merged(plan_notes or {}, sq.combine.side_indices) if key == "cross"
                  else (plan_notes or {}).get(i, {}))
+        if key == "cross":      # for HowMade only: added when the answer step is called, after narrate and check
+            t.side_labels[run.run_id] = notes.side_ir_labels(irs, sq.combine.side_indices)
         run = notes.with_notes(run, label)
         if sr is not None:
             shaped[run.run_id] = dataclasses.replace(sr, run=notes.with_notes(sr.run, label))
@@ -660,6 +663,7 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
     metrics = _metrics(b4, t.narrations if t is not None else [], statements, runs, steps_ms, started)
     runs_by_card: dict[str, list[QueryRun]] = {c.sub_question_id: [] for c in cards}
     for r in runs:
+        r = notes.with_notes(r, t.side_labels.get(r.run_id, {})) if t is not None else r
         runs_by_card.setdefault(r.sub_question_id, []).append(r)
     response = await deps.answer.build(ctx=ctx, turn_id=turn_id, trace_id=trace_id, cards=cards,
                                        runs_by_card=runs_by_card, overflow_clauses=overflow, metrics=metrics,

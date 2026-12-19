@@ -24,7 +24,7 @@ from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, TableSpec
 from phase_b.flow.b1_load import LoadedContext
-from phase_b.flow import fmt
+from phase_b.flow import fmt, notes
 from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
 from phase_b.index import policy
 
@@ -72,12 +72,12 @@ def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
     return out
 
 
-def _filters_text(ctx: LoadedContext, irs: list[QueryRun]) -> list[str]:
+def _filters_text(ctx: LoadedContext, irs: list) -> list[str]:
     """The filters of the card. A filter on a member the user cannot see (a tenant default filter) is not named."""
     out: list[str] = []
-    for r in irs:
-        for f in r.ir.filters:
-            if not _visible_in_view(ctx, r.ir.view, f.member):
+    for i in irs:
+        for f in i.filters:
+            if not _visible_in_view(ctx, i.view, f.member):
                 t = HIDDEN_DEFAULT_FILTER
             else:
                 t = f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{f.member} {f.op}"
@@ -88,41 +88,47 @@ def _filters_text(ctx: LoadedContext, irs: list[QueryRun]) -> list[str]:
 
 def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime,
               shaped: Mapping[str, ShapedRun] | None = None) -> HowMade | None:
-    irs = [r for r in runs if r.ir is not None]
-    if not irs:
+    own = [r for r in runs if r.ir is not None]
+    if not own:
         return None
+    # every IR of the card: each run's own, plus the further sides of a combine card (carried on the cross run)
+    irs = [r.ir for r in own] + [i for r in own for i in notes.side_irs(r.derived_labels)]
     info = policy.get_model(ctx.manifest)
-    views = list(dict.fromkeys(r.ir.view for r in irs))
+    views = list(dict.fromkeys(i.view for i in irs))
     datasets = [ds for v in views if v in info.views for ds in _datasets_of(info, v)]
     defs: dict[str, str] = {}
-    for r in irs:
-        for mid in r.ir.measures:
+    for i in irs:
+        for mid in i.measures:
             f = info.field(mid) or {}
             defs.setdefault(mid, f.get("description") or mid)
     loc = info.tenant.locale
-    notes = _notes_of(runs, ctx)
-    if any(r.ir.share is not None and r.ir.share.remainder_row and r.status in ("ok", "partial") for r in irs):
-        if _TEXTS["remainder"].format(v="") not in notes:
-            notes.append(_TEXTS["remainder"].format(v=""))
+    texts = _notes_of(runs, ctx)
+    if any(i.share is not None and i.share.remainder_row for i in irs) and any(
+            r.status in ("ok", "partial") for r in own):
+        if _TEXTS["remainder"].format(v="") not in texts:
+            texts.append(_TEXTS["remainder"].format(v=""))
     for ds in dict.fromkeys(datasets):
         n = _repeated_rows(info, ds)
         if n:
-            notes.append(GRAIN_TEXT.format(n=fmt.number(n, loc)))
+            texts.append(GRAIN_TEXT.format(n=fmt.number(n, loc)))
     if card.status == "policy_denied":
         gov = {_governed(info, ds) for ds in datasets}
         if len(gov) == 2:
-            notes.append(MIXED_TEXT)
-    for i, t in enumerate(notes):
-        defs[f"{DISCLOSURE}{i + 1}"] = fmt.localize_dates(t, loc)
-    first = irs[0].ir
-    as_of = {r.ir.view: r.data_as_of for r in irs}
+            texts.append(MIXED_TEXT)
+    for k, t in enumerate(texts):
+        defs[f"{DISCLOSURE}{k + 1}"] = fmt.localize_dates(t, loc)
+    first = irs[0]
+    as_of = {r.ir.view: r.data_as_of for r in own}
+    as_of.update({i.view: None for i in irs if i.view not in as_of})          # a side with no own timestamp
     stale_after = timedelta(hours=info.tenant.stale_after_hours)
     stale = any(d is not None and now - d > stale_after for d in as_of.values())
+    ranges = [fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
+              else str(r.ir.time) for r in own if r.ir.time is not None]
+    ranges += [str(i.time) for i in irs[len(own):] if i.time is not None]
     return HowMade(
         definitions=defs,
         filters_applied=_filters_text(ctx, irs),
-        date_ranges=[fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
-                     else str(r.ir.time) for r in irs if r.ir.time is not None],
+        date_ranges=ranges,
         compare_mode=first.compare.compare_mode if first.compare else None,
         null_handling=[f"Rows with no value are shown as '{info.tenant.locale.null_display_label}'."],
         share_scope=first.share.share_scope if first.share else None,
@@ -130,7 +136,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
         grain_rollup=None, missing_key_policy=None,
         rls_applied=any(_governed(info, ds) for ds in datasets),
         data_as_of=as_of, freshness_gap=None, stale=stale, model_version=ctx.model_version, engine="cube",
-        sql=[r.sql for r in irs if r.sql] if _can_view_sql(info, ctx) else [])
+        sql=[r.sql for r in own if r.sql] if _can_view_sql(info, ctx) else [])
 
 
 def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:
