@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 
 from phase_b import config
 from phase_b.flow import b0_auth
+from phase_b.tenant_tag import tenant_tag
 
 log = logging.getLogger(__name__)
 SCHEMA = "phase_b"
@@ -35,11 +36,6 @@ MAX_LANGFUSE_PAGES = 1000
 
 class NotAdminRole(Exception):
     pass
-
-
-def tenant_tag(tenant_id: str) -> str:
-    """The Langfuse tag the tracer (Step 4f) must put on every trace of this tenant."""
-    return f"tenant:{tenant_id}"
 
 
 def langfuse_delete_by_tenant_tag(tenant_id: str) -> None:

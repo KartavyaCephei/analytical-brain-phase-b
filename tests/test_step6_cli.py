@@ -61,10 +61,9 @@ def test_publish_blocked_then_override_logged(pb_db, admin_conn, t):
     assert run(pb_db, "replay", "--tenant", t, "--from", "1", "--to", "2", "--profile", "p",
                "--as-of", "2026-03-31", runner=r) == 3          # regression: exit 3
     assert run(pb_db, "publish", "--tenant", t, "--from", "1", "--to", "2") == 3
+    assert run(pb_db, "publish", "--tenant", t, "--from", "1", "--to", "2", "--override") == 2  # reason is required
     assert run(pb_db, "publish", "--tenant", t, "--from", "1", "--to", "2", "--override",
-               "--actor", "boss") == 2                          # reason is required
-    assert run(pb_db, "publish", "--tenant", t, "--from", "1", "--to", "2", "--override",
-               "--actor", "boss", "--reason", "expected") == 0
+               "--reason", "expected") == 0
     with connect.tenant_scope(admin_conn, t):
         outcomes = [r[0] for r in admin_conn.execute(
             "SELECT outcome FROM phase_b.publish_log WHERE tenant_id=%s ORDER BY id", (t,))]

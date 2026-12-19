@@ -291,6 +291,7 @@ def test_model_version_change_restarts_only_that_card(fx, pb_db, app_conn):
     s2_id = _write(app_conn, old, fx, sub="sq_2")
     sibling_before = _row(app_conn, old.tenant_id, s2_id)
     w4.publish_doc(fx, pb_db, w4.doc_of(fx), tenant=pub.tenant)       # next model version
+    w4.release_version(pb_db, pub.tenant, old.model_version, old.model_version + 1)
     new = wc.load_ctx(pb_db, wc.user(pub.tenant, fx))
     assert new.model_version == old.model_version + 1
     r = b5.resume(app_conn, new, s1, ClarifyAnswer(option_index=0), now=NOW)

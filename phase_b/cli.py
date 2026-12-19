@@ -2,7 +2,7 @@
 
     uv run python -m phase_b.cli approve|retire --tenant T --question Q
     uv run python -m phase_b.cli replay --tenant T --from N --to M --profile P --as-of YYYY-MM-DD
-    uv run python -m phase_b.cli publish --tenant T --from N --to M [--override --actor A --reason R]
+    uv run python -m phase_b.cli publish --tenant T --from N --to M [--override --reason R]  (actor = OS login user)
     uv run python -m phase_b.cli delete-tenant --tenant T --confirm T
 
 approve and retire use the RLS-bound app role (tenant scope). replay, publish and delete-tenant use
@@ -13,6 +13,7 @@ Exit codes: 0 done, 2 refused or bad input, 3 blocked by a regression. Output ho
 from __future__ import annotations
 
 import argparse
+import getpass
 import importlib
 import sys
 from datetime import date
@@ -47,7 +48,6 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--from", dest="from_v", type=int, required=True)
     s.add_argument("--to", dest="to_v", type=int, required=True)
     s.add_argument("--override", action="store_true")
-    s.add_argument("--actor")
     s.add_argument("--reason")
     s = sub.add_parser("delete-tenant")
     s.add_argument("--tenant", required=True)
@@ -98,10 +98,11 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                       f"skipped {run.skipped}, regressions {len(run.regressions)}")
                 return BLOCKED if run.status == "blocked" else OK
             elif args.cmd == "publish":
-                if args.override and not (args.actor and args.reason):
-                    print("refused: --override needs --actor and --reason", file=sys.stderr)
+                if args.override and not (args.reason or "").strip():
+                    print("refused: --override needs --reason", file=sys.stderr)
                     return REFUSED
-                ov = replay.Override(args.actor, args.reason) if args.override else None
+                # who: the OS login user, never free text
+                ov = replay.Override(getpass.getuser(), args.reason) if args.override else None
                 print(replay.publish(conn, args.tenant, args.from_v, args.to_v, override=ov))
         return OK
     except replay.PublishBlocked as e:

@@ -773,8 +773,10 @@ def test_b1_loads_latest_version(app_conn, fx, pb_db):
     assert only_v1.model_version == v1.version and only_v1.settings["timezone"] == first_tz
     v2 = w4.publish_doc(fx, pb_db, d2, tenant=v1.tenant)
     assert v2.version == v1.version + 1
+    assert _load(app_conn, v2, role).model_version == v1.version    # not released yet: still v1
+    w4.release_version(pb_db, v1.tenant, v1.version, v2.version)
     ctx = _load(app_conn, v2, role)
-    assert ctx.model_version == v2.version                          # the latest, not v1
+    assert ctx.model_version == v2.version                          # the latest released, not v1
     assert ctx.settings["timezone"] == new_tz
     assert ctx.settings["calendar"] and ctx.settings["locale"]
 
