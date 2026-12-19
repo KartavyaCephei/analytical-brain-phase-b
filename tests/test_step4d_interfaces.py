@@ -310,7 +310,10 @@ def test_crossview_rows_and_derived_values_reach_all_consumers(harness, monkeypa
         {MEASURE: 20.0, "events_b.measure_c": 8.0}]
     assert_delivery(h.rec, {"user_a": {"sq_1_r0": expected}})
     run = h.rec.narrations[0][2][0]
-    assert run.derived_metrics == derived and run.derived_labels == labels
+    # one key helper (owner, 19 Dec 2026): engine op keys become derived_key(op, measure of the run)
+    from phase_b.flow.b10_shape import derived_key
+    assert run.derived_metrics == {derived_key("diff", MEASURE): 12.0}
+    assert run.derived_labels == {derived_key("pct_diff", MEASURE): "new (baseline was 0)"}
     assert h.rec.narrations[0][3][run.run_id].run == run
 
 
@@ -409,9 +412,11 @@ def test_crossview_side_resolved_and_null_side_labelled_baseline_missing(harness
     assert response.answers[0].status == "ok"
     assert spy.seen == [("sq_1_r0", made[0])]
     run = h.rec.narrations[0][2][0]
-    assert run.derived_metrics == {"diff": None, "pct_diff": None}
+    from phase_b.flow.b10_shape import derived_key
+    dk, pk = derived_key("diff", MEASURE), derived_key("pct_diff", MEASURE)
+    assert run.derived_metrics == {dk: None, pk: None}
     # a None value without an engine label gets the owner's label; an engine label is kept
-    assert run.derived_labels == {"diff": turn.LABEL_BASELINE_MISSING, "pct_diff": "kept label"}
+    assert run.derived_labels == {dk: turn.LABEL_BASELINE_MISSING, pk: "kept label"}
     assert turn.LABEL_BASELINE_MISSING == "baseline missing"
     assert h.rec.narrations[0][3]["sq_1_r0"].run == run
 
@@ -444,7 +449,8 @@ def test_f1_cross_run_id_uses_its_first_side_index_so_ids_never_clash(harness, m
     assert sorted(r.run_id for r in runs) == ["sq_1_r0", "sq_1_r1"]
     assert shaped["sq_1_r0"].rows == [dict(zip([DIM, MEASURE], SENTINELS))]
     assert shaped["sq_1_r1"].rows == [{M_C: 20.0, M_D: 8.0}]
-    assert next(r for r in runs if r.run_id == "sq_1_r1").derived_metrics == {"diff": 12.0}
+    from phase_b.flow.b10_shape import derived_key
+    assert next(r for r in runs if r.run_id == "sq_1_r1").derived_metrics == {derived_key("diff", M_C): 12.0}
 
 
 class ErrorShape(steps.FakeShape):
@@ -530,7 +536,8 @@ def test_f6_null_side_label_names_the_side_that_is_null(harness, monkeypatch, nu
 
     monkeypatch.setattr(turn, "run_crossview", cross)
     asyncio.run(h.run())
-    assert h.rec.narrations[0][2][0].derived_labels == {"diff": label}
+    from phase_b.flow.b10_shape import derived_key
+    assert h.rec.narrations[0][2][0].derived_labels == {derived_key("diff", MEASURE): label}
 
 
 class MessageShape(steps.FakeShape):
@@ -565,3 +572,30 @@ def test_a12_values_reach_the_response_but_s4_and_traces_get_none(harness, monke
     recorded = repr((h.rec.saved, h.rec.spans))
     for value in SENTINELS:
         assert str(value) not in recorded
+
+
+
+# ---- one derived key (owner, 19 Dec 2026): a cross-view card shows its derived KPI cards
+def test_dk_crossview_derived_values_reach_the_real_visuals_as_kpi_cards(harness, monkeypatch):
+    from phase_b.flow import step_visuals
+    from phase_b.flow.b10_shape import derived_key
+    h = harness
+    monkeypatch.setattr(step_visuals, "visible_members", lambda ctx, members: set(members))
+    h.deps.card_visuals = step_visuals.DefaultCardVisualsStep()
+    sq = question(count=2, combine=CrossFactCombine(side_indices=[0, 1], ops=["diff", "pct_diff"]))
+    sq = sq.model_copy(update={"query_plans": [ir(), ir(M_D)]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+
+    async def cross(*args, **kwargs):
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+                               notes=[], case=1, rows=[], columns=[],
+                               side_totals={0: {MEASURE: 20.0}, 1: {M_D: 8.0}},
+                               derived_metrics={"diff": 12.0, "pct_diff": 1.5}, derived_labels={},
+                               side_status={0: "ok", 1: "ok"}, offered_alternative=None)
+
+    monkeypatch.setattr(turn, "run_crossview", cross)
+    card = asyncio.run(h.run()).answers[0]
+    by_series = {tuple(k.series): k for k in card.kpi_cards}
+    for op, value in (("diff", 12.0), ("pct_diff", 1.5)):
+        kpi = by_series[(derived_key(op, MEASURE),)]
+        assert kpi.data.rows == [[value]]

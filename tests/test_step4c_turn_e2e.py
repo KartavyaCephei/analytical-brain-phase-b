@@ -341,9 +341,11 @@ def test_cross_view_scalar_derived_values_equal_the_reference(bx):
     derived = {}
     for run in bx.narrate.runs_of("sq_1"):
         derived.update(run.derived_metrics)
-    assert derived["diff"] == pytest.approx(ta - tb)
-    assert derived["pct_diff"] == pytest.approx((ta - tb) / tb)
-    assert derived["ratio"] == pytest.approx(ta / tb)
+    from phase_b.flow.b10_shape import derived_key       # one key helper (owner, 19 Dec 2026)
+    m = ir_b().measures[0]
+    assert derived[derived_key("diff", m)] == pytest.approx(ta - tb)
+    assert derived[derived_key("pct_diff", m)] == pytest.approx((ta - tb) / tb)
+    assert derived[derived_key("ratio", m)] == pytest.approx(ta / tb)
 
 
 # ================================================================ 4. policy_denied next to ok
@@ -1084,3 +1086,21 @@ def test_real_steps_breakdown_and_empty_cards_end_to_end(hx):
     c = cards(resp)
     assert c["sq_1"].status == "ok" and (c["sq_1"].charts or c["sq_1"].tables)
     assert c["sq_2"].status == "empty" and c["sq_2"].narrative_notice == NO_DATA_IN_TIME_RANGE
+
+
+
+def test_real_cross_view_turn_shows_the_derived_kpi_cards(bx):
+    """A real cross-view turn (DB) through the real shape and visuals: one KPI card per derived op, with the
+    reference value in its data (one derived key from engine to visuals, owner 19 Dec 2026)."""
+    from phase_b.flow.b10_shape import derived_key
+    ta = bx.total("amount_b")
+    tb = float(ref(bx.world.dsn, "SELECT SUM(value_c) FROM wh_b.ledger_b")[0][0])
+    plan = sq(1, plans=[ir_b(), ir_c()], purposes=["cross_view_side"] * 2,
+              combine=CrossFactCombine(side_indices=[0, 1], ops=["diff", "pct_diff", "ratio"]))
+    card = cards(_run_real_steps(bx, plan))["sq_1"]
+    assert card.status == "ok"
+    m = ir_b().measures[0]
+    by_series = {tuple(k.series): k for k in card.kpi_cards}
+    for op, ref_value in (("diff", ta - tb), ("pct_diff", (ta - tb) / tb), ("ratio", ta / tb)):
+        kpi = by_series[(derived_key(op, m),)]
+        assert kpi.data.rows[0][0] == pytest.approx(ref_value)
