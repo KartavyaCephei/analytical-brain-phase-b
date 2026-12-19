@@ -56,6 +56,7 @@ the first other recorded failure.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 import tempfile
@@ -151,6 +152,47 @@ class _CallState:
             self.failure = err
 
 
+# Keywords the output schema may carry on its way to the model (live findings, 19 Dec 2026): it must pass BOTH the
+# CLI's strict start-up check (refuses keywords it does not know, e.g. `prefixItems`) AND the API's check of the
+# structured-output tool schema (JSON Schema draft 2020-12: `items` is one schema, never a list). Everything else is
+# dropped; the answer is still validated in full by pydantic after the call.
+CLI_SCHEMA_KEYWORDS = frozenset({
+    "type", "properties", "required", "additionalProperties", "items", "enum", "const",
+    "anyOf", "oneOf", "allOf", "$ref", "$defs", "title", "description", "default", "format",
+    "minItems", "maxItems", "uniqueItems", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+    "minLength", "maxLength", "pattern", "minProperties", "maxProperties"})
+_NAME_MAPS = ("properties", "$defs")          # their keys are names, not keywords
+_SUB_LISTS = ("anyOf", "oneOf", "allOf")
+
+
+def _cli_schema(node: Any) -> Any:
+    """The output schema in the form both checks accept (see CLI_SCHEMA_KEYWORDS). A tuple (`prefixItems`) becomes
+    one `items` schema (anyOf of its members) with minItems = maxItems = its length; member order and types are left
+    to pydantic, which validates the answer after the call. A new copy; the model's own schema is not changed."""
+    if not isinstance(node, dict):
+        return node
+    out: dict = {}
+    for k, v in node.items():
+        if k not in CLI_SCHEMA_KEYWORDS:
+            continue
+        if k in _NAME_MAPS and isinstance(v, dict):
+            out[k] = {name: _cli_schema(sub) for name, sub in v.items()}
+        elif k in _SUB_LISTS and isinstance(v, list):
+            out[k] = [_cli_schema(sub) for sub in v]
+        elif k in ("items", "additionalProperties") and isinstance(v, dict):
+            out[k] = _cli_schema(v)
+        elif k == "items":
+            continue                                   # a draft-07 list form is not draft 2020-12
+        else:
+            out[k] = copy.deepcopy(v)                  # enum / const / default / required ...: values, not schemas
+    members = node.get("prefixItems")
+    if isinstance(members, list) and members:
+        out["items"] = {"anyOf": [_cli_schema(m) for m in members]}
+        out.setdefault("minItems", len(members))
+        out.setdefault("maxItems", len(members))
+    return out
+
+
 def _all_input_tokens(usage: dict) -> int | None:
     """All input tokens: plain + cache read + cache write (owner decision, 19 Dec 2026). None without usage."""
     base = usage.get("input_tokens")
@@ -223,7 +265,7 @@ class ClaudeAgentSdkTestAdapter:
             system_prompt=system_prompt,
             model=model,
             max_turns=MAX_TURNS if max_turns is None else max_turns,
-            output_format={"type": "json_schema", "schema": output_model.model_json_schema()},
+            output_format={"type": "json_schema", "schema": _cli_schema(output_model.model_json_schema())},
             cwd=cwd,
             cli_path=self.cli_path,
             env=self.child_env(),
