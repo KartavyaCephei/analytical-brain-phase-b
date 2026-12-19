@@ -311,7 +311,8 @@ class ClaudeAgentSdkTestAdapter:
         return LLMResult(output=output, tool_calls=tool_calls,
                          input_tokens=usage.get("input_tokens"),
                          output_tokens=usage.get("output_tokens"), wall_seconds=wall,
-                         llm_adapter=LLM_ADAPTER, llm_model=model)
+                         llm_adapter=LLM_ADAPTER, llm_model=model,
+                         reported_cost_usd=result.total_cost_usd)
 
     @staticmethod
     async def _consume(query_fn: QueryFn, user_prompt: str,

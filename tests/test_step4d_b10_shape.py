@@ -73,7 +73,7 @@ def test_shapedrun_is_a_frozen_dataclass_with_the_documented_fields(name):
     fields = {f.name: f for f in dataclasses.fields(sr)}
     assert list(fields) == ["run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
                             "display_formats", "asked_for", "suggestions", "message", "narrate",
-                            "notices", "aux_runs"]
+                            "notices", "aux_runs", "no_data_buckets"]      # Q13: appended with a default
     out, *_ = shape(name, w.make_ir(name), [_row(name)])
     assert out.display_formats == {} and out.asked_for is False and out.suggestions == []
     assert out.message is None and out.narrate is True and out.notices == []
@@ -454,14 +454,13 @@ def test_partial_period_as_of_in_a_tz_behind_utc(name):
 
 
 def test_only_the_bucket_containing_as_of_is_partial(name):
-    """Real calc flags the current bucket only; future gaps remain an owner question."""
+    """Real calc flags the current bucket only; owner Q13: buckets after data_as_of are not filled."""
     m = w.measure(name)
     ir = _ts_ir(name)
     resolved = w.resolved_of(ir, time=ResolvedRange(date(2025, 1, 1), date(2025, 9, 1), "ir"))
     out, *_ = shape(name, ir, _ts_rows(name, m), resolved=resolved)      # as_of 15 May
     assert out.run.rows_meta.partial_period_buckets == ["2025-05-01"]
-    assert out.run.rows_meta.gap_filled_buckets == ["2025-03-01", "2025-06-01", "2025-07-01",
-                                                    "2025-08-01"]
+    assert out.run.rows_meta.gap_filled_buckets == ["2025-03-01"]
 
 
 def test_gap_and_partial_results_pass_through_unchanged(name):

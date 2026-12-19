@@ -4,7 +4,7 @@ Top N with the remainder row, gap fill and partial periods. Pure functions: no S
 Percentages are fractions (0.5 means 50 %). Bucket labels are the bucket start date as an ISO string."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -137,11 +137,16 @@ def share_top_n(rows: list[tuple[object, float | None]], total: float | None, n:
 class GapFill:
     rows: list[tuple[date, float | None]]
     filled: list[str]                         # bucket labels that were filled (HowMade.gap_fill)
+    no_data: list[str] = field(default_factory=list)   # Q13: buckets after fill_until, kept with None ("no data yet")
 
 
 def gap_fill(rows: list[tuple[date, float | None]], start: date, end: date, grain: Grain, *,
-             additivity: str, week_start: str = "mon", fiscal_year_start_month: int = 1) -> GapFill:
-    """Fill missing buckets in [start, end): 0 for additive measures, None for ratios and snapshots."""
+             additivity: str, week_start: str = "mon", fiscal_year_start_month: int = 1,
+             fill_until: date | None = None) -> GapFill:
+    """Fill missing buckets in [start, end): 0 for additive measures, None for ratios and snapshots.
+    `fill_until` (the data_as_of date): a missing bucket that starts after it is kept with None (never 0)
+    and listed in `no_data`. The bucket holding that date is still filled (it is the partial bucket).
+    Real rows are always kept."""
     first = _bucket_start(start, grain, week_start, fiscal_year_start_month)
     have: dict[date, float | None] = {}
     for k, v in rows:
@@ -153,16 +158,20 @@ def gap_fill(rows: list[tuple[date, float | None]], start: date, end: date, grai
         have[g] = v
     out: list[tuple[date, float | None]] = []
     filled: list[str] = []
+    no_data: list[str] = []
     fill_value = 0 if additivity == "additive" else None
     d = first
     while d < end:
         if d in have:
             out.append((d, have[d]))
-        else:
+        elif fill_until is None or d <= fill_until:
             out.append((d, fill_value))
             filled.append(d.isoformat())
+        else:
+            out.append((d, None))
+            no_data.append(d.isoformat())
         d = _next_bucket(d, grain)
-    return GapFill(out, filled)
+    return GapFill(out, filled, no_data)
 
 
 def partial_periods(bucket_starts: list[date], grain: Grain, today: date, *, week_start: str = "mon",

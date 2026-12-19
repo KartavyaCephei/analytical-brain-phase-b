@@ -47,6 +47,8 @@ class ShapedRun:
     narrate: bool = True
     notices: list[str] = field(default_factory=list)
     aux_runs: list[QueryRun] = field(default_factory=list)
+    # Q13: time buckets after data_as_of (or today): kept with value None, "no data yet"; never 0, never gap-filled
+    no_data_buckets: tuple[str, ...] = ()
 
 
 @runtime_checkable

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from phase_b import config
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.flow.steps import Narration, NarrateStep, NumberCheckStep, ShapedRun
@@ -85,7 +86,8 @@ def test_data_card_reports_usage_and_text():
     qr, sr = _shaped(1234.0)
     n = _narrate(_mod().B12Narrate(llm), w, _card(), [qr], {"r1": sr})
     assert n.text == "Total is 1,234." and n.llm_calls == 1 and (n.tokens_in, n.tokens_out) == (100, 20)
-    assert n.cost_usd == 0.0
+    price = config.MODEL_PRICES_USD_PER_MTOK[config.MODEL_B12_NARRATE]   # Q6: computed, not 0.0
+    assert n.cost_usd == pytest.approx((100 * price.input + 20 * price.output) / 1_000_000)
 
 
 def test_retry_usage_is_counted():
