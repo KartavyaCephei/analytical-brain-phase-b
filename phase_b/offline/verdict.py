@@ -9,18 +9,25 @@ VERDICTS = ("correct", "wrong_member", "wrong_time", "wrong_number", "should_cla
             "policy_leak", "not_covered_ok", "not_covered_wrong")
 
 
+class VerdictRefused(Exception):
+    """The card already has a verdict from another user."""
+
+
 def record(conn, tenant_id: str, user_id: str, turn_id: str, verdict_target_id: str,
            verdict: str, note: str | None = None) -> None:
     """Set the verdict of ONE card (a later call replaces it). Other cards are never touched."""
     if verdict not in VERDICTS:
         raise ValueError(f"unknown verdict: {verdict!r}")
     with scoped(conn, tenant_id):
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO phase_b.verdicts (tenant_id, verdict_target_id, turn_id, user_id, verdict,"
             " note) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, verdict_target_id) "
-            "DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, "
-            "user_id = EXCLUDED.user_id, turn_id = EXCLUDED.turn_id, updated_at = now()",
+            "DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, updated_at = now() "
+            "WHERE phase_b.verdicts.user_id = EXCLUDED.user_id "       # only the owner may change it
+            "AND phase_b.verdicts.turn_id = EXCLUDED.turn_id",          # and the card stays in its turn
             (tenant_id, verdict_target_id, turn_id, user_id, verdict, note))
+        if cur.rowcount != 1:
+            raise VerdictRefused("this card already has a verdict from another user or turn")
 
 
 def get(conn, tenant_id: str, verdict_target_id: str) -> str | None:
