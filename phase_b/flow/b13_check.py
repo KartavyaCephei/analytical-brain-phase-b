@@ -199,6 +199,50 @@ def _valid_date_match(match, fields, lookups, allowed_years: set[str], ranges=()
     return False
 
 
+_RANGE_JOIN = r'\s*(?:-|–|—|to|through|until)\s*'
+
+
+@lru_cache(maxsize=None)
+def _month_numbers(babel_locale: str) -> dict[str, int]:
+    """Month name (wide and abbreviated, lower case) -> month number, from Babel."""
+    try:
+        loc = Locale.parse(babel_locale)
+    except Exception:  # unknown locale: no month names, so no day range is recognised
+        return {}
+    out: dict[str, int] = {}
+    for width in ('wide', 'abbreviated'):
+        for context in ('format', 'stand-alone'):
+            for number, name in loc.months.get(context, {}).get(width, {}).items():
+                out[name.lower().rstrip('.')] = number
+    return out
+
+
+def _blank_day_ranges(work: str, babel_locale: str, allowed_years: set[str]) -> str:
+    """Blank a day range written with its month and year ("1 to 31 October 2026", "1-31 October 2026",
+    "October 1-31, 2026") when both days are valid dates of that month and the year has provenance, the same rule
+    as every other date (live finding, 19 Dec 2026: the bare start day failed as number_not_in_card)."""
+    months = _month_numbers(babel_locale)
+    if not months:
+        return work
+    name = '(?P<month>' + '|'.join(re.escape(m) for m in sorted(months, key=len, reverse=True)) + r')\.?'
+    day_first = re.compile(r'(?<!\w)(?P<d1>\d{1,2})' + _RANGE_JOIN + r'(?P<d2>\d{1,2})\s+' + name
+                           + r',?\s+(?P<year>\d{4})(?!\w)', re.IGNORECASE)
+    month_first = re.compile(r'(?<!\w)' + name + r'\s+(?P<d1>\d{1,2})' + _RANGE_JOIN + r'(?P<d2>\d{1,2})'
+                             + r',?\s+(?P<year>\d{4})(?!\w)', re.IGNORECASE)
+
+    def blank(m):
+        if m.group('year') not in allowed_years:
+            return m.group()
+        month = months.get(m.group('month').lower())
+        try:
+            first = date(int(m.group('year')), month, int(m.group('d1')))
+            last = date(int(m.group('year')), month, int(m.group('d2')))
+        except (TypeError, ValueError):
+            return m.group()
+        return ' ' * len(m.group()) if first <= last else m.group()
+    return month_first.sub(blank, day_first.sub(blank, work))
+
+
 def _blank_locale_dates(work: str, babel_locale: str, allowed_years: set[str], ranges=()) -> str:
     """Blank dates, month-years, quarters and times that are valid in the locale's Babel formats.
 
@@ -288,6 +332,8 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
         if shaped.run.rows_meta is not None:
             for key, value in (shaped.run.rows_meta.grand_total or {}).items():
                 add(key, value, fallback)
+            # B12 is given row_count as card data ("across N zones"): it is a source value too
+            add('row_count', shaped.run.rows_meta.row_count)
         derived(shaped.run.derived_metrics, shaped.run.derived_labels)
     if card_result is not None:
         derived(card_result.derived_metrics, card_result.derived_labels)
@@ -326,6 +372,7 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
             continue
 
     allowed_years = years | {str(int(q)) for q in questions if q == q.to_integral_value() and 1000 <= q <= 9999}
+    work = _blank_day_ranges(work, locale.babel_locale, allowed_years)
     work = _blank_locale_dates(work, locale.babel_locale, allowed_years, ranges)
 
     for match in pattern.finditer(work):

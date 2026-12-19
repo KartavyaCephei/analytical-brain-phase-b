@@ -28,6 +28,8 @@ class Narration:
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
+    notice: str | None = None       # shown on the card when there is no text
+    reason: str | None = None       # why there is no text (trace only, e.g. too_long, check_failed_narrative)
 
 
 @dataclass(frozen=True)

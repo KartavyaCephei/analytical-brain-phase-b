@@ -182,8 +182,10 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
 
     class Narrate(s.FakeNarrate):
         async def narrate(self, ctx, card, runs, shaped):
+            # a text, so B13 has something to check (with no text the number check is skipped since the
+            # 19 Dec 2026 narration fix, and the card gets a notice)
             events.append("narrate")
-            return await super().narrate(ctx, card, runs, shaped)
+            return s.Narration(text="A summary.", llm_calls=1)
 
     class Check(s.FakeNumberCheck):
         def check(self, ctx, narrative, runs, shaped):
