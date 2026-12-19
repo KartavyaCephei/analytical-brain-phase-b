@@ -20,6 +20,9 @@ Rules kept here:
 - The statement count of the turn is read from the shared counter in the store (turn_counter).
 - Shape (4d), narrate and number check (4e), answer, session and trace (4f) are the interfaces of flow/steps.py.
   Tables, charts and HowMade are made by those steps; this module leaves them empty.
+- Result rows live only in memory for one card of one turn: shape returns a ShapedRun, and the card's own
+  `shaped` map (run_id -> ShapedRun, built locally per card) goes to card visuals, narrate and number check. It is
+  never put on _Turn, TurnDeps, the session store or the trace.
 """
 from __future__ import annotations
 
@@ -49,8 +52,8 @@ from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
 from phase_b.flow.b5_clarify import ClarifyAnswer
 from phase_b.flow.routes import DistinctValuesSource
-from phase_b.flow.steps import (AnswerStep, Narration, NarrateStep, NumberCheckStep, SessionStore, ShapeStep,
-                                TraceSink)
+from phase_b.flow.steps import (AnswerStep, CardVisualsStep, Narration, NarrateStep, NumberCheckStep, SessionStore,
+                                ShapedRun, ShapeStep, TraceSink)
 from phase_b.gateway import turn_counter
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy, s2
@@ -82,6 +85,7 @@ class TurnDeps:
     live_for: Callable[[LoadedContext, GatewayContext], LiveLookup]            # built per turn
     distinct_for: Callable[[LoadedContext, GatewayContext], DistinctValuesSource]   # built per turn
     shape: ShapeStep
+    card_visuals: CardVisualsStep
     narrate: NarrateStep
     number_check: NumberCheckStep
     answer: AnswerStep
@@ -204,24 +208,28 @@ def _run_of(sq: PlannedSubQuestion, i: int, ir: IRv1 | None, status: str, *, sql
                     status=status, error_code=code, cache_hit=cache_hit)
 
 
-async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, today, notes: list[str]) -> QueryRun:
+async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, today,
+                  notes: list[str]) -> tuple[QueryRun, ShapedRun | None]:
+    """One run. Returns the run and, when it ran ok or empty, its ShapedRun (rows in memory only)."""
     res = await t.deps.engine.run(ir, t.ctx.user, t.gctx, today=today)
     run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params,
                   statements=0 if res.from_cache else (1 if res.sql else 0), cache_hit=res.from_cache,
                   code=res.error_code)
     notes += res.notes
-    if res.status in _OK_RUN:
-        run = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns)
-    return run
+    if res.status not in _OK_RUN:
+        return run, None
+    shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns)
+    return shaped.run, shaped
 
 
-async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], today, notes: list[str]) -> QueryRun:
+async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], today, notes: list[str]):
+    """The cross-view run. Returns (run, CrossViewResult, ShapedRun | None)."""
     res = await run_crossview(t.deps.engine, irs, sq.combine, t.ctx.user, t.gctx, today=today)
     run = _run_of(sq, 0, irs[sq.combine.side_indices[0]], res.status, sql=res.sql, params=res.params,
                   statements=res.statements, code=res.error_code)
     notes += res.notes
     if res.status not in _OK_RUN:
-        return run, res
+        return run, res, None
     run = run.model_copy(update={"derived_metrics": dict(res.derived_metrics),
                                  "derived_labels": dict(res.derived_labels)})
     if res.case == 2:
@@ -231,8 +239,10 @@ async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], today, notes
         columns = [m for i in idx for m in irs[i].measures]
         rows = [tuple(res.side_totals.get(i, {}).get(m) for i in idx for m in irs[i].measures)]
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, rows, columns)
-    return shaped.model_copy(update={"derived_metrics": dict(res.derived_metrics),
-                                     "derived_labels": dict(res.derived_labels)}), res
+    # the engine's cross-view values win over anything shape set; the ShapedRun carries the same run
+    final = shaped.run.model_copy(update={"derived_metrics": dict(res.derived_metrics),
+                                          "derived_labels": dict(res.derived_labels)})
+    return final, res, dataclasses.replace(shaped, run=final)
 
 
 # ================================================================ B6 filter values (S2 / live lookup, deny rules applied)
@@ -453,8 +463,9 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         if len(empties) == len(irs) or sq.combine is not None:
             runs = [_run_of(sq, i, irs[i], "empty", code="value_no_match") for i in range(len(irs))] \
                 if sq.combine is None else []
-            return _status_card(sq, "empty", narrative_notice=NOTICE_NO_MATCH,
-                                verdict_target_id=runs[0].run_id if runs else sq.sub_question_id), runs
+            card = _status_card(sq, "empty", narrative_notice=NOTICE_NO_MATCH,
+                                verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
+            return t.deps.card_visuals.build(t.ctx, card, {}), runs    # no statement ran: no rows, no narration
     irs = [irs[i] if o.kind == "empty" else o.ir for i, o in enumerate(outs)]
     options = question = None
     clar = next((o for o in outs if o.kind == "clarify"), None)
@@ -481,8 +492,9 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
     return await _run_plans(t, sq, irs, [r.today for r in resolved], skip=empties)
 
 
-async def _empty_run(sq: PlannedSubQuestion, i: int, ir: IRv1) -> QueryRun:
-    return _run_of(sq, i, ir, "empty", code="value_no_match")
+async def _empty_run(sq: PlannedSubQuestion, i: int, ir: IRv1) -> tuple[QueryRun, None]:
+    """B6 no-match plan: no statement ran, so there are no rows and no ShapedRun."""
+    return _run_of(sq, i, ir, "empty", code="value_no_match"), None
 
 
 async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: list,
@@ -501,20 +513,24 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
             jobs[i] = _single(t, sq, i, ir, todays[i], notes)
     results = dict(zip(jobs, await asyncio.gather(*jobs.values(), return_exceptions=True)))
     runs: list[QueryRun] = []
+    shaped: dict[str, ShapedRun] = {}           # this card only; rows stay in memory (never stored or traced)
     side_status: dict[int, str] = {}
     offered: str | None = None
     for key, res in results.items():
         if isinstance(res, BaseException) and not isinstance(res, Exception):
             raise res                                   # cancellation and the like are not a run error
         i = sq.combine.side_indices[0] if key == "cross" else key
+        sr = None
         if isinstance(res, Exception):
             run = _run_of(sq, i, irs[i], "error", code=type(res).__name__)
             await t.span("run_error", sub_question_id=sq.sub_question_id, run_id=run.run_id, **_exc_fields(res))
         elif key == "cross":
-            run, cres = res
+            run, cres, sr = res
             side_status, offered = dict(cres.side_status), cres.offered_alternative
         else:
-            run = res
+            run, sr = res
+        if sr is not None:
+            shaped[run.run_id] = sr
         runs.append(run)
     if notes:
         await t.span("engine_notes", sub_question_id=sq.sub_question_id, notes=notes)
@@ -533,17 +549,19 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
                         offered_alternative=offered,
                         verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
     if status in ("ok", "partial", "empty"):
-        card = await _narrate(t, card, runs)
+        card = t.deps.card_visuals.build(t.ctx, card, shaped)
+        card = await _narrate(t, card, runs, shaped)
     return card, runs
 
 
-async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun]) -> AnswerCard:
-    """narrate (4e) then number check (4e). A failure of either keeps the data and drops the summary. The LLM use
-    of every Narration is added to the turn metrics."""
+async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
+                   shaped: dict[str, ShapedRun]) -> AnswerCard:
+    """narrate (4e) then number check (4e), both on the card's own shaped map. A failure of either keeps the data
+    and drops the summary. The LLM use of every Narration is added to the turn metrics."""
     try:
-        narration = await t.deps.narrate.narrate(t.ctx, card, runs)
+        narration = await t.deps.narrate.narrate(t.ctx, card, runs, shaped)
         t.narrations.append(narration)
-        good = t.deps.number_check.check(narration.text, runs)
+        good = t.deps.number_check.check(narration.text, runs, shaped)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
         await t.span("narrate_error", sub_question_id=card.sub_question_id, **_exc_fields(e))
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})

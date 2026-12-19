@@ -8,15 +8,11 @@ SEAM CONTRACT these tests expect from b10_shape:
     out = shaper.shape(run, resolved, *, asked_for=False)
         run: QueryRun as left by B8/B9; resolved: the B6 ResolvedIR (dates come from it only).
         returns b10.ShapedRun.
-    result = shaper.shape_card(shaped_runs, dispatch, combine, *, crossview_result=None)
-        shaped_runs: list[ShapedRun] in query_plans order; dispatch: b7 Dispatch; combine:
-        CrossFactCombine. Returns an object with: derived_metrics, derived_labels (keys
-        the engine op names), status ("ok" | "empty" | "not_covered" | "error" |
-        "policy_denied"), error_code, notices, aux_runs. Cases 1/3 require the existing
-        CrossViewResult from the engine. B10 must not query totals or recompute its ops.
+    Cross-view (cases 1/3) values come from 4c's run_crossview on the QueryRun; B10 has no
+    shape_card (dropped by the owner-approved 4d interface change).
 
-    ShapedRun (frozen dataclass in b10_shape; B10 builds it, visuals.py reads it; shared with
-    the visuals tests, which import it lazily from b10_shape):
+    ShapedRun (frozen dataclass in flow/steps.py, re-exported by b10_shape; B10 builds it,
+    visuals.py reads it; shared with the visuals tests):
         run: QueryRun            shape, status, rows_meta, derived_metrics, derived_labels filled
         rows: list[dict]         rows after calc (time bucket key: time_key(fx))
         subtitle: str            code-built from the RESOLVED dates (ISO, END DATE INCLUSIVE),

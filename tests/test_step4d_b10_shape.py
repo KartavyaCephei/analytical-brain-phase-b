@@ -12,11 +12,8 @@ import pytest
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import Compare, Filter, Rank, Share, TimeRange
-from phase_b.contracts.plan import CrossFactCombine
 from phase_b.engine import calc as real_calc
-from phase_b.engine.crossview import CrossViewResult
 from phase_b.flow.b6_resolve import ResolvedCompare, ResolvedRange
-from phase_b.flow.b7_validate import Dispatch
 from phase_b.index import policy
 from tests.fixtures import world4d_shape as w
 from tests.fixtures.fake_calc import Derived, SpyCalc, GapFill, ShareRow
@@ -800,87 +797,6 @@ def test_b10_opens_no_connection(name, monkeypatch):
     shape(name, _empty_ir(name), [], filter_index=0)
 
 
-# =============== cross-view in B10: shape_card (spec 7A.3, SEC-14) ===============
-def _side(name, mod, i, rows, *, shape_kind, **run_kw):
-    m = (w.measure(name), w.W[name].measure_2)[i]
-    ir = w.make_ir(name, measures=[m])
-    run = w.run_for(ir, rows, run_id=f"run_{i}", **run_kw).model_copy(update={"shape": shape_kind})
-    return w.shaped(mod, run, rows), m
-
-
-def _cross(name, case, rows_a, rows_b, *, ops=("diff", "pct_diff"), baseline=1, kind, used=0,
-           kw_a=None, kw_b=None, calc=None, mutations=(), crossview_result=None, **source_kw):
-    mod = b10()
-    shaper, source, calc, ctx = make_shaper(name, calc=calc, mutations=mutations, prior=used,
-                                            **source_kw)
-    a, ma = _side(name, mod, 0, rows_a, shape_kind=kind, **(kw_a or {}))
-    b, mb = _side(name, mod, 1, rows_b, shape_kind=kind, **(kw_b or {}))
-    combine = CrossFactCombine(side_indices=[0, 1], ops=list(ops), baseline_side_index=baseline)
-    result = shaper.shape_card([a, b], Dispatch(case=case), combine, crossview_result=crossview_result)
-    return result, source, calc, (ma, mb)
-
-
-# Case 1/3 operations and totals already belong to crossview.py. B10 consumes its result.
-def _bd_rows(name, m, base=10.0):
-    return [{w.dim_of(name): f"c{i}", m: base * (3 - i)} for i in range(3)]
-
-
-@pytest.mark.parametrize("case", [1, 3])
-@pytest.mark.parametrize("baseline", [0, 1])
-def test_crossview_result_is_used_without_recomputing_or_querying(name, case, baseline):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    engine_result = CrossViewResult(
-        "ok", case=case, side_status={0: "ok", 1: "ok"},
-        side_totals={0: {m1: 100.0}, 1: {m2: 50.0}},
-        derived_metrics={"diff": 123.5, "pct_diff": None},
-        derived_labels={"pct_diff": real_calc.SIGN_CHANGE}, notes=["engine_note"], statements=2)
-    res, source, calc, _ = _cross(
-        name, case, [{m1: 7.0}], [{m2: 3.0}], baseline=baseline,
-        kind="scalar" if case == 1 else "category_breakdown",
-        crossview_result=engine_result, used=LIMIT)
-    assert res.derived_metrics == engine_result.derived_metrics
-    assert res.derived_labels == engine_result.derived_labels
-    assert res.notices == ["engine_note"] and res.status == "ok"
-    assert source.calls == [] and source.statements == LIMIT
-    assert calc.calls == [] and res.aux_runs == []
-
-
-@pytest.mark.parametrize("case", [1, 3])
-def test_missing_crossview_result_never_reissues_totals_or_recalculates(name, case):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    res, source, calc, _ = _cross(name, case, [{m1: 12.0}], [{m2: 10.0}], kind="scalar")
-    assert res.status == "error" and res.error_code == "crossview_result_missing"
-    assert res.derived_metrics == {} and source.calls == [] and calc.calls == []
-
-
-@pytest.mark.parametrize("status,code", [("error", CAP), ("policy_denied", "policy_denied"),
-                                         ("not_covered", "unit_mismatch"), ("empty", None)])
-def test_crossview_failure_is_propagated_without_stale_metrics(name, status, code):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    engine_result = CrossViewResult(status, error_code=code, case=3,
-                                   derived_metrics={"diff": 999.0},
-                                   derived_labels={"diff": "stale"})
-    res, source, calc, _ = _cross(name, 3, _bd_rows(name, m1), _bd_rows(name, m2),
-                                kind="category_breakdown", crossview_result=engine_result)
-    assert res.status == status and res.error_code == code
-    assert res.derived_metrics == {} and res.derived_labels == {}
-    assert source.statements == 0 and source.calls == [] and calc.calls == []
-    if code == CAP:
-        assert CAP in res.notices
-
-# SEC-14: one side denied -> no derived call, no derived metric, no partial diff.
-@pytest.mark.parametrize("denied_side", [0, 1])
-def test_sec14_denied_side_means_no_derived_computation(name, denied_side):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    denied = {"status": "policy_denied"}
-    res, source, calc, _ = _cross(
-        name, 1, [{m1: 12.0}] if denied_side != 0 else [], [{m2: 10.0}] if denied_side != 1 else [],
-        kind="scalar", kw_a=denied if denied_side == 0 else None,
-        kw_b=denied if denied_side == 1 else None)
-    assert calc.calls_of("apply_op") == [] and res.derived_metrics == {}
-    assert res.status == "policy_denied" and source.statements == 0
-
-
 # =============== Opus review fixes (H1, H2, M3, L1, L2, L5) ===============
 NO_DENOM = "share_denominator_missing"           # provisional name (owner: name)
 
@@ -950,41 +866,6 @@ def test_h2_non_ok_run_is_returned_unchanged(name, status):
     assert idx.calls == [] and source.live_calls == []
     assert out.narrate is False and out.suggestions == [] and out.aux_runs == []
     assert out.notices == [] and calc.calls == []
-
-
-# M3: no statement unless every side is ok.
-@pytest.mark.parametrize("bad", ["error", "empty", "schema_drift", "not_covered"])
-def test_m3_no_scalar_total_when_a_side_is_not_ok(name, bad):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    res, source, calc, _ = _cross(name, 3, _bd_rows(name, m1), _bd_rows(name, m2),
-                                  kind="category_breakdown", kw_a={"status": bad},
-                                  scalar_total={m1: 100.0, m2: 50.0})
-    assert source.statements == 0 and source.calls.count("scalar_total") == 0
-    assert calc.calls_of("apply_op") == [] and res.derived_metrics == {}
-
-
-# L1: a NULL side total gives no derived metric and no calc call.
-def test_l1_case3_null_side_total_means_no_derived_call(name):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    res, source, calc, _ = _cross(
-        name, 3, _bd_rows(name, m1), _bd_rows(name, m2), kind="category_breakdown",
-        kw_a={"grand_total": {m1: None}}, kw_b={"grand_total": {m2: 50.0}},
-        crossview_result=CrossViewResult("ok", case=3, side_status={0: "ok", 1: "ok"},
-            side_totals={0: {m1: None}, 1: {m2: 50.0}},
-            derived_metrics={"diff": None, "pct_diff": None}))
-    assert calc.calls_of("apply_op") == [] and res.derived_metrics == {}
-    assert res.derived_labels == {} and res.status == "ok" and source.statements == 0
-
-
-def test_l1_case3_null_baseline_total_means_no_derived_call(name):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    res, _, calc, _ = _cross(
-        name, 3, _bd_rows(name, m1), _bd_rows(name, m2), kind="category_breakdown",
-        kw_a={"grand_total": {m1: 100.0}}, kw_b={"grand_total": {m2: None}},
-        crossview_result=CrossViewResult("ok", case=3, side_status={0: "ok", 1: "ok"},
-            side_totals={0: {m1: 100.0}, 1: {m2: None}},
-            derived_metrics={"diff": None, "pct_diff": None}))
-    assert calc.calls_of("apply_op") == [] and res.derived_metrics == {}
 
 
 # L2: a run without rows_meta must not crash B10.
@@ -1135,16 +1016,3 @@ def test_gap_fill_preserves_existing_compare_columns(name):
     assert out.rows[0] == rows[0]
     assert out.run.rows_meta.gap_filled_buckets == ["2025-02-01", "2025-03-01",
                                                   "2025-04-01", "2025-05-01"]
-
-@pytest.mark.parametrize("bad", ["error", "empty", "policy_denied", "not_covered"])
-def test_crossview_failed_side_status_suppresses_stale_derived_output(name, bad):
-    m1, m2 = w.measure(name), w.W[name].measure_2
-    result = CrossViewResult("ok", case=3, side_status={0: bad, 1: "ok"},
-                             side_totals={0: {m1: 100.0}, 1: {m2: 50.0}},
-                             derived_metrics={"diff": 50.0}, derived_labels={"diff": "stale"})
-    res, source, calc, _ = _cross(name, 3, _bd_rows(name, m1), _bd_rows(name, m2),
-                                kind="category_breakdown", crossview_result=result)
-    assert res.derived_metrics == {} and res.derived_labels == {}
-    assert source.calls == [] and calc.calls == []
-    if bad == "policy_denied":
-        assert res.status == "policy_denied"

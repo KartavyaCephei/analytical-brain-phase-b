@@ -13,7 +13,8 @@ from typing import Iterable, Mapping
 from babel.numbers import (NumberFormatError, get_decimal_symbol, get_group_symbol,
                            get_minus_sign_symbol, parse_decimal)
 from phase_b.contracts.s1_ext import LocaleConfig
-from phase_b.flow.b10_shape import CardResult, ShapedRun
+from phase_b.flow.b10_shape import CardResult
+from phase_b.flow.steps import ShapedRun
 
 
 @dataclass(frozen=True)

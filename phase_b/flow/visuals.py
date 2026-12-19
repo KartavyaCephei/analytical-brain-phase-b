@@ -15,8 +15,8 @@ from phase_b.config import LIMITS
 from phase_b.contracts.run import TableSpec, VisualSpec
 from phase_b.flow.b10_shape import baseline_col, derived_key, split_derived_key
 
-if TYPE_CHECKING:  # ShapedRun is owned by b10_shape
-    from phase_b.flow.b10_shape import ShapedRun
+if TYPE_CHECKING:  # ShapedRun is owned by flow/steps.py
+    from phase_b.flow.steps import ShapedRun
     from phase_b.flow.b7_validate import Dispatch
 
 P_ASKED, P_TREND, P_DRIVER, P_SHARE = 1, 2, 3, 4

@@ -1,9 +1,10 @@
 """B10 shape (spec 7.2, 8.3-8.5, 10, 12): run shape, derived metrics, share, gap fill, partial
-periods, grand totals, empty-result handling and cross-view derived metrics.
+periods, grand totals and empty-result handling.
 
 B10 computes nothing itself: single-run calculations go through `calc` (default: the module
 phase_b.engine.calc; a test may inject a spy with the same four functions). Cross-view
-card values come from the existing CrossViewResult, without another query or calculation. Every
+card values are computed by 4c's run_crossview (engine) and reach the card on the QueryRun; B10 adds
+none. ShapedRun lives in flow/steps.py (the 4c/4d interface). Every
 statement goes through the injected engine source, which counts and refuses at the turn cap
 (GatewayRefusal "statement_cap_exceeded"). B10 opens no connection and keeps no counter.
 """
@@ -15,20 +16,18 @@ from typing import Any
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
-from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
-from phase_b.engine.crossview import CrossViewResult, _op_kwargs
+from phase_b.engine.crossview import _op_kwargs
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
-from phase_b.flow.b7_validate import Dispatch
+from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
 from phase_b.index import policy
 
 TIME_KEY = "bucket"                 # row key of the time bucket (engine output; calc.py names no key)
 SHARE_DENOMINATOR_MISSING = "share_denominator_missing"     # owner: name (provisional)
-CROSSVIEW_RESULT_MISSING = "crossview_result_missing"       # owner: name (provisional)
 
 
 def derived_key(op: str, measure: str) -> str:
@@ -45,24 +44,6 @@ def split_derived_key(key: str) -> tuple[str, str]:
 def baseline_col(measure: str) -> str:
     """Row column of the compare baseline (engine output; calc.py names no column)."""
     return f"{measure}__baseline"
-
-
-@dataclass(frozen=True)
-class ShapedRun:
-    """One run after B10: shaped rows plus the facts the visuals and B12 need."""
-    run: QueryRun
-    rows: list[dict]
-    subtitle: str
-    measure_label: str
-    unit: str | None
-    dimension_label: str | None
-    display_formats: dict[str, str] = field(default_factory=dict)
-    asked_for: bool = False
-    suggestions: list[str] = field(default_factory=list)
-    message: str | None = None
-    narrate: bool = True
-    notices: list[str] = field(default_factory=list)
-    aux_runs: list[QueryRun] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -342,35 +323,3 @@ class Shaper:
             limit=limit)
         return [e.value for e in entries
                 if policy.value_visible(e.tags, self.ctx.manifest, self.ctx.user, dim)]
-
-    # ------------------------------------------------------------ cross-view card
-    def shape_card(self, shaped_runs: list[ShapedRun], dispatch: Dispatch,
-                   combine: CrossFactCombine, *,
-                   crossview_result: CrossViewResult | None = None) -> CardResult:
-        """Present the existing Case 1/3 result. The engine owns totals, ops and statements."""
-        if any(s.run.status == "policy_denied" for s in shaped_runs):
-            return CardResult(status="policy_denied")
-        if dispatch.case not in (1, 3):
-            return CardResult()
-        if any(shaped_runs[i].run.status != "ok" for i in combine.side_indices):
-            return CardResult()               # no statement, no derived metric
-        if crossview_result is None:
-            return CardResult(status="error", error_code=CROSSVIEW_RESULT_MISSING)
-        result = crossview_result
-        notices = list(result.notes)
-        if result.error_code == CAP_CODE and CAP_CODE not in notices:
-            notices.append(CAP_CODE)
-        if result.status != "ok":
-            return CardResult(status=result.status, error_code=result.error_code, notices=notices)
-        statuses = [result.side_status.get(i) for i in combine.side_indices]
-        if "policy_denied" in statuses:
-            return CardResult(status="policy_denied", notices=notices)
-        if any(status != "ok" for status in statuses):
-            return CardResult(status="error", notices=notices)
-        if dispatch.case == 3 and any(
-            result.side_totals.get(i, {}).get(shaped_runs[i].run.ir.measures[0]) is None
-            for i in combine.side_indices
-        ):
-            return CardResult(notices=notices)       # L1: no metric for a NULL side total
-        return CardResult(derived_metrics=dict(result.derived_metrics),
-                          derived_labels=dict(result.derived_labels), notices=notices)
