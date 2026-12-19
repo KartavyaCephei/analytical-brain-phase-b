@@ -59,6 +59,8 @@ from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy, s2
 from phase_b.index.s2 import LiveLookup
 from phase_b.llm.base import LLM
+from phase_b.rca.loop import WhyResult, run_why
+from phase_b.rca.tools import RcaContext
 
 _NOT_COVERED = frozenset(get_args(NotCoveredReason))
 _OK_RUN = ("ok", "empty")
@@ -82,6 +84,14 @@ _VISUAL_FIELDS = ("kpi_cards", "charts", "tables", "overflow_tables")
 _VERDICT_FIELDS = ("sub_question_id", "question_span", "route", "status", "partial", "narrative", "narrative_notice",
                    "verdict_target_id", "side_status", "not_covered_reason", "not_covered_detail",
                    "offered_alternative", "clarify_state_id", "clarify_question", "clarify_options", "how_made")
+NOTICE_WHY_PARTIAL = "The answer is partial: the analysis stopped before it was complete."
+Q_WHY_BASELINE = "Compared with what?"
+WHY_BASELINE_KINDS = ("previous_period", "same_period_last_year", "arbitrary_periods")
+# no `target` compare kind in IR v1: on resume that option is not_covered deferred_feature:target_baseline
+WHY_TARGET_OPTION = "target"
+WHY_BASELINE_OPTIONS = (("previous period", {"compare": {"kind": "previous_period"}}),
+                        ("same period last year", {"compare": {"kind": "same_period_last_year"}}),
+                        (WHY_TARGET_OPTION, {}))
 
 
 @dataclass
@@ -195,6 +205,7 @@ class _Turn:
     narrations: list[Narration] = field(default_factory=list)
     side_labels: dict[str, dict[str, str]] = field(default_factory=dict)      # run_id -> further sides' IRs
     shaped: dict[str, ShapedRun] = field(default_factory=dict)      # all cards, rows in memory for this turn only
+    why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -405,7 +416,8 @@ def _write_clarify(conn, ctx: LoadedContext, turn_id: str, sq: PlannedSubQuestio
                    options: list[ClarifyOption], now: datetime) -> str:
     return b5_clarify.write_state(conn, ctx, turn_id=turn_id, sub_question_id=sq.sub_question_id,
                                   paused_ir=paused_ir, options=options, now=now,
-                                  question_span=sq.question_span)
+                                  question_span=sq.question_span,
+                                  route="why" if sq.route == "why" else "data")
 
 
 # ================================================================ one card
@@ -431,8 +443,8 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
                          detect: bool = True) -> tuple[AnswerCard, list[QueryRun]]:
     """Route -> card. A data card is B6 -> detectors -> B7 on the final IRs -> run (spec 3.1); the other routes
     are B7 -> route. Raises on an unexpected error (the caller turns it into an error card)."""
-    if sq.route == "data":
-        return await _data_card(t, sq, clarify_base=clarify_base, detect=detect)
+    if sq.route in ("data", "why"):           # why: B6 -> B7 -> baseline check -> B11 (no detectors)
+        return await _data_card(t, sq, clarify_base=clarify_base, detect=detect and sq.route == "data")
     vr = await _validate(t, sq, clarify_base)
     refused = _refusal(sq, vr)
     if refused is not None:
@@ -455,7 +467,7 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
         res = await t.db(routes.distinct_values, t.ctx, sq.distinct_values, t.distinct,
                          sub_question_id=sq.sub_question_id, question_span=sq.question_span)
         return res.card, ([res.run] if res.run is not None else [])
-    return _status_card(sq, "not_covered", "deferred_feature", f"deferred_feature:{sq.route}"), []    # why
+    return _status_card(sq, "not_covered", "deferred_feature", f"deferred_feature:{sq.route}"), []
 
 
 async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | None,
@@ -491,7 +503,7 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
             return refused, []
         await t.span("b6_no_match", sub_question_id=sq.sub_question_id, error_code="value_no_match",
                      plans=sorted(empties))
-        if len(empties) == len(irs) or sq.combine is not None:
+        if len(empties) == len(irs) or sq.combine is not None or sq.route == "why":
             runs = [notes.with_notes(_run_of(sq, i, irs[i], "empty", code="value_no_match"), plan_notes[i])
                     for i in range(len(irs))] \
                 if sq.combine is None else []
@@ -517,14 +529,57 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         return refused, []
     if options:
         sid = await t.db(_write_clarify, t.ctx, t.turn_id, sq, irs[0], list(options), t.now)
-        return _card(sq.sub_question_id, sq.question_span, "data", "clarify", clarify_state_id=sid,
+        return _card(sq.sub_question_id, sq.question_span, sq.route, "clarify", clarify_state_id=sid,
                      clarify_question=question, clarify_options=list(options)), []
     if vr.status != "ok":       # B7 returns clarify only for route clarify (b7_validate): fail closed
         return _status_card(sq, "error"), []
     # shape gets the B6 facts (tz, today, time range, compare) with the FINAL IR of each plan (after B6 values and
     # the detectors, which change filters only)
+    if sq.route == "why":
+        return await _why_card(t, sq, irs[0], resolved[0].today)
     final_resolved = [dataclasses.replace(r, ir=ir) for r, ir in zip(resolved, irs)]
     return await _run_plans(t, sq, irs, final_resolved, skip=empties, plan_notes=plan_notes)
+
+
+async def _why_card(t: _Turn, sq: PlannedSubQuestion, base: IRv1, today) -> tuple[AnswerCard, list[QueryRun]]:
+    """B11 on the baseline (query_plans[0] after B6 and B7). Without a compare baseline the card asks which one
+    (the IR is paused); nothing runs."""
+    if base.compare is None or base.compare.kind not in WHY_BASELINE_KINDS:
+        options = [ClarifyOption(label=label, ir_patch=patch) for label, patch in WHY_BASELINE_OPTIONS]
+        sid = await t.db(_write_clarify, t.ctx, t.turn_id, sq, base, options, t.now)
+        return _card(sq.sub_question_id, sq.question_span, "why", "clarify", clarify_state_id=sid,
+                     clarify_question=Q_WHY_BASELINE, clarify_options=options), []
+    rc = RcaContext(engine=t.deps.engine, ctx=t.ctx, gctx=t.gctx, loop=asyncio.get_running_loop(), baseline=base,
+                    today=today, runs=[])
+    res = await run_why(rc, sq.question_span, t.deps.llm)
+    t.why_usage.append(res)
+    await t.span("b11", sub_question_id=sq.sub_question_id, status=res.status, partial_reason=res.partial_reason,
+                 steps=res.steps, llm_calls=res.llm_calls)
+    runs = [r.model_copy(update={"run_id": f"{sq.sub_question_id}_r{i}", "sub_question_id": sq.sub_question_id})
+            for i, r in enumerate(res.runs)]
+    card = _status_card(sq, res.status, partial=res.partial,
+                        verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
+    if res.status not in ("ok", "partial", "empty"):
+        return card, runs
+    if res.answer is None:
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_WHY_PARTIAL}), runs
+    # the B11 findings are the narrative of the card (no second narration); the number check as on every card
+    text = "\n".join(res.answer.findings)
+    try:
+        good = t.deps.number_check.check(t.ctx, text, runs, _why_shaped(runs))
+    except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
+        await t.span("narrate_error", sub_question_id=sq.sub_question_id, **_exc_fields(e))
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED}), runs
+    if not good:
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK}), runs
+    return card.model_copy(update={"narrative": text}), runs
+
+
+def _why_shaped(runs: list[QueryRun]) -> dict[str, ShapedRun]:
+    """B11 runs carry no rows: their observation numbers are in derived_metrics, which the number check reads
+    from each ShapedRun.run. One ShapedRun per run, with no rows."""
+    return {r.run_id: ShapedRun(run=r, rows=[], subtitle="", measure_label=", ".join(r.ir.measures), unit=None,
+                                dimension_label=None) for r in runs}
 
 
 async def _empty_run(sq: PlannedSubQuestion, i: int, ir: IRv1) -> tuple[QueryRun, None]:
@@ -683,15 +738,18 @@ async def _plan(t: _Turn, question: str, steps_ms: dict, *, session_ir_active: b
 
 
 def _metrics(b4, narrations: list[Narration], statements: int, runs: list[QueryRun], steps_ms: dict,
-             started: float) -> TurnMetrics:
-    """LLM use = B4 + every Narration (spec 7.6, 13); the answer step may add its own."""
+             started: float, why: list[WhyResult] = ()) -> TurnMetrics:
+    """LLM use = B4 + every B11 loop + every Narration (spec 7.6, 13); the answer step may add its own."""
     llm = b4.llm if b4 is not None else None
     return TurnMetrics(
-        llm_calls=(1 if b4 is not None else 0) + sum(n.llm_calls for n in narrations),
-        tool_calls=len(llm.tool_calls) if llm else 0,
-        tokens_in=((llm.input_tokens or 0) if llm else 0) + sum(n.tokens_in for n in narrations),
-        tokens_out=((llm.output_tokens or 0) if llm else 0) + sum(n.tokens_out for n in narrations),
-        cost_usd=0.0 + sum(n.cost_usd for n in narrations),
+        llm_calls=(1 if b4 is not None else 0) + sum(w.llm_calls for w in why) + sum(n.llm_calls for n in narrations),
+        tool_calls=(len(llm.tool_calls) if llm else 0) + sum(w.steps for w in why),
+        tokens_in=((llm.input_tokens or 0) if llm else 0) + sum(w.tokens_in for w in why)
+        + sum(n.tokens_in for n in narrations),
+        tokens_out=((llm.output_tokens or 0) if llm else 0) + sum(w.tokens_out for w in why)
+        + sum(n.tokens_out for n in narrations),
+        cost_usd=((llm.cost_usd or 0.0) if llm else 0.0) + sum(w.cost_usd or 0.0 for w in why)
+        + sum(n.cost_usd for n in narrations),
         warehouse_statements=statements, cache_hits=sum(1 for r in runs if r.cache_hit),
         latency_ms=int((time.monotonic() - started) * 1000), per_step_ms=dict(steps_ms))
 
@@ -703,7 +761,8 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
     statements = 0
     if ctx is not None:
         statements = await _db(deps, turn_counter.count, ctx.tenant_id, turn_id)
-    metrics = _metrics(b4, t.narrations if t is not None else [], statements, runs, steps_ms, started)
+    metrics = _metrics(b4, t.narrations if t is not None else [], statements, runs, steps_ms, started,
+                       t.why_usage if t is not None else [])
     runs_by_card: dict[str, list[QueryRun]] = {c.sub_question_id: [] for c in cards}
     for r in runs:
         r = notes.with_notes(r, t.side_labels.get(r.run_id, {})) if t is not None else r
@@ -823,8 +882,11 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
         return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started,
                                    session_ir_active=res.paused_ir is not None)
     # run_option: B6 -> B7 (final IR, clarify_base = the paused IR; B7 ALWAYS runs on resume) -> run
-    sq = PlannedSubQuestion(sub_question_id=sq_id, question_span=span, route="data", query_plans=[res.ir],
-                            purposes=["headline_kpi"])
+    why = res.route == "why"
+    sq = PlannedSubQuestion(sub_question_id=sq_id, question_span=span, route=res.route, query_plans=[res.ir],
+                            purposes=["rca_step" if why else "headline_kpi"])
+    if why and res.option_label == WHY_TARGET_OPTION:       # no target compare kind in IR v1: never re-ask
+        return await finish([_status_card(sq, "not_covered", "deferred_feature:target_baseline")])
     t0 = time.monotonic()
     card, runs = await _card_fn(t, detect=False, clarify_base=paused)(sq, 0)
     steps_ms["cards"] = int((time.monotonic() - t0) * 1000)

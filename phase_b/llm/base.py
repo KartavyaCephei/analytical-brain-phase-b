@@ -33,6 +33,7 @@ class LLMResult:
     wall_seconds: float = 0.0
     llm_adapter: str = ""
     llm_model: str = ""
+    llm_calls: int | None = None        # LLM calls the adapter made for this run (None: not reported)
     reported_cost_usd: float | None = None   # cost the provider reported (SDK total_cost_usd)
 
     @property
@@ -50,4 +51,4 @@ class LLM(Protocol):
 
     async def run(self, *, system_prompt: str, user_prompt: str, tools: list[Any],
                   output_model: type[BaseModel], budget: Any, model: str,
-                  timeout_seconds: int) -> LLMResult: ...
+                  timeout_seconds: int, max_turns: int | None = None) -> LLMResult: ...

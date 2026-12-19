@@ -1,0 +1,267 @@
+"""STEP 5: the three read-only B11 tools (spec 6, 14.5; design step5_design.md).
+
+Every handler is sync (an adapter may call it in a worker thread), runs the async engine on `rc.loop` with
+run_coroutine_threadsafe, checks every member against the user's policy BEFORE any statement, and returns a plain
+dict observation. Errors and empty results are observations, never exceptions. Values come only from the engine."""
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+from dataclasses import dataclass, field
+from datetime import date
+
+from phase_b.config import LIMITS
+from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.contracts.plan import CrossFactCombine
+from phase_b.contracts.run import QueryRun
+from phase_b.engine import calc, crossview
+from phase_b.engine.cube.engine import CubeEngine
+from phase_b.flow import b6_resolve
+from phase_b.flow.b1_load import LoadedContext
+from phase_b.gateway.gateway import GatewayContext
+from phase_b.index import policy
+from phase_b.llm.tools import ToolSpec
+
+TOOL_NAMES = ("compare_periods", "slice_by_dimension", "decompose_metric")
+MAX_TOP_N = 10
+CAP = "statement_cap_exceeded"
+
+
+@dataclass
+class RcaContext:
+    engine: CubeEngine
+    ctx: LoadedContext
+    gctx: GatewayContext
+    loop: asyncio.AbstractEventLoop
+    baseline: IRv1
+    today: date
+    runs: list[QueryRun] = field(default_factory=list)
+    stop: str | None = None
+
+
+# ---------------------------------------------------------------- helpers
+def _invalid() -> dict:
+    return {"error": "invalid_args"}
+
+
+def _text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _args_ok(args, required: dict) -> bool:
+    """Exactly the required keys (no extra), each of the given type; a bool is never an int."""
+    if not isinstance(args, dict) or set(args) != set(required):
+        return False
+    for k, t in required.items():
+        v = args[k]
+        if t is str and not _text(v):
+            return False
+        if t is int and (not isinstance(v, int) or isinstance(v, bool)):
+            return False
+    return True
+
+
+def _call(rc: RcaContext, coro):
+    fut = asyncio.run_coroutine_threadsafe(coro, rc.loop)
+    try:
+        return fut.result(LIMITS.max_wall_clock_seconds)
+    except concurrent.futures.TimeoutError:
+        fut.cancel()
+        return None
+
+
+def _allowed(rc: RcaContext, member: str) -> bool:
+    mv = policy.member_views(rc.ctx.manifest, rc.ctx.user)
+    return rc.baseline.view in mv.get(member, [])
+
+
+def _dimension_allowed(rc: RcaContext, dim: str) -> bool:
+    info = policy.get_model(rc.ctx.manifest)
+    if info.kinds.get(dim) != "dimension" or not _allowed(rc, dim):
+        return False
+    ext = info.dim_ext.get(dim)
+    return ext is None or ext.pii == "allow"
+
+
+def _periods(rc: RcaContext) -> tuple[TimeRange, TimeRange] | None:
+    """(period A, period B) of the baseline compare as absolute ranges (B6 rules, same_elapsed_days)."""
+    b = rc.baseline
+    if b.compare is None:
+        return None
+    try:
+        cal = b6_resolve.calendar_of(rc.ctx.settings)
+        rcmp = b6_resolve.resolve_compare(b.compare, b.time, cal, rc.today)
+    except b6_resolve.ResolveError:
+        return None
+    if rcmp.current is None or rcmp.previous is None:
+        return None
+    dim = b.time.time_dim if b.time is not None else None
+    return tuple(TimeRange(kind="absolute", start=r[0], end=r[1], time_dim=dim)
+                 for r in (rcmp.current, rcmp.previous))
+
+
+def _side(rc: RcaContext, measures: list[str], tr: TimeRange, dims: list[str]) -> IRv1:
+    b = rc.baseline
+    return IRv1(view=b.view, measures=measures, dimensions=dims, time=tr, filters=list(b.filters))
+
+
+def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None) -> int:
+    """params are never kept: a deny-rule value is a bind parameter and must not reach the answer card.
+    Returns the index of the run, so that the tool can add the observation numbers (_numbers)."""
+    rc.runs.append(QueryRun(run_id=f"rca_{len(rc.runs) + 1}", sub_question_id="rca", purpose="rca_step", ir=ir,
+                            sql=sql, params=None, statements=statements, rows_meta=None, shape=None,
+                            status=status, error_code=code))
+    return len(rc.runs) - 1
+
+
+def _numbers(rc: RcaContext, i: int, values: dict) -> None:
+    """The numbers of the observation on run i (derived_metrics), so that the number check can see them."""
+    rc.runs[i] = rc.runs[i].model_copy(update={"derived_metrics": {
+        **rc.runs[i].derived_metrics, **{str(k): _num(v) for k, v in values.items()}}})
+
+
+def _error(rc: RcaContext, code: str | None) -> dict:
+    code = code or "error"
+    if code == CAP:
+        rc.stop = CAP
+    return {"error": code}
+
+
+def _num(v) -> float | None:
+    return None if v is None else float(v)
+
+
+async def _totals(rc: RcaContext, measures: list[str], ta: TimeRange, tb: TimeRange):
+    """Ungrouped engine totals of `measures` for both periods (crossview case 1)."""
+    sides = [_side(rc, measures, ta, []), _side(rc, measures, tb, [])]
+    combine = CrossFactCombine(side_indices=[0, 1], baseline_side_index=1)
+    res = await crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today)
+    return sides[0], res
+
+
+def _totals_of(res, measures: list[str]) -> dict[str, tuple[float | None, float | None]]:
+    return {m: (_num(res.side_totals[0].get(m)), _num(res.side_totals[1].get(m))) for m in measures}
+
+
+# ---------------------------------------------------------------- tools
+def compare_periods(rc: RcaContext, args: dict) -> dict:
+    if not _args_ok(args, {"measure": str}):
+        return _invalid()
+    m = args["measure"]
+    if not _allowed(rc, m):
+        return {"error": "member_not_allowed"}
+    periods = _periods(rc)
+    if periods is None:
+        return {"error": "no_baseline_periods"}
+    ta, tb = periods
+    ir, res = _call(rc, _totals(rc, [m], ta, tb)) or (None, None)
+    if res is None:
+        return {"error": "timeout"}
+    ri = _record(rc, ir, res.status, statements=res.statements, code=res.error_code)
+    if res.status not in ("ok", "empty"):
+        return _error(rc, res.error_code)
+    a, b = _totals_of(res, [m])[m]
+    if a is None and b is None:
+        return {"result": "empty"}
+    info = policy.get_model(rc.ctx.manifest)
+    ext = info.metric_ext(m)
+    kw = {"unit_a": ext.unit, "unit_b": ext.unit, "change_unit": ext.change_unit,
+          "negative_baseline_mode": ext.negative_baseline_mode}
+    pct = calc.apply_op("pct_diff", a, b, **kw)
+    diff = calc.apply_op("diff", a, b, **kw).value
+    _numbers(rc, ri, {"a": a, "b": b, "diff": diff, "pct_diff": pct.value})
+    return {"measure": m, "period_a": [ta.start.isoformat(), ta.end.isoformat()],
+            "period_b": [tb.start.isoformat(), tb.end.isoformat()], "a": a, "b": b,
+            "diff": diff, "pct_diff": pct.value, "pct_label": pct.label}
+
+
+def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
+    if not _args_ok(args, {"measure": str, "dimension": str, "top_n": int}) or not 1 <= args["top_n"] <= MAX_TOP_N:
+        return _invalid()
+    m, dim, n = args["measure"], args["dimension"], args["top_n"]
+    if not _allowed(rc, m) or not _dimension_allowed(rc, dim):
+        return {"error": "member_not_allowed"}
+    periods = _periods(rc)
+    if periods is None:
+        return {"error": "no_baseline_periods"}
+    ta, tb = periods
+    sides = [_side(rc, [m], ta, [dim]), _side(rc, [m], tb, [dim])]
+    combine = CrossFactCombine(side_indices=[0, 1], ops=["diff"], missing_key_policy="zero_fill",
+                               baseline_side_index=1)
+    res = _call(rc, crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today))
+    if res is None:
+        return {"error": "timeout"}
+    si = _record(rc, sides[0], res.status, sql=res.sql, statements=res.statements, code=res.error_code)
+    if res.status not in ("ok", "empty"):
+        return _error(rc, res.error_code)
+    if not res.rows:
+        return {"result": "empty"}
+    # a stitched row: key, a, b, in_a, in_b, diff; ranked by ABS(delta) over the complete stitched result
+    rows = [{"value": r[0], "a": _num(r[1]), "b": _num(r[2]), "delta": _num(r[-1])} for r in res.rows]
+    rows.sort(key=lambda r: -abs(r["delta"] or 0.0))
+    _, tot = _call(rc, _totals(rc, [m], ta, tb)) or (None, None)
+    if tot is None:
+        return {"error": "timeout"}
+    _record(rc, _side(rc, [m], ta, []), tot.status, statements=tot.statements, code=tot.error_code)
+    if tot.status not in ("ok", "empty"):
+        return _error(rc, tot.error_code)
+    total_a, total_b = _totals_of(tot, [m])[m]
+    _numbers(rc, si, {**{f"delta:{r['value']}": r["delta"] for r in rows[:n]},
+                      **{f"a:{r['value']}": r["a"] for r in rows[:n]},
+                      **{f"b:{r['value']}": r["b"] for r in rows[:n]}, "total_a": total_a, "total_b": total_b})
+    return {"measure": m, "dimension": dim, "rows": rows[:n], "total_a": total_a, "total_b": total_b,
+            "truncated": len(rows) > n}
+
+
+def decompose_metric(rc: RcaContext, args: dict) -> dict:
+    if not _args_ok(args, {"measure": str}):
+        return _invalid()
+    m = args["measure"]
+    if not _allowed(rc, m):
+        return {"error": "member_not_allowed"}
+    ext = policy.get_model(rc.ctx.manifest).metric_ext(m)
+    if ext is None or not ext.drivers:
+        return {"result": "no driver tree defined", "fallback": "slice_by_dimension"}
+    drivers = [d for d in ext.drivers if _allowed(rc, d)]          # a driver the user may not see is omitted
+    if not drivers:
+        return {"components": [], "paired": []}
+    periods = _periods(rc)
+    if periods is None:
+        return {"error": "no_baseline_periods"}
+    ta, tb = periods
+    ir, res = _call(rc, _totals(rc, drivers, ta, tb)) or (None, None)
+    if res is None:
+        return {"error": "timeout"}
+    ri = _record(rc, ir, res.status, statements=res.statements, code=res.error_code)
+    if res.status not in ("ok", "empty"):
+        return _error(rc, res.error_code)
+    if res.status == "empty":
+        return {"result": "empty"}
+    vals = _totals_of(res, drivers)
+    comps = [{"member": d, "a": a, "b": b, "delta": calc.apply_op("diff", a, b).value}
+             for d, (a, b) in vals.items()]
+    _numbers(rc, ri, {f"{k}:{c['member']}": c[k] for c in comps for k in ("a", "b", "delta")})
+    paired = []
+    if ext.ratio:                                   # ratio = bare measure names (numerator, denominator)
+        found = [next((d for d in drivers if d.split(".", 1)[-1] == n), None) for n in ext.ratio]
+        paired = [found] if all(found) else []
+    return {"components": comps, "paired": paired}
+
+
+# ---------------------------------------------------------------- the tool set
+def _schema(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def make_tools(rc: RcaContext) -> list[ToolSpec]:
+    s = {"type": "string"}
+    return [
+        ToolSpec("compare_periods", "Compare one measure between the two periods of the question: values, "
+                 "difference and percent change.", _schema(measure=s), lambda a: compare_periods(rc, a)),
+        ToolSpec("slice_by_dimension", "Break the change of one measure down by one dimension: the values with "
+                 "the largest absolute change (top_n, at most 10), with the totals of both periods.",
+                 _schema(measure=s, dimension=s, top_n={"type": "integer", "minimum": 1, "maximum": MAX_TOP_N}),
+                 lambda a: slice_by_dimension(rc, a)),
+        ToolSpec("decompose_metric", "Split a measure into its drivers (its driver tree) for the two periods.",
+                 _schema(measure=s), lambda a: decompose_metric(rc, a)),
+    ]
