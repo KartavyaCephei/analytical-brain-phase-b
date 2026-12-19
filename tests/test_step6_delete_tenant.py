@@ -16,11 +16,11 @@ TENANT = "t_secretname_abc"
 OTHER = "t_other_tenant"
 HMAC_KEY = "test-only-audit-hmac-key-placeholder"
 
-# every tenant table of the schema (001 + 003 + 006)
+# every tenant table of the schema (001 + 003 + 4c turn_statements + 007)
 TENANT_TABLES = [
     "model_versions", "member_cards", "value_index", "approved_questions", "session_turns",
     "result_cache", "clarify_state", "security_audit", "trace_turn", "trace_span", "gateway_audit",
-    "s2_routes", "verdicts", "turn_ratings", "replay_runs", "publish_log"]
+    "s2_routes", "turn_statements", "verdicts", "turn_ratings", "replay_runs", "publish_log"]
 # NOT NULL columns without a default, per table (besides tenant_id)
 EXTRA = {
     "model_versions": "version", "member_cards": "model_version, member_id",
@@ -28,7 +28,7 @@ EXTRA = {
     "session_turns": "turn_id, payload, user_id", "result_cache": "cache_key",
     "clarify_state": "clarify_state_id", "security_audit": "", "trace_turn": "trace_id",
     "trace_span": "span_id", "gateway_audit": "", "s2_routes": "model_version, dimension_id, route",
-    "verdicts": "verdict_target_id, turn_id, user_id, verdict",
+    "turn_statements": "turn_id", "verdicts": "verdict_target_id, turn_id, user_id, verdict",
     "turn_ratings": "turn_id, user_id, rating",
     "replay_runs": "run_id, from_version, to_version, status",
     "publish_log": "from_version, to_version, outcome"}
@@ -53,6 +53,12 @@ def world(admin_conn):
     c = admin_conn
     c.execute("SET search_path = phase_b, public")
     PostgresSaver(c).setup()
+    # 4c adds phase_b.turn_statements (migration 006). Until it is merged here, stand in for it with
+    # a minimal table; once it exists, its own definition is used (update EXTRA if its columns differ).
+    made_stub = c.execute("SELECT to_regclass('phase_b.turn_statements')").fetchone()[0] is None
+    if made_stub:
+        c.execute("CREATE TABLE phase_b.turn_statements (tenant_id text NOT NULL, "
+                  "turn_id text NOT NULL, PRIMARY KEY (tenant_id, turn_id))")
     for tenant in (TENANT, OTHER):
         for tbl in TENANT_TABLES:
             cols = EXTRA[tbl]
@@ -74,6 +80,8 @@ def world(admin_conn):
     c.execute("TRUNCATE phase_b.deletion_log")
     for tbl in TENANT_TABLES + CKPT_TABLES:
         c.execute(f"DELETE FROM phase_b.{tbl}")
+    if made_stub:
+        c.execute("DROP TABLE phase_b.turn_statements")
 
 
 def _n(c, tbl, tenant=None):
@@ -96,6 +104,15 @@ def test_every_tenant_table_is_known_to_the_deleter(world):
         "SELECT table_name FROM information_schema.columns WHERE table_schema='phase_b' "
         "AND column_name='tenant_id'")}
     assert found == set(TENANT_TABLES)                     # a new tenant table needs a test row
+
+
+def test_turn_statements_of_4c_are_cleared_and_other_tenants_kept(world):
+    assert _n(world, "turn_statements", TENANT) == 1 and _n(world, "turn_statements", OTHER) == 1
+    dt.delete_tenant(world, TENANT, langfuse_delete=Mock())
+    assert _n(world, "turn_statements", TENANT) == 0
+    assert _n(world, "turn_statements", OTHER) == 1
+    log = world.execute("SELECT tables_cleared FROM phase_b.deletion_log").fetchone()[0]
+    assert "phase_b.turn_statements" in log
 
 
 def test_checkpoints_match_exact_prefix_only(world):
