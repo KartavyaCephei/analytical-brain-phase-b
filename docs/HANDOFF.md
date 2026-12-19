@@ -72,3 +72,6 @@ Tests: all pass; 1–3 tests skip on machines without live access or client file
 - **Form C on T-SQL:** check it with a small, owner-approved live run.
 - **Step 4f:** the amendment-8 disclosure in `HowMade`.
 - **Step 7:** re-measure the repeated-row counts live before go-live.
+- **3a (4c):** check a load window that crosses midnight UTC (for example 22:00-02:00) end to end; the per-turn statement cap is counted in one process only, which needs a shared counter when several workers run.
+- **1b:** cap the retries after a Fabric sign-in failure (FA004) and never retry the checks themselves; the 300 s statement timeout applies to the loader only (spec §16 amendment 9) and question-time queries keep 10 s.
+- **4c:** unify `policy_hash` between B1 (4a) and the 3b/3a cache key, so the S5 key always carries the policy the engine applied.

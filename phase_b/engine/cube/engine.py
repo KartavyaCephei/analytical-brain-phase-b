@@ -1,0 +1,130 @@
+"""CubeEngine (B8): the Cube adapter.
+
+compile: IR -> Cube query (translate) -> security context (rls.py: fails closed) -> POST /v1/sql through the ONE
+choke point that sets cache=no-cache (client.py) -> the SEC-3 AST check on Cube's SQL (sql_checks.py) -> the
+gateway's bind form (bind.py).
+run: compile, then the gateway (SEC-12: Cube never runs a data query; every statement passes the gateway)."""
+from __future__ import annotations
+
+import asyncio
+import re
+import sqlglot
+
+from phase_b.contracts.ir import IRv1
+from phase_b.contracts.user import UserContext
+from phase_b.engine import rls
+from phase_b.engine.base import CompiledQuery, EngineResult, Status
+from phase_b.engine.cube import translate
+from phase_b.engine.cube.bind import gateway_form
+from phase_b.engine.cube.client import CubeClient, CubeCompileError
+from phase_b.engine.cube.process import CubeProcess
+from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
+from phase_b.gateway.gateway import Gateway, GatewayContext
+from phase_b.gateway.guard import GatewayRefusal
+from phase_b.index import policy
+from phase_b.s1.errors import LoaderRefusal
+
+_DIALECT = {"postgres": "postgres", "mssql": "tsql"}
+
+
+class EngineRefusal(Exception):
+    """A query that must not run. `status` is the EngineResult status; `code` is stable."""
+
+    def __init__(self, status: Status, code: str, detail: str | None = None):
+        super().__init__(f"{status}: {code} {detail or ''}".strip())
+        self.status, self.code, self.detail = status, code, detail
+
+
+class CubeEngine:
+    def __init__(self, process: CubeProcess, gateway: Gateway):
+        self._proc = process
+        self._gateway = gateway
+        self.client = CubeClient(process)
+        self.dialect = _DIALECT[process.engine]
+        self._models: dict[tuple[str, int], dict] = {}
+
+    # ---- models
+    def register(self, tenant_id: str, model_version: int, manifest: dict) -> None:
+        """Translate the published model and hand it to the Cube service for (tenant_id, model_version)."""
+        info = policy.get_model(manifest)
+        self._proc.register_model(tenant_id, model_version, translate.to_cube_model(manifest, self.dialect),
+                                  info.tenant.calendar.week_start)
+        self._models[(tenant_id, model_version)] = manifest
+
+    def _manifest(self, ctx: GatewayContext, user: UserContext) -> dict:
+        if not ctx.tenant_id or not user.tenant_id:
+            raise EngineRefusal("policy_denied", "missing_tenant")
+        if ctx.tenant_id != user.tenant_id:
+            raise EngineRefusal("policy_denied", "tenant_mismatch")
+        m = self._models.get((ctx.tenant_id, ctx.model_version))
+        if m is None:
+            raise EngineRefusal("error", "model_not_registered", f"{ctx.tenant_id}/{ctx.model_version}")
+        return m
+
+    # ---- compile
+    def compile(self, ir: IRv1, user: UserContext, ctx: GatewayContext, *, slice_filters: bool = True,
+                today=None) -> CompiledQuery:
+        """`slice_filters=False` drops the IR's own filters only (SEC-9 unfiltered share denominator): the RLS
+        predicate, the time range and the view's default filters stay."""
+        manifest = self._manifest(ctx, user)
+        try:
+            query = translate.ir_to_cube_query(ir, manifest, today=today, slice_filters=slice_filters,
+                                               timezone=user.timezone, dialect=self.dialect)
+        except translate.SchemaDrift as e:
+            raise EngineRefusal("schema_drift", e.code, e.member) from None
+        except translate.TranslateError as e:
+            raise EngineRefusal("error", e.code, e.member) from None
+        return self.compile_query(query, ir.view, user, ctx)
+
+    def compile_query(self, query: dict, view: str, user: UserContext, ctx: GatewayContext) -> CompiledQuery:
+        """A Cube query on one view -> checked SQL. Used by `compile` and by the live lookup."""
+        manifest = self._manifest(ctx, user)
+        try:
+            sc = rls.security_context(manifest, user, [view], ctx.tenant_id, ctx.model_version)
+            policies = rls.view_policies(manifest, user, view, ctx.tenant_id)
+        except rls.RlsRefusal as e:
+            raise EngineRefusal("policy_denied", e.code) from None
+        try:
+            compiled = self.client.sql(query, self._proc.token(sc))
+        except CubeCompileError as e:
+            status: Status = {"schema_drift": "schema_drift", "policy_denied": "policy_denied"}.get(e.code, "error")
+            raise EngineRefusal(status, e.code, e.message) from None
+        info = policy.get_model(manifest)
+        tables = {ds: ".".join(info._m.ds_ext[ds].ident.parts) for ds in policies}
+        try:
+            check_policy_sql(compiled.sql, compiled.params, self.dialect, policies, tables)
+        except SqlCheckRefusal as e:
+            raise EngineRefusal("error", "sec3_check_failed", e.code) from None     # never run
+        sql, params = gateway_form(compiled.sql, compiled.params, self.dialect)
+        return CompiledQuery(sql, params, self.dialect, [view], _columns(compiled, self.dialect, view),
+                             compiled.sql, compiled.params)
+
+    # ---- run
+    async def run(self, ir: IRv1, user: UserContext, ctx: GatewayContext, *, slice_filters: bool = True,
+                  today=None) -> EngineResult:
+        try:
+            cq = await asyncio.to_thread(self.compile, ir, user, ctx, slice_filters=slice_filters, today=today)
+        except EngineRefusal as e:
+            return EngineResult([], [], e.status, e.code)
+        return await self.execute(cq, ctx)
+
+    async def execute(self, cq: CompiledQuery, ctx: GatewayContext) -> EngineResult:
+        try:
+            res = await self._gateway.run(cq.sql, cq.params, ctx)
+        except (GatewayRefusal, LoaderRefusal) as e:
+            return EngineResult([], list(cq.columns), "error", e.code, cq.sql, cq.params)
+        status: Status = "ok" if res.rows else "empty"
+        return EngineResult(res.rows, list(cq.columns), status, None, res.executed_sql, cq.params, res.from_cache)
+
+
+def _columns(compiled, dialect: str, view: str) -> tuple[str, ...]:
+    """IR member id of each output column of Cube's final SELECT, in order (aliasNameToMember maps the names)."""
+    tree = sqlglot.parse_one(re.sub(r"\$\d+", "NULL", compiled.sql) if dialect == "postgres"
+                             else re.sub(r"@_\d+", "NULL", compiled.sql), read=dialect)
+    out = []
+    for sel in tree.selects:
+        member = compiled.alias_to_member.get(sel.alias_or_name, sel.alias_or_name)
+        name = member.split(".", 2)[1] if member.startswith(view + ".") else member
+        ds, _, field = name.partition("__")
+        out.append(f"{ds}.{field}")
+    return tuple(out)

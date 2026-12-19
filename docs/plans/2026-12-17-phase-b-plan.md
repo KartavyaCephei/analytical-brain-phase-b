@@ -262,6 +262,7 @@ Three sub-steps. Each one is committed separately.
 - Stitch form = Form C: CTE `u` (`UNION ALL` of the side CTEs, `CAST(NULL AS <type>)` for the other side's measures, integer `in_a` / `in_b`) → CTE `stitched` (`GROUP BY` the shared keys, `MAX()`). NULL keys match. Missing-side measures stay NULL under `keep_null`. `HowMade.null_handling` discloses the NULL-key match.
 - Tests: Form C equals the reference for a single key, a composite key with partial NULLs, and a missing side; a present key with a NULL measure is told apart by `in_a` / `in_b`; side truncation (each Cube side keeps its own `LIMIT`) is detected.
 - T-SQL check of `CAST(NULL AS ...)` and `GROUP BY` NULL grouping: in the client Fabric leg after Step 1b.
+- **Notes from the Step 3b review (owner, 19 Dec 2026):** the SEC-3 checker must read T-SQL `@_n` placeholders and match each one to the bound parameter list by its exact index (`@_1` = params[0]), never by order of appearance; a `between` grant or deny whose bound values are reversed (low > high) must fail closed.
 
 **Commit:** `Phase B step 3c: aggregate-first cross-view compare and calculation rules`
 
