@@ -69,3 +69,59 @@ def test_streamlit_page_loads_without_error(pair, tmp_path, monkeypatch):
     monkeypatch.setenv("PHASE_B_TEST_PRIVATE_KEY_FILE", str(key))
     at = AppTest.from_file(page).run(timeout=30)           # configured: Ask and Logs tabs render
     assert not at.exception and len(at.tabs) == 2
+
+
+def _clarify_turn():
+    from phase_b.contracts.plan import ClarifyOption
+    from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
+    card = AnswerCard(sub_question_id="sq_1", question_span="", route="clarify", status="clarify",
+                      narrative=None, narrative_notice=None, how_made=None,
+                      verdict_target_id="turn_c:sq_1", clarify_state_id="state_abc",
+                      clarify_question="Which period?",
+                      clarify_options=[ClarifyOption(label="opt_a", ir_patch={}),
+                                       ClarifyOption(label="opt_b", ir_patch={})])
+    return TurnResponse(turn_id="turn_c", trace_id="tr", turn_summary=None, answers=[card],
+                        metrics=TurnMetrics(llm_calls=0, tool_calls=0, tokens_in=0, tokens_out=0,
+                                            cost_usd=0.0, warehouse_statements=0, cache_hits=0,
+                                            latency_ms=0, per_step_ms={}))
+
+
+def _configured_page(pair, tmp_path, monkeypatch):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    key = tmp_path / "test_private.pem"
+    key.write_text(pair[0])
+    monkeypatch.setenv("PHASE_B_TEST_PRIVATE_KEY_FILE", str(key))
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "ui_b" / "app.py"))
+    at.session_state["turn"] = _clarify_turn()
+    return at
+
+
+def test_clarify_screen_sends_the_chosen_option(pair, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_clarify(self, state_id, *, option_index=None, free_text=None):
+        seen.update(state_id=state_id, option_index=option_index, free_text=free_text)
+        from phase_b.api.fake_turn import fake_run_turn
+        return fake_run_turn("t", "q", None)
+    monkeypatch.setattr(uc.ApiClient, "clarify", fake_clarify)
+    at = _configured_page(pair, tmp_path, monkeypatch).run(timeout=30)
+    assert not at.exception and any("Which period?" in i.value for i in at.info)
+    at.radio(key="clr_state_abc").set_value("opt_b")
+    at.button(key="clrb_state_abc").click().run(timeout=30)
+    assert not at.exception
+    assert seen == {"state_id": "state_abc", "option_index": 1, "free_text": None}
+
+
+def test_clarify_screen_sends_free_text(pair, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_clarify(self, state_id, *, option_index=None, free_text=None):
+        seen.update(option_index=option_index, free_text=free_text)
+        from phase_b.api.fake_turn import fake_run_turn
+        return fake_run_turn("t", "q", None)
+    monkeypatch.setattr(uc.ApiClient, "clarify", fake_clarify)
+    at = _configured_page(pair, tmp_path, monkeypatch).run(timeout=30)
+    at.text_input(key="clrt_state_abc").set_value("last quarter")
+    at.button(key="clrb_state_abc").click().run(timeout=30)
+    assert seen == {"option_index": None, "free_text": "last quarter"}

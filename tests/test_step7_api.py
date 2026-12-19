@@ -302,7 +302,9 @@ def test_api_exports_one_clean_span_per_call(pb_db, keys):
         blob = json.dumps(s)
         assert "zzqq" not in blob and "segment_77" not in blob and "SELECT" not in blob
         assert t not in blob and "BEGIN" not in blob and "Bearer" not in blob
+    from phase_b.tenant_tag import tenant_tag
     ok = exported[0]
+    assert ok["tags"] == [tenant_tag("t7_span")] and "t7_span" not in json.dumps(ok)   # keyed hash
     assert (ok["status"], ok["step"]) == ("ok", "api.ask")
     assert ok["member_ids"] == ["view_x.measure_a"] and ok["tokens_in"] == 11
     assert ok["tokens_out"] == 22 and ok["cost_usd"] == 0.5 and ok["route"] == "acknowledge"

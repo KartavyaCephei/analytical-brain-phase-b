@@ -26,6 +26,7 @@ from phase_b.db import connect
 from phase_b.flow import b0_auth, b1_load
 from phase_b.flow import b5_clarify as b5
 from phase_b.offline import verdict as verdicts
+from phase_b.tenant_tag import tenant_tag
 
 log = logging.getLogger(__name__)
 UNAUTHORIZED = {"detail": "unauthorized"}
@@ -110,7 +111,7 @@ def create_app(*, dbname: str, public_key: str,
         members = sorted({m for a in resp.answers if a.how_made for m in a.how_made.definitions})
         return {"route": ",".join(sorted({a.route for a in resp.answers})), "member_ids": members,
                 "tokens_in": resp.metrics.tokens_in, "tokens_out": resp.metrics.tokens_out,
-                "cost_usd": resp.metrics.cost_usd, "tags": [f"tenant:{user.tenant_id}"]}
+                "cost_usd": resp.metrics.cost_usd, "tags": [tenant_tag(user.tenant_id)]}
 
     @app.post("/ask")
     async def ask(request: Request):
