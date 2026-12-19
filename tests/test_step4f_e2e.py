@@ -27,9 +27,16 @@ def _labels(hx, sq_id="sq_1") -> dict:
 def test_a_dropped_filter_value_is_noted_with_the_users_own_cleaned_text(hx):
     real = w4.distinct_values(hx.world.fx)[0]
     f = Filter(member=hx.text_dim(), op="in", values=[real, UNKNOWN])
-    resp = hx.run(sq(1, plans=[hx.ir(filters=[f])]))
+    resp = hx.run(sq(1, plans=[hx.ir(filters=[f])], span="sales for zone nine not a value"))
     assert [c.status for c in resp.answers] == ["ok"]
     assert _labels(hx)[f"{NOTE}filter_dropped"] == "zone nine not a value"
+
+
+def test_a_dropped_value_that_is_not_in_the_question_is_not_echoed(hx):
+    real = w4.distinct_values(hx.world.fx)[0]
+    f = Filter(member=hx.text_dim(), op="in", values=[real, "invented by the planner"])
+    hx.run(sq(1, plans=[hx.ir(filters=[f])], span="sales overall"))
+    assert _labels(hx)[f"{NOTE}filter_dropped"] == "A filter value"
 
 
 def test_no_dropped_note_when_every_value_matched(hx):

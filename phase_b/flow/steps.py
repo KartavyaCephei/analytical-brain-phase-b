@@ -34,7 +34,7 @@ class ShapedRun:
     """One run after B10 (4d): the run, its rows as dicts (column -> value) and the facts the visuals and B12
     need. Held in memory for one turn only; never stored in S4 or written to traces."""
     run: QueryRun
-    rows: list[dict]
+    rows: list[dict] = field(repr=False)        # never printed by an accidental log or traceback
     subtitle: str
     measure_label: str
     unit: str | None

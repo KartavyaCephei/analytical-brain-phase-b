@@ -15,8 +15,8 @@ def default_kpi_pack(ctx: LoadedContext) -> dict | None:
     view = info.tenant.default_view
     if not view or view not in info.views or view not in ctx.allowed_views:
         return None
-    visible = policy.allowed_members(ctx.manifest, ctx.user)
-    kpis = [m for m in info.views[view].ext.default_kpis if m in visible]
+    seen_in = policy.member_views(ctx.manifest, ctx.user)           # views in which the user may see a member
+    kpis = [m for m in info.views[view].ext.default_kpis if view in seen_in.get(m, [])]
     return {"view": view, "kpis": kpis} if kpis else None
 
 

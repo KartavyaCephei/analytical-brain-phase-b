@@ -100,3 +100,8 @@ def test_the_b4_prompt_carries_the_default_kpi_pack_and_no_sql(fx, pb_db):
     prompt = b4_plan._user_prompt("How are we doing?", ContextPack(), ctx)
     assert w4.measure_id(fx) in prompt and "default_kpis" in prompt
     assert "secret_sql" not in prompt
+
+
+def test_a_shaped_run_never_prints_its_rows():
+    sr = v4d.shaped("alpha", "r1", "category_breakdown", rows=[{"d": "ROWSECRET_123", "m": 987654.0}])
+    assert "ROWSECRET_123" not in repr(sr) and "987654" not in repr(sr)

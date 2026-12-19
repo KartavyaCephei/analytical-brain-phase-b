@@ -28,7 +28,7 @@ from phase_b.flow import fmt
 from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
 from phase_b.index import policy
 
-from phase_b.flow.disclosures import DISCLOSURE, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
+from phase_b.flow.disclosures import DISCLOSURE, HIDDEN_DEFAULT_FILTER, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
 
 __all__ = ["AnswerBuilder", "disclosures", "NOTE"]
 
@@ -47,18 +47,42 @@ def _repeated_rows(info, ds: str) -> int | None:
     return e.accepted_repeated_grain_rows if e is not None else None
 
 
+def _visible_in_view(ctx: LoadedContext, view: str, member: str) -> bool:
+    return view in policy.member_views(ctx.manifest, ctx.user).get(member, [])
+
+
 def _can_view_sql(info, ctx: LoadedContext) -> bool:
     return any(r.can_view_sql for name, r in info.roles.items() if name in set(ctx.user.roles))
 
 
-def _notes_of(runs: list[QueryRun]) -> list[str]:
+def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
     out: list[str] = []
     for r in runs:
+        view = r.ir.view if r.ir is not None else None
         for k, v in r.derived_labels.items():
             if k.startswith(NOTE) and k[len(NOTE):] in _TEXTS:
-                t = _TEXTS[k[len(NOTE):]].format(v=v)
+                if k == f"{NOTE}default_filters" and view and not all(
+                        _visible_in_view(ctx, view, m.strip()) for m in v.split(",")):
+                    v_text = None            # a default filter on a member the user cannot see: fixed words only
+                else:
+                    v_text = v
+                t = HIDDEN_DEFAULT_FILTER if v_text is None else _TEXTS[k[len(NOTE):]].format(v=v_text)
                 if t not in out:
                     out.append(t)
+    return out
+
+
+def _filters_text(ctx: LoadedContext, irs: list[QueryRun]) -> list[str]:
+    """The filters of the card. A filter on a member the user cannot see (a tenant default filter) is not named."""
+    out: list[str] = []
+    for r in irs:
+        for f in r.ir.filters:
+            if not _visible_in_view(ctx, r.ir.view, f.member):
+                t = HIDDEN_DEFAULT_FILTER
+            else:
+                t = f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{f.member} {f.op}"
+            if t not in out:
+                out.append(t)
     return out
 
 
@@ -76,7 +100,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
             f = info.field(mid) or {}
             defs.setdefault(mid, f.get("description") or mid)
     loc = info.tenant.locale
-    notes = _notes_of(runs)
+    notes = _notes_of(runs, ctx)
     if any(r.ir.share is not None and r.ir.share.remainder_row and r.status in ("ok", "partial") for r in irs):
         if _TEXTS["remainder"].format(v="") not in notes:
             notes.append(_TEXTS["remainder"].format(v=""))
@@ -96,8 +120,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     stale = any(d is not None and now - d > stale_after for d in as_of.values())
     return HowMade(
         definitions=defs,
-        filters_applied=[f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None
-                         else f"{f.member} {f.op}" for r in irs for f in r.ir.filters],
+        filters_applied=_filters_text(ctx, irs),
         date_ranges=[fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
                      else str(r.ir.time) for r in irs if r.ir.time is not None],
         compare_mode=first.compare.compare_mode if first.compare else None,

@@ -8,15 +8,16 @@ from phase_b.flow import b4_extras, disclosures as D, notes
 from phase_b.flow.b14_answer import AnswerBuilder
 from tests.fixtures import helpers as h
 from tests.fixtures import world4a as w4
+from tests.fixtures.world4b_validate import W
 from tests.fixtures.world4f import build, card, make_ctx, run
 
 
 def test_constants_are_one_module_and_never_leak_the_key_prefix_to_users(fx, pb_db):
     ctx = make_ctx(fx, pb_db)
-    r = run(fx, labels={f"{D.NOTE}filter_dropped": "Zone 9", f"{D.NOTE}default_filters": "a.b"})
+    r = run(fx, labels={f"{D.NOTE}filter_dropped": "Zone 9", f"{D.NOTE}default_filters": W[fx.name].dim})
     how = build(AnswerBuilder(), ctx, [card()], {"sq_1": [r]}).answers[0].how_made
     assert any(k.startswith(D.DISCLOSURE) for k in how.definitions)           # stored under the key ...
-    assert D.shown(how) == ["Zone 9 was not found and was left out", "Default filters applied: a.b"]
+    assert D.shown(how) == ["Zone 9 was not found and was left out", f"Default filters applied: {W[fx.name].dim}"]
     pub = D.public_definitions(how)                                           # ... but users never see the key
     assert not any(k.startswith(D.DISCLOSURE) for k in pub) and all(D.DISCLOSURE not in str(v) for v in pub.values())
 

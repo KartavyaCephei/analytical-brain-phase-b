@@ -457,7 +457,7 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         code = next(c for o in outs for c in o.codes)
         await t.span("b6_values_refused", sub_question_id=sq.sub_question_id, error_code=code)
         return _status_card(sq, "not_covered", f"deferred_feature:value_resolution_{code}"), []
-    plan_notes = {i: {**notes.dropped_note(o.dropped_given), **notes.default_notes_of(r)}
+    plan_notes = {i: {**notes.dropped_note(o.dropped_given, sq.question_span), **notes.default_notes_of(r)}
                   for i, (o, r) in enumerate(zip(outs, resolved))}
     empties = {i for i, o in enumerate(outs) if o.kind == "empty"}
     if empties:
@@ -537,7 +537,8 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], todays: 
             side_status, offered = dict(cres.side_status), cres.offered_alternative
         else:
             run, sr = res
-        label = (plan_notes or {}).get(i, {})
+        label = (notes.merged(plan_notes or {}, sq.combine.side_indices) if key == "cross"
+                 else (plan_notes or {}).get(i, {}))
         run = notes.with_notes(run, label)
         if sr is not None:
             shaped[run.run_id] = dataclasses.replace(sr, run=notes.with_notes(sr.run, label))

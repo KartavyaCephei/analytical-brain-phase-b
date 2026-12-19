@@ -15,9 +15,10 @@ TEXTS = {
     "latest_snapshot": "Snapshot date used: {v}",
     "duplicate_chart": "A duplicate chart was dropped",
     "default_time_range": "Default time range applied: {v}",
-    "all_time_default": "No date was given, so all time was used ({v})",
+    "all_time_default": "No date was given, so all time was used",
     "default_filters": "Default filters applied: {v}",
 }
+HIDDEN_DEFAULT_FILTER = "A default filter set by your administrator was applied"
 GRAIN_TEXT = "includes {n} rows that share a grain key with another row, kept as stored"
 MIXED_TEXT = "this view includes data you do not have access to"
 

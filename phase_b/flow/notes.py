@@ -19,9 +19,22 @@ def user_text(s: str) -> str:
     return re.sub(r"\s+", " ", _CTRL.sub(" ", str(s))).strip()[:MAX_USER_TEXT]
 
 
-def dropped_note(given: Iterable[str]) -> dict[str, str]:
-    texts = [t for t in (user_text(g) for g in given) if t]
-    return {f"{NOTE}filter_dropped": ", ".join(dict.fromkeys(texts))} if texts else {}
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", str(s)).strip().casefold()
+
+
+def dropped_note(given: Iterable[str], question: str = "") -> dict[str, str]:
+    """A value is echoed only when the user's own question contains it (the planner may paraphrase or invent);
+    any other dropped value gets the fixed words "A filter value". Unknown and hidden values look the same."""
+    q = _norm(question)
+    texts = []
+    for g in given:
+        t = user_text(g)
+        if not t:
+            continue
+        texts.append(t if _norm(t) and _norm(t) in q else "A filter value")
+    texts = list(dict.fromkeys(texts))
+    return {f"{NOTE}filter_dropped": ", ".join(texts)} if texts else {}
 
 
 def snapshot_note(engine_notes: Iterable[str]) -> dict[str, str]:
@@ -56,7 +69,8 @@ def duplicate_note(shaped: Iterable) -> dict[str, str]:
     for sr in shaped:
         if not visuals._has_visual(sr):
             continue
-        key = visuals._dedupe_key(sr)
+        # 4d's key ignores filters; a run with other filters is not a duplicate for the user: no note for it
+        key = (visuals._dedupe_key(sr), sr.run.ir.model_dump_json(include={"filters", "compare"}) if sr.run.ir else "")
         if key in seen:
             dups += 1
         seen.add(key)
@@ -70,3 +84,13 @@ def default_notes_of(resolved) -> dict[str, str]:
     t = getattr(resolved, "time", None)
     start, end = getattr(t, "start", None), getattr(t, "end", None)
     return default_notes(applied, f"{start} to {end}" if start and end else "all time")
+
+
+def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dict[str, str]:
+    """The notes of every listed plan (the sides of a combine card): values of one code are joined, once each."""
+    out: dict[str, list[str]] = {}
+    for i in indices:
+        for k, v in plan_notes.get(i, {}).items():
+            if v not in out.setdefault(k, []):
+                out[k].append(v)
+    return {k: ", ".join(v) for k, v in out.items()}
