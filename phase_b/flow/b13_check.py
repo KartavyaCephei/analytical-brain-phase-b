@@ -39,6 +39,186 @@ def _locale_scale_words(babel_locale: str) -> frozenset[str]:
     return frozenset(words)
 
 
+# Direction words per language (Q4). Absolute value is used only when one sits directly before the number.
+_DIRECTION_WORDS = {
+    'en': {'up': frozenset({'up', 'rose', 'risen', 'rise', 'rises', 'increased', 'increase', 'increases', 'grew', 'grown',
+                            'grow', 'grows', 'climbed', 'gained', 'jumped', 'higher', 'surged'}),
+           'down': frozenset({'down', 'fell', 'fallen', 'fall', 'falls', 'decreased', 'decrease', 'decreases', 'dropped',
+                              'drop', 'drops', 'declined', 'decline', 'declines', 'lower', 'shrank', 'shrunk', 'lost'}),
+           'links': frozenset({'by'}), 'negations': frozenset({'not', 'no'})},
+    'de': {'up': frozenset({'gestiegen', 'stieg', 'steigt', 'plus', 'zugenommen', 'wuchs', 'gewachsen'}),
+           'down': frozenset({'gesunken', 'sank', 'sinkt', 'gefallen', 'fiel', 'fällt', 'minus', 'abgenommen',
+                              'zurückgegangen'}),
+           'links': frozenset({'um'}), 'negations': frozenset({'nicht', 'kein', 'keine', 'keinen'})},
+}
+
+
+def _direction_before(text: str, babel_locale: str) -> int:
+    """+1 / -1 when a direction word (optionally plus a link word such as 'by') directly precedes the number.
+
+    A negation word directly before the direction word cancels it (0: the number is checked with its plain sign).
+    """
+    words = _DIRECTION_WORDS.get(babel_locale.split('_')[0].lower(), _DIRECTION_WORDS['en'])
+    neg = '|'.join(map(re.escape, words['negations']))
+    link = '|'.join(map(re.escape, words['links']))
+    m = re.search(r'(?<![^\W\d_])(?:(' + neg + r')\s+)?([^\W\d_]+)\s+(?:(?:' + link + r')\s+)?$', text, re.IGNORECASE)
+    if not m or m.group(1):
+        return 0
+    word = m.group(2).lower()
+    return 1 if word in words['up'] else -1 if word in words['down'] else 0
+
+
+_DATE_SKELETONS = ('yMd', 'yMMMd', 'yMMMMd', 'yMMMEd', 'yMMMMEd', 'MMMd', 'MMMMd', 'MMMEd', 'yM', 'yMMM',
+                   'yMMMM', 'yQQQ', 'yQQQQ', 'Hm', 'Hms', 'hm', 'hms')
+_FIELDS = ('year', 'month', 'day', 'quarter', 'hour24', 'hour12', 'minute', 'second')
+
+
+def _alternation(values) -> str:
+    return '|'.join(re.escape(v) for v in sorted(set(values), key=len, reverse=True))
+
+
+@lru_cache(maxsize=None)
+def _date_patterns(babel_locale: str):
+    """Regexes for dates, month-year, quarters and times in the Babel formats of the locale.
+
+    Each entry is (compiled regex, field names in group order, name lookups); values are validated later.
+    """
+    try:
+        loc = Locale.parse(babel_locale)
+    except Exception:
+        return ()
+    raw = list(loc.date_formats.values()) + list(loc.time_formats.values())
+    raw += [loc.datetime_skeletons[k] for k in _DATE_SKELETONS if k in loc.datetime_skeletons]
+    patterns = {str(getattr(p, 'pattern', p)) for p in raw}
+    months = {w: loc.months['format'][w] for w in ('abbreviated', 'wide')}
+    days = {w: loc.days['format'][w] for w in ('abbreviated', 'wide')}
+    quarters = {w: loc.quarters['format'][w] for w in ('abbreviated', 'wide')}
+    lookups = {'monthname': {v.lower(): k for t in months.values() for k, v in t.items()},
+               'quartername': {v.lower(): k for t in quarters.values() for k, v in t.items()}}
+    compiled = []
+    for pattern in patterns:
+        parts, fields, ok, has_period = [], [], True, False
+        for m in re.finditer(r"'([^']*)'|(([A-Za-z])\3*)|(.)", pattern):
+            if m.group(1) is not None:
+                parts.append(re.escape(m.group(1)) if m.group(1) else "'")
+                continue
+            if m.group(2) is None:
+                lit = m.group(4)
+                parts.append(r'\s+' if lit.isspace() else re.escape(lit))
+                continue
+            tok, letter = m.group(2), m.group(3)
+            size = 'abbreviated' if len(tok) == 3 else 'wide'
+            if letter in 'yu':
+                parts.append(r'(\d{2})' if len(tok) == 2 else r'(\d{4})')
+                fields.append('year2' if len(tok) == 2 else 'year')
+            elif letter in 'ML' and len(tok) <= 2:
+                parts.append(r'(\d{1,2})'); fields.append('month')
+            elif letter in 'ML':
+                parts.append('(' + _alternation(months[size].values()) + ')'); fields.append('monthname')
+            elif letter == 'd':
+                parts.append(r'(\d{1,2})'); fields.append('day')
+            elif letter in 'Ec':
+                parts.append('(?:' + _alternation(days['abbreviated' if len(tok) <= 3 else 'wide'].values()) + ')')
+            elif letter in 'Qq' and len(tok) <= 2:
+                parts.append(r'(\d)'); fields.append('quarter')
+            elif letter in 'Qq':
+                parts.append('(' + _alternation(quarters[size].values()) + ')'); fields.append('quartername')
+            elif letter in 'hHKk':
+                parts.append(r'(\d{1,2})'); fields.append('hour24' if letter in 'Hk' else 'hour12')
+            elif letter == 'm':
+                parts.append(r'(\d{2})'); fields.append('minute')
+            elif letter == 's':
+                parts.append(r'(\d{2})'); fields.append('second')
+            elif letter in 'abB':
+                parts.append('(?:' + _alternation(loc.periods.values()) + ')'); has_period = True
+            else:
+                ok = False
+                break
+        if ok and fields:
+            compiled.append((re.compile(r'(?<!\w)' + ''.join(parts) + r'(?!\w)', re.IGNORECASE), tuple(fields), lookups,
+                             has_period))
+    compiled.sort(key=lambda item: -len(item[0].pattern))
+    return tuple(compiled)
+
+
+_TIME_FIELDS = frozenset({'hour24', 'hour12', 'minute', 'second'})
+_TIME_MARKERS_AFTER = re.compile(r'\s*(?:uhr|h|am|pm|a\.m\.|p\.m\.)(?!\w)', re.IGNORECASE)
+_TIME_MARKERS_BEFORE = re.compile(r'(?<!\w)(?:at|um|@)\s*$', re.IGNORECASE)
+
+
+def _in_ranges(month: int, day: int, ranges) -> bool:
+    for start, end in ranges:
+        for year in range(start.year, end.year + 1):
+            try:
+                if start <= date(year, month, day) <= end:
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def _valid_date_match(match, fields, lookups, allowed_years: set[str], ranges=(), work: str = '',
+                      has_period: bool = False) -> bool:
+    """Fail closed: True only when the span is a valid date/time that is grounded.
+
+    Yearless numeric dates never qualify; yearless month-name dates only inside the card's date range;
+    years only inside the allowed years; times only with a marker (AM/PM, Uhr, h, at, um) around them.
+    """
+    values = dict.fromkeys(_FIELDS)
+    for name, text in zip(fields, match.groups()):
+        if name == 'year2':
+            values['year'] = str(2000 + int(text))
+        elif name == 'year':
+            values['year'] = text
+        elif name in ('monthname', 'quartername'):
+            number = lookups[name].get(text.lower())
+            if number is None:
+                return False
+            values[name[:-4]] = int(number)
+        else:
+            values[name] = int(text)
+    if values['year'] is not None and values['year'] not in allowed_years:
+        return False
+    if values['month'] is not None and not 1 <= values['month'] <= 12:
+        return False
+    if values['quarter'] is not None and not 1 <= values['quarter'] <= 4:
+        return False
+    if values['day'] is not None:
+        if values['month'] is None:
+            return False
+        try:  # leap year when no year is printed, so 29 Feb stays valid
+            date(int(values['year'] or 2000), values['month'], values['day'])
+        except ValueError:
+            return False
+    limits = {'hour24': 23, 'hour12': 12, 'minute': 59, 'second': 59}
+    if not all(values[k] is None or 0 <= values[k] <= limit for k, limit in limits.items()):
+        return False
+    if _TIME_FIELDS & set(fields):
+        return (has_period or bool(_TIME_MARKERS_AFTER.match(work, match.end()))
+                or bool(_TIME_MARKERS_BEFORE.search(work[:match.start()])))
+    if values['year'] is not None:
+        return True
+    if 'monthname' in fields:
+        return values['day'] is None or _in_ranges(values['month'], values['day'], ranges)
+    return False
+
+
+def _blank_locale_dates(work: str, babel_locale: str, allowed_years: set[str], ranges=()) -> str:
+    """Blank dates, month-years, quarters and times that are valid in the locale's Babel formats.
+
+    A token with a year is exempt only when the year is in allowed_years (card date range or the question).
+    Yearless numeric dates are never exempt; yearless month-name dates only inside `ranges`.
+    """
+    taken = [False] * len(work)
+    for regex, fields, lookups, has_period in _date_patterns(babel_locale):
+        for match in regex.finditer(work):
+            if any(taken[match.start():match.end()]) or not _valid_date_match(
+                    match, fields, lookups, allowed_years, ranges, work, has_period):
+                continue
+            taken[match.start():match.end()] = [True] * (match.end() - match.start())
+    return ''.join(' ' if t else c for c, t in zip(work, taken))
+
+
 @dataclass(frozen=True)
 class CheckFailure:
     text: str
@@ -60,7 +240,7 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
 
     Raw identifiers are accepted as the entire text or after their column name.
     Unknown contexts are checked numerically, never blanked by identifier value.
-    No interpretation of directional prose or accounting parentheses is made.
+    A direction word directly before a number (and no negation) gives it that sign; accounting parentheses are not read.
     """
     if text is None:
         return CheckResult(True, [])
@@ -72,8 +252,17 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
                 {key for s in sources for key, fmt in s.display_formats.items() if fmt == 'raw_id'})
     explicit_units = dict(units or {})
     work = text
-    years = {m.group(1) for s in sources
-             for m in re.finditer(r'\b(\d{4})-\d{2}-\d{2}\b', s.subtitle or '')}
+    ranges = []
+    for s in sources:
+        found = []
+        for m in re.finditer(r'(?<!\w)\d{4}-\d{2}-\d{2}(?!\w)', s.subtitle or ''):
+            try:
+                found.append(date.fromisoformat(m.group()))
+            except ValueError:
+                continue
+        if found:
+            ranges.append((min(found), max(found)))
+    years = {str(y) for start, end in ranges for y in range(start.year, end.year + 1)}
 
     def add(key, value, fallback=None):
         if key in raw_keys:
@@ -140,6 +329,9 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
         except (NumberFormatError, InvalidOperation):
             continue
 
+    allowed_years = years | {str(int(q)) for q in questions if q == q.to_integral_value() and 1000 <= q <= 9999}
+    work = _blank_locale_dates(work, locale.babel_locale, allowed_years, ranges)
+
     for match in pattern.finditer(work):
         token = match.group('number')
         suffix_match = suffix_pattern.match(work, match.end())
@@ -168,6 +360,13 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
             continue
         if bare and (number in questions or token in years):
             continue
+        direction = _direction_before(work[:match.start()], locale.babel_locale)
+        if match.group('sign'):
+            if direction and (number < 0) != (direction < 0):
+                failures.append(CheckFailure(match.group(), 'direction_sign_conflict'))
+                continue
+        else:
+            number *= direction or 1
         exponent = int(match.group('exponent')[1:]) if match.group('exponent') else 0
         factor = Decimal(10) ** exponent
         required_unit = None
