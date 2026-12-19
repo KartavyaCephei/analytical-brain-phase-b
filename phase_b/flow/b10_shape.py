@@ -28,6 +28,12 @@ from phase_b.index import policy
 
 TIME_KEY = "bucket"                 # row key of the time bucket (engine output; calc.py names no key)
 SHARE_DENOMINATOR_MISSING = "share_denominator_missing"     # owner: name (provisional)
+RANK_PARTITION_UNSUPPORTED = "rank_partition_not_supported"  # owner: name (provisional)
+RANK_BY_NOT_IN_ROWS = "rank_by_not_in_rows"                  # owner: name (provisional)
+# empty-result messages (code-built, no LLM; owner decision 19 Dec 2026)
+FILTERS_REMOVED_ALL_ROWS = "The filters removed all rows."
+NO_DATA_IN_TIME_RANGE = "No data in this time range."
+NO_ROWS_MATCHED = "No rows matched the question."     # the diagnostic was refused or failed
 
 
 def derived_key(op: str, measure: str) -> str:
@@ -69,8 +75,36 @@ def _range_text(start: date, end: date) -> str:
     return f"{start.isoformat()} to {_end_inclusive(end).isoformat()}"
 
 
+def default_filters(ir: IRv1, resolved: ResolvedIR, info: policy.ModelInfo) -> list:
+    """The filters of `ir` that are view default filters B6 added (ResolvedIR.applied "default_filter:<member>").
+    A user filter on the same member is not a default unless it equals the manifest default."""
+    locked = {df.filter.member: df.filter for df in info.views[ir.view].ext.default_filters
+              if not df.overridable}
+    out = []
+    for f in ir.filters:
+        if f"default_filter:{f.member}" not in resolved.applied:
+            continue
+        d = locked.get(f.member)
+        if d is None or f == d:
+            out.append(f)
+    return out
+
+
+def user_filters(ir: IRv1, resolved: ResolvedIR, info: policy.ModelInfo) -> list:
+    """The filters the user asked for: the IR filters that are not B6 default filters."""
+    defaults = default_filters(ir, resolved, info)
+    return [f for f in ir.filters if f not in defaults]
+
+
 class _Cap(Exception):
     """The source refused a statement at the turn cap."""
+
+
+class _ShareUnsupported(Exception):
+    """A share run whose rank B10 cannot apply honestly; carries the error code."""
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
 
 
 class _NoDenominator(Exception):
@@ -102,14 +136,15 @@ class Shaper:
     # ------------------------------------------------------------ shape
     def shape(self, run: QueryRun, resolved: ResolvedIR, *, asked_for: bool = False) -> ShapedRun:
         ir = run.ir
-        if run.status != "ok":
+        # the engine gives status "empty" for zero rows: it gets the owner's diagnostic like an ok run without rows
+        if run.status not in ("ok", "empty") or run.ir is None:
             return self._passthrough(run, resolved, asked_for)
         rows = self.source.rows(run)
         base = self._labels(ir)
         subtitle = self._subtitle(run, resolved)
         common = dict(subtitle=subtitle, asked_for=asked_for, **base)
-        if not rows:
-            return self._empty(run, ir, common)
+        if not rows or self._all_null_scalar(ir, rows):
+            return self._empty(run, ir, common, resolved)
         kind = self._shape_kind(ir)
         run = run.model_copy(update={"shape": kind})
         if run.rows_meta is None:
@@ -120,8 +155,9 @@ class Shaper:
         meta = run.rows_meta
         try:
             meta, rows = self._totals_and_share(run, ir, rows, aux)
-        except (_Cap, _NoDenominator) as e:
-            code = CAP_CODE if isinstance(e, _Cap) else SHARE_DENOMINATOR_MISSING
+        except (_Cap, _NoDenominator, _ShareUnsupported) as e:
+            code = (CAP_CODE if isinstance(e, _Cap) else e.code if isinstance(e, _ShareUnsupported)
+                    else SHARE_DENOMINATOR_MISSING)
             if isinstance(e, _Cap):
                 notices.append(CAP_CODE)
             if ir.share is not None:         # a share is never shown without calc.share_top_n
@@ -134,13 +170,19 @@ class Shaper:
         return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux, **common)
 
     def _passthrough(self, run: QueryRun, resolved: ResolvedIR, asked_for: bool) -> ShapedRun:
-        """A run that is not ok (policy_denied, error, schema_drift, not_covered, empty) is
+        """A run that is not ok or empty (policy_denied, error, schema_drift, not_covered) is
         returned unchanged: no statement, no lookup, no suggestion, no narration."""
         if run.ir is None:
             return ShapedRun(run=run, rows=[], subtitle="", measure_label="", unit=None,
                              dimension_label=None, asked_for=asked_for, narrate=False)
         return ShapedRun(run=run, rows=[], subtitle=self._subtitle(run, resolved),
                          asked_for=asked_for, narrate=False, **self._labels(run.ir))
+
+    @staticmethod
+    def _all_null_scalar(ir: IRv1, rows: list[dict]) -> bool:
+        """Owner Q7: an ungrouped aggregate always returns one row; when every measure in it is NULL it is empty."""
+        return (not ir.dimensions and ir.time_grain is None and len(rows) == 1
+                and all(rows[0].get(m) is None for m in ir.measures))
 
     @staticmethod
     def _shape_kind(ir: IRv1) -> str:
@@ -161,6 +203,8 @@ class Shaper:
         missing or NULL, no cap hit)."""
         meta = run.rows_meta
         share = ir.share
+        if share is not None and ir.rank is not None and ir.rank.partition_by:
+            raise _ShareUnsupported(RANK_PARTITION_UNSUPPORTED)   # before any statement
         if share is None:
             if meta.grand_total is None and meta.truncated:
                 total = self._statement(self.source.grand_total, run, scope="filtered")
@@ -179,6 +223,7 @@ class Shaper:
         denominator = (total or {}).get(share.measure)
         if denominator is None:
             raise _NoDenominator
+        rows = self._rank_order(ir, rows)
         label = self.info.tenant.locale.remainder_label
         m, dim = share.measure, share.by
         ext = self.info.metric_ext(m)
@@ -194,6 +239,20 @@ class Shaper:
                         and rows[i][dim] == item.key else {})
             out.append({**original, dim: item.key, m: item.value, "share": item.share})
         return meta, out
+
+    @staticmethod
+    def _rank_order(ir: IRv1, rows: list[dict]) -> list[dict]:
+        """The single-view engine does not apply ir.rank, so a share Top N sorts by rank.by and
+        rank.direction first (None last). The sort is stable: ties keep engine order whatever
+        rank_mode says. A rank.by that is no row column cannot be applied: error."""
+        rank = ir.rank
+        if rank is None:
+            return rows
+        if not any(rank.by in r for r in rows):
+            raise _ShareUnsupported(RANK_BY_NOT_IN_ROWS)
+        present = [r for r in rows if r.get(rank.by) is not None]
+        missing = [r for r in rows if r.get(rank.by) is None]
+        return sorted(present, key=lambda r: r[rank.by], reverse=rank.direction == "desc") + missing
 
     # ------------------------------------------------------------ derived metrics
     def _derive(self, ops, measure: str, current, baseline, metrics, labels) -> None:
@@ -216,28 +275,53 @@ class Shaper:
         return metrics, labels
 
     # ------------------------------------------------------------ gaps and partial periods
+    @staticmethod
+    def _bucket_key(value):
+        """Decode an ISO row key (a date or a Cube-style datetime string). A midnight value
+        becomes a date; a key with a time of day stays a datetime so calc refuses it."""
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        if isinstance(value, datetime) and value.time() == datetime.min.time():
+            return value.date()
+        return value
+
     def _time_fixes(self, run, resolved, ir, rows, meta):
         rng = resolved.time
-        if ir.time_grain is None or rng.start is None or rng.end is None:
-            return rows, meta
-        m = ir.measures[0]
-        ext = self.info.metric_ext(m)
+        if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
+            return rows, meta       # a share run is not a time series (rows may lack the bucket)
         calendar = self.info.tenant.calendar
         calendar_kwargs = dict(week_start=calendar.week_start,
                                fiscal_year_start_month=calendar.fiscal_year_start_month)
-        # Decode ISO row keys only. Calc owns bucket alignment, validation and filling.
-        keyed_rows = [(date.fromisoformat(r[TIME_KEY]) if isinstance(r[TIME_KEY], str)
-                       else r[TIME_KEY], r) for r in rows]
-        gf = self.calc.gap_fill(
-            [(key, r[m]) for key, r in keyed_rows], rng.start, rng.end, ir.time_grain,
-            additivity=ext.additivity if ext is not None else "non_additive", **calendar_kwargs)
+        # Gap fill runs per series (one per combination of dimension values) and per measure.
+        series: dict[tuple, list] = {}
+        for r in rows:
+            series.setdefault(tuple(r.get(d) for d in ir.dimensions), []).append(
+                (self._bucket_key(r[TIME_KEY]), r))
+        out: list[dict] = []
+        filled: list[str] = []
+        grid: list = []
+        for dim_values, keyed_rows in series.items():
+            gfs = []
+            for m in ir.measures:
+                ext = self.info.metric_ext(m)
+                gfs.append(self.calc.gap_fill(
+                    [(key, r.get(m)) for key, r in keyed_rows], rng.start, rng.end,
+                    ir.time_grain,
+                    additivity=ext.additivity if ext is not None else "non_additive",
+                    **calendar_kwargs))
+            originals = {key.date() if isinstance(key, datetime) else key: r
+                         for key, r in keyed_rows}
+            for i, (key, _) in enumerate(gfs[0].rows):
+                row = {**dict(zip(ir.dimensions, dim_values)), **originals.get(key, {}),
+                       TIME_KEY: key.isoformat()}
+                for m, gf in zip(ir.measures, gfs):
+                    row[m] = gf.rows[i][1]
+                out.append(row)
+            filled += [f for f in gfs[0].filled if f not in filled]
+            grid = grid or [key for key, _ in gfs[0].rows]
         as_of = self._as_of_date(run, resolved)
-        partial = self.calc.partial_periods([key for key, _ in gf.rows], ir.time_grain, as_of,
-                                            **calendar_kwargs)
-        originals = {key.date() if isinstance(key, datetime) else key: r for key, r in keyed_rows}
-        out = [{**originals.get(key, {}), TIME_KEY: key.isoformat(), m: value}
-               for key, value in gf.rows]
-        meta = meta.model_copy(update={"gap_filled_buckets": list(gf.filled),
+        partial = self.calc.partial_periods(grid, ir.time_grain, as_of, **calendar_kwargs)
+        meta = meta.model_copy(update={"gap_filled_buckets": filled,
                                        "partial_period_buckets": list(partial)})
         return out, meta
 
@@ -277,42 +361,48 @@ class Shaper:
         if share is not None:
             parts.append(f"share of {share.share_scope} total")
         if run.data_as_of is not None:
-            parts.append(f"data as of {run.data_as_of.date().isoformat()}")
+            parts.append(f"data as of {Shaper._as_of_date(run, resolved).isoformat()}")
         return " | ".join(parts)
 
     # ------------------------------------------------------------ empty result
-    def _empty(self, run: QueryRun, ir: IRv1, common: dict) -> ShapedRun:
+    def _empty(self, run: QueryRun, ir: IRv1, common: dict, resolved: ResolvedIR) -> ShapedRun:
+        """Owner-defined diagnostic (19 Dec 2026): ONE counted statement re-runs the card with the user's filters
+        removed (same time range, same policy). Rows came back: the filters removed all rows, with close values
+        from S2 (no warehouse statement). No rows: no data in this time range."""
         run = run.model_copy(update={"status": "empty", "shape": "empty"})
         notices: list[str] = []
         aux: list[QueryRun] = []
         suggestions: list[str] = []
+        message = NO_ROWS_MATCHED
         try:
             diag = self._statement(self.source.diagnose, run)
             aux.append(self._aux(run, "diagnostic", "dg"))
-            suggestions = self._suggest(run, ir, diag.filter_index)
+            if diag.has_rows is True:
+                message = FILTERS_REMOVED_ALL_ROWS
+                suggestions = self._suggest(ir, resolved)
+            elif diag.has_rows is False:
+                message = NO_DATA_IN_TIME_RANGE
         except _Cap:
             notices.append(CAP_CODE)
-        message = "No rows matched the question."
         if suggestions:
             message += " Close values: " + ", ".join(suggestions) + "."
         return ShapedRun(run=run, rows=[], message=message, narrate=False,
                          suggestions=suggestions, notices=notices, aux_runs=aux, **common)
 
-    def _suggest(self, run: QueryRun, ir: IRv1, filter_index: int | None) -> list[str]:
-        """Close values the user may see. Raises _Cap when the live lookup is refused."""
-        if filter_index is None or not 0 <= filter_index < len(ir.filters):
-            return []
-        f = ir.filters[filter_index]
-        dim = f.member
-        if dim not in policy.allowed_members(self.ctx.manifest, self.ctx.user) or not f.values:
-            return []
-        term = str(f.values[0])
+    def _suggest(self, ir: IRv1, resolved: ResolvedIR) -> list[str]:
+        """Close values (S2 only, no statement) for the values of the user's eq / in filters on members the
+        user may see."""
+        allowed = policy.allowed_members(self.ctx.manifest, self.ctx.user)
         limit = self.limits.catalog_max_results
-        found = self._from_index(dim, term, limit)
-        if not found:
-            found = self.source.live_lookup  # counted statement, policy applied inside
-            found = self._statement(found, dim, term, self.ctx.user)
-        return list(found)[:limit]
+        out: list[str] = []
+        for f in user_filters(ir, resolved, self.info):
+            if f.op not in ("eq", "in") or f.member not in allowed:
+                continue
+            for v in f.values:
+                for value in self._from_index(f.member, str(v), limit):
+                    if value not in out:
+                        out.append(value)
+        return out[:limit]
 
     def _from_index(self, dim: str, term: str, limit: int) -> list[str]:
         if self.index is None:
@@ -322,4 +412,5 @@ class Shaper:
             predicates=policy.value_predicates(self.ctx.manifest, self.ctx.user, dim),
             limit=limit)
         return [e.value for e in entries
-                if policy.value_visible(e.tags, self.ctx.manifest, self.ctx.user, dim)]
+                if getattr(e, "policy_checked", False)      # the S2 adapter applied the policy in its SQL
+                or policy.value_visible(e.tags, self.ctx.manifest, self.ctx.user, dim)]

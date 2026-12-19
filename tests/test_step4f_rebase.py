@@ -60,7 +60,7 @@ def test_the_summary_check_gets_the_shaped_rows(fx, pb_db):
     seen = {}
 
     class Spy:
-        def check(self, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped):
             seen["keys"] = sorted(shaped)
             return True
 

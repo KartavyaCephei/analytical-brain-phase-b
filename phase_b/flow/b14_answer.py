@@ -185,7 +185,7 @@ class AnswerBuilder:
                 "llm_calls": metrics.llm_calls + usage.llm_calls, "tokens_in": metrics.tokens_in + usage.tokens_in,
                 "tokens_out": metrics.tokens_out + usage.tokens_out, "cost_usd": metrics.cost_usd + usage.cost_usd})
             all_runs = [r for rs in runs_by_card.values() for r in rs]
-            if text and (self._check is None or self._check.check(text, all_runs, shaped or {})):
+            if text and (self._check is None or self._check.check(ctx, text, all_runs, shaped or {})):
                 summary = text
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
                             overflow_clauses=overflow_clauses, metrics=metrics)

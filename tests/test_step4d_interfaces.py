@@ -76,9 +76,9 @@ def test_fake_shape_wraps_query_run_and_preserves_rows_by_column(rows):
 
 def test_protocols_fakes_and_new_signatures():
     cases = [
-        (steps.ShapeStep, steps.FakeShape(), "shape", ["ctx", "gctx", "run", "rows", "columns"], True),
+        (steps.ShapeStep, steps.FakeShape(), "shape", ["ctx", "gctx", "run", "rows", "columns", "resolved"], True),
         (steps.NarrateStep, steps.FakeNarrate(), "narrate", ["ctx", "card", "runs", "shaped"], True),
-        (steps.NumberCheckStep, steps.FakeNumberCheck(), "check", ["narrative", "runs", "shaped"], False),
+        (steps.NumberCheckStep, steps.FakeNumberCheck(), "check", ["ctx", "narrative", "runs", "shaped"], False),
         (steps.CardVisualsStep, steps.FakeCardVisuals(), "build", ["ctx", "card", "shaped"], False),
     ]
     for proto, fake, method, names, is_async in cases:
@@ -106,7 +106,7 @@ def test_protocols_fakes_and_new_signatures():
 
     # Runtime Protocol checks inspect member presence, not argument signatures.
     for old, method, args in [(OldNarrate(), "narrate", (None, None, [], {})),
-                              (OldCheck(), "check", (None, [], {}))]:
+                              (OldCheck(), "check", (None, None, [], {}))]:
         with pytest.raises(TypeError):
             inspect.signature(getattr(old, method)).bind(*args)
 
@@ -154,7 +154,8 @@ class Recorder:
             await asyncio.wait_for(self.barrier.wait(), timeout=5)
         return steps.Narration(text="Verified")
 
-    def check(self, narrative, runs, shaped):
+    def check(self, ctx, narrative, runs, shaped):
+        assert ctx.user.user_id                 # Q1: the turn's LoadedContext (tenant locale) reaches the check
         self.checks.append((narrative, runs, shaped))
         return True
 
@@ -339,3 +340,210 @@ def test_no_match_empty_card_still_builds_visuals(harness, monkeypatch):
     assert response.answers[0].follow_ups == ["Visuals built"]
     # Empty cards need no LLM call; if the interface is invoked, visuals must precede it.
     assert h.rec.events[0] == ("user_a", "sq_1", "visuals")
+
+
+
+# ---- owner decisions 19 Dec 2026: B6 ResolvedIR reaches shape; a NULL cross-view side is labelled
+def test_shape_protocol_resolved_is_the_b6_resolved_ir():
+    from phase_b.flow.b6_resolve import ResolvedIR
+    hints = get_type_hints(steps.ShapeStep.shape, localns={"GatewayContext": object})
+    assert hints["resolved"] == (ResolvedIR | None)
+    assert inspect.signature(steps.ShapeStep.shape).parameters["resolved"].default is None
+
+
+class ResolvedSpy(steps.FakeShape):
+    def __init__(self):
+        self.seen = []
+
+    async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
+        self.seen.append((run.run_id, resolved))
+        return await super().shape(ctx, gctx, run, rows, columns, resolved)
+
+
+def test_turn_passes_each_runs_own_b6_resolved_to_shape(harness, monkeypatch):
+    h = harness
+    sq = question(count=2)
+    sq = sq.model_copy(update={"query_plans": [ir(), ir("events_a.measure_c")]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+    made = {}
+
+    def resolve(query, ctx, **kw):
+        made[query.measures[0]] = Resolved(query)
+        return made[query.measures[0]]
+
+    monkeypatch.setattr(turn.b6_resolve, "resolve_ir", resolve)
+    spy = ResolvedSpy()
+    h.deps.shape = spy
+    asyncio.run(h.run())
+    seen = dict(spy.seen)
+    # the B6 facts of each plan (its own object's fields), with the final IR (finding 4)
+    assert seen["sq_1_r0"] == made[MEASURE] and seen["sq_1_r0"].today is made[MEASURE].today
+    assert seen["sq_1_r1"] == made["events_a.measure_c"]
+
+
+@pytest.mark.parametrize("case", [1, 3])
+def test_crossview_side_resolved_and_null_side_labelled_baseline_missing(harness, monkeypatch, case):
+    h = harness
+    sq = question(count=2, combine=CrossFactCombine(side_indices=[0, 1], ops=["diff", "pct_diff"]))
+    sq = sq.model_copy(update={"query_plans": [ir(), ir("events_b.measure_c")]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+    made = []
+
+    def resolve(query, ctx, **kw):
+        made.append(Resolved(query))
+        return made[-1]
+
+    async def cross(*args, **kwargs):
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+                               notes=[], case=case, rows=[], columns=[],
+                               side_totals={0: {MEASURE: 20.0}, 1: {"events_b.measure_c": None}},
+                               derived_metrics={"diff": None, "pct_diff": None},
+                               derived_labels={"pct_diff": "kept label"},
+                               side_status={0: "ok", 1: "ok"}, offered_alternative=None)
+
+    monkeypatch.setattr(turn.b6_resolve, "resolve_ir", resolve)
+    monkeypatch.setattr(turn, "run_crossview", cross)
+    spy = ResolvedSpy()
+    h.deps.shape = spy
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "ok"
+    assert spy.seen == [("sq_1_r0", made[0])]
+    run = h.rec.narrations[0][2][0]
+    assert run.derived_metrics == {"diff": None, "pct_diff": None}
+    # a None value without an engine label gets the owner's label; an engine label is kept
+    assert run.derived_labels == {"diff": turn.LABEL_BASELINE_MISSING, "pct_diff": "kept label"}
+    assert turn.LABEL_BASELINE_MISSING == "baseline missing"
+    assert h.rec.narrations[0][3]["sq_1_r0"].run == run
+
+
+# ---- opus review of turn.py (19 Dec 2026): findings 1-4, 6
+M_C, M_D = "events_a.measure_c", "events_b.measure_d"
+
+
+def _three_plans_cross_on_1_2(h, monkeypatch, case=1):
+    sq = question(count=3, combine=CrossFactCombine(side_indices=[1, 2], ops=["diff"]))
+    sq = sq.model_copy(update={"query_plans": [ir(), ir(M_C), ir(M_D)]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+
+    async def cross(*args, **kwargs):
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+                               notes=[], case=case, rows=[], columns=[],
+                               side_totals={1: {M_C: 20.0}, 2: {M_D: 8.0}},
+                               derived_metrics={"diff": 12.0}, derived_labels={},
+                               side_status={1: "ok", 2: "ok"}, offered_alternative=None)
+
+    monkeypatch.setattr(turn, "run_crossview", cross)
+
+
+def test_f1_cross_run_id_uses_its_first_side_index_so_ids_never_clash(harness, monkeypatch):
+    h = harness
+    _three_plans_cross_on_1_2(h, monkeypatch)
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "ok"
+    runs, shaped = h.rec.narrations[0][2], h.rec.narrations[0][3]
+    assert sorted(r.run_id for r in runs) == ["sq_1_r0", "sq_1_r1"]
+    assert shaped["sq_1_r0"].rows == [dict(zip([DIM, MEASURE], SENTINELS))]
+    assert shaped["sq_1_r1"].rows == [{M_C: 20.0, M_D: 8.0}]
+    assert next(r for r in runs if r.run_id == "sq_1_r1").derived_metrics == {"diff": 12.0}
+
+
+class ErrorShape(steps.FakeShape):
+    """Shape marks one run as error (as B10 does for a share without a denominator)."""
+    async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
+        out = await super().shape(ctx, gctx, run, rows, columns, resolved)
+        if run.ir.measures[0] == M_C:
+            out = dataclasses.replace(out, run=out.run.model_copy(update={"status": "error"}))
+        return out
+
+
+def test_f2_a_run_that_shape_marks_error_never_reaches_visuals_narrate_or_check(harness):
+    h = harness
+    sq = question(count=2).model_copy(update={"query_plans": [ir(), ir(M_C)]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+    h.deps.shape = ErrorShape()
+    response = asyncio.run(h.run())
+    assert response.answers[0].status == "partial"
+    assert_delivery(h.rec, {"user_a": {"sq_1_r0": [dict(zip([DIM, MEASURE], SENTINELS))]}})
+    assert [r.status for r in h.rec.narrations[0][2]] == ["ok", "error"]
+
+
+class BrokenVisuals:
+    def build(self, ctx, card, shaped):
+        raise RuntimeError("visuals bug")
+
+
+class MeddlingVisuals:
+    def build(self, ctx, card, shaped):
+        return card.model_copy(update={"status": "error", "narrative": "x", "verdict_target_id": "other",
+                                       "follow_ups": ["Visuals built"]})
+
+
+def test_f3_a_visuals_failure_degrades_the_card_not_its_status_or_runs(harness):
+    h = harness
+    h.deps.card_visuals = BrokenVisuals()
+    response = asyncio.run(h.run())
+    card = response.answers[0]
+    assert card.status == "ok"
+    assert card.kpi_cards == card.charts == card.tables == card.overflow_tables == []
+    assert len(h.rec.narrations) == 1 and len(h.rec.checks) == 1        # narrate still runs
+    saved_runs = h.rec.saved[0][1]["runs_by_card"]["sq_1"]
+    assert [r.run_id for r in saved_runs] == ["sq_1_r0"]                  # runs are kept
+    steps_seen = [kw.get("step") for _, kw in h.rec.spans]
+    assert "visuals_error" in steps_seen and "card_error" not in steps_seen
+
+
+def test_f3_visuals_can_change_only_the_visual_fields(harness):
+    h = harness
+    h.deps.card_visuals = MeddlingVisuals()
+    response = asyncio.run(h.run())
+    card = response.answers[0]
+    assert card.status == "ok" and card.verdict_target_id == "sq_1_r0"
+    assert card.narrative == "Verified"
+
+
+def test_f4_shape_gets_resolved_holding_the_final_ir(harness, monkeypatch):
+    h = harness
+    final = ir().model_copy(update={"limit": 5})
+    monkeypatch.setattr(turn, "_detect", lambda conn, live, ctx, sq, resolved: (final, None, None))
+    spy = ResolvedSpy()
+    h.deps.shape = spy
+    asyncio.run(h.run())
+    (_, resolved), = spy.seen
+    assert resolved.ir == final
+
+
+@pytest.mark.parametrize("null_side,label", [(1, "baseline missing"), (0, "value missing")])
+def test_f6_null_side_label_names_the_side_that_is_null(harness, monkeypatch, null_side, label):
+    h = harness
+    sq = question(count=2, combine=CrossFactCombine(side_indices=[0, 1], ops=["diff"],
+                                                     baseline_side_index=1))
+    sq = sq.model_copy(update={"query_plans": [ir(), ir(M_D)]})
+    h.plans["user_a"] = PlanOutput(sub_questions=[sq])
+    totals = {0: {MEASURE: 20.0}, 1: {M_D: 8.0}}
+    totals[null_side] = {k: None for k in totals[null_side]}
+
+    async def cross(*args, **kwargs):
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+                               notes=[], case=3, rows=[], columns=[], side_totals=totals,
+                               derived_metrics={"diff": None}, derived_labels={},
+                               side_status={0: "ok", 1: "ok"}, offered_alternative=None)
+
+    monkeypatch.setattr(turn, "run_crossview", cross)
+    asyncio.run(h.run())
+    assert h.rec.narrations[0][2][0].derived_labels == {"diff": label}
+
+
+class MessageShape(steps.FakeShape):
+    async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
+        out = await super().shape(ctx, gctx, run, rows, columns, resolved)
+        return dataclasses.replace(out, message="No data in this time range.") if not rows else out
+
+
+def test_r6_an_empty_card_shows_the_shape_message_as_its_notice(harness):
+    """Spec 7.6 / 10 (empty: a note + suggestions, no LLM): the B10 message reaches the card."""
+    h = harness
+    h.statuses[MEASURE] = "empty"
+    h.deps.shape = MessageShape()
+    card = asyncio.run(h.run()).answers[0]
+    assert card.status == "empty"
+    assert card.narrative_notice == "No data in this time range."

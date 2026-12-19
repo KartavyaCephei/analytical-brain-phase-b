@@ -139,10 +139,10 @@ class SpyShape:
         self.gctxs: list = []
         self._fake = FakeShape()
 
-    async def shape(self, ctx, gctx, run, rows, columns):
+    async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
         self.calls.append((run, [tuple(r) for r in rows], list(columns)))
         self.gctxs.append(gctx)
-        return await self._fake.shape(ctx, gctx, run, rows, columns)
+        return await self._fake.shape(ctx, gctx, run, rows, columns, resolved)
 
     def of(self, sq_id: str) -> list[tuple]:
         return [c for c in self.calls if c[0].sub_question_id == sq_id]
@@ -1061,3 +1061,26 @@ def test_resume_with_a_new_or_own_session_id_is_allowed_and_not_audited(hx):
         resp = hx.resume(state_id, ClarifyAnswer(option_index=0), session_id=sid)
         assert cards(resp)["sq_1"].status == "ok"
     assert _audit_count(hx, SESSION_MISMATCH_EVENT) == before
+
+
+# ================================================================ 4d: the real shape and visuals (DB)
+def _run_real_steps(hx, *sqs):
+    """The real 4d shape and visuals; narrate is the spy (no text), so number check stays the fake."""
+    from phase_b.flow.step_shape import B10ShapeStep
+    from phase_b.flow.step_visuals import DefaultCardVisualsStep
+    plan = script(*sqs)
+    plan["tool_calls"] = []
+    d = hx.deps(plan)
+    d.shape = B10ShapeStep(d.engine, d.store_connect)
+    d.card_visuals = DefaultCardVisualsStep()
+    return RUN(turn.run_turn(hx.token(), QUESTION, None, deps=d))
+
+
+def test_real_steps_breakdown_and_empty_cards_end_to_end(hx):
+    from phase_b.flow.b10_shape import NO_DATA_IN_TIME_RANGE
+    void = TimeRange(kind="absolute", start=date(1801, 1, 1), end=date(1802, 1, 1))
+    resp = _run_real_steps(hx, sq(1, plans=[hx.ir(dims=[hx.text_dim()])], purposes=["breakdown"]),
+                           sq(2, plans=[hx.ir(dims=[hx.text_dim()], time=void)], purposes=["breakdown"]))
+    c = cards(resp)
+    assert c["sq_1"].status == "ok" and (c["sq_1"].charts or c["sq_1"].tables)
+    assert c["sq_2"].status == "empty" and c["sq_2"].narrative_notice == NO_DATA_IN_TIME_RANGE

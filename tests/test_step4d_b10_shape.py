@@ -46,12 +46,12 @@ def make_shaper(name, *, calc=None, index=None, role=None, limits=None, mutation
 
 
 def shape(name, ir, rows, *, calc=None, grand_total=None, unfiltered_total=None, used=0,
-          index=None, role=None, limits=None, filter_index=None, mutations=(), run_kw=None,
+          index=None, role=None, limits=None, has_rows=True, mutations=(), run_kw=None,
           resolved=None, asked_for=False, live_values=None):
     """Returns (ShapedRun, source, calc, ctx). `used`: statements already used this turn."""
     shaper, source, calc, ctx = make_shaper(
         name, calc=calc, index=index, role=role, limits=limits, mutations=mutations, rows=rows,
-        grand_total=grand_total, unfiltered_total=unfiltered_total, filter_index=filter_index,
+        grand_total=grand_total, unfiltered_total=unfiltered_total, has_rows=has_rows,
         prior=used, live_values=live_values)
     run = w.run_for(ir, rows, **(run_kw or {}))
     out = shaper.shape(run, resolved or w.resolved_of(ir), asked_for=asked_for)
@@ -551,7 +551,7 @@ def _empty_ir(name):
 
 def test_empty_result_status_no_b12_one_diagnostic_counted(name):
     # an index that hits, so no live-lookup fallback (owner Q6) adds a statement
-    out, source, _, _ = shape(name, _empty_ir(name), [], filter_index=0, index=_index(name))
+    out, source, _, _ = shape(name, _empty_ir(name), [], index=_index(name))
     assert out.run.status == "empty" and out.run.shape == "empty" and out.rows == []
     assert out.narrate is False and out.message
     assert source.calls.count("diagnose") == 1 and source.statements == 1
@@ -559,7 +559,7 @@ def test_empty_result_status_no_b12_one_diagnostic_counted(name):
 
 
 def test_empty_result_no_grand_total_statement_even_if_flagged_truncated(name):
-    _, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, run_kw={"truncated": True},
+    _, source, *_ = shape(name, _empty_ir(name), [], run_kw={"truncated": True},
                           index=_index(name))
     assert source.calls.count("grand_total") == 0 and source.statements == 1
 
@@ -567,7 +567,7 @@ def test_empty_result_no_grand_total_statement_even_if_flagged_truncated(name):
 # owner Q6 (provisional)
 def test_empty_result_cap_hit_skips_diagnostic_and_suggestions(name):
     idx = _index(name)
-    out, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, used=LIMIT, index=idx,
+    out, source, *_ = shape(name, _empty_ir(name), [], used=LIMIT, index=idx,
                             live_values=_live_values(name))
     assert source.statements == LIMIT                    # the refused statement is not counted
     assert out.run.status == "empty" and out.narrate is False and out.suggestions == []
@@ -581,10 +581,27 @@ def test_zero_value_is_not_empty(name):
     assert out.rows[0][w.measure(name)] == 0 and out.rows[0][w.measure(name)] is not None
 
 
-def test_null_value_is_not_empty_and_not_zero(name):
-    out, source, *_ = shape(name, w.make_ir(name), [_row(name, None)])
-    assert out.run.status == "ok" and out.run.shape == "scalar" and source.statements == 0
+def test_null_value_is_not_zero_in_a_grouped_row(name):
+    ir = w.make_ir(name, dimensions=[w.dim_of(name)])
+    rows = [{w.dim_of(name): "c0", w.measure(name): None}]
+    out, source, *_ = shape(name, ir, rows)
+    assert out.run.status == "ok" and out.run.shape == "category_breakdown" and source.statements == 0
     assert out.rows[0][w.measure(name)] is None
+
+
+# owner Q7 (19 Dec 2026): an all-NULL ungrouped scalar is empty (it supersedes "a NULL scalar is ok")
+def test_q7_all_null_scalar_is_empty_and_runs_the_one_diagnostic(name):
+    out, source, *_ = shape(name, w.make_ir(name), [_row(name, None)], index=_index(name))
+    assert out.run.status == "empty" and out.run.shape == "empty" and out.rows == []
+    assert out.narrate is False and out.message
+    assert source.calls.count("diagnose") == 1 and source.statements == 1
+    assert [r.purpose for r in out.aux_runs] == ["diagnostic"]
+
+
+def test_q7_null_scalar_with_a_time_grain_is_not_empty(name):
+    ir = w.make_ir(name, time=w.abs_time(), time_grain="month")
+    out, source, *_ = shape(name, ir, [_row(name, None, bucket="2025-01-01")])
+    assert out.run.status == "ok" and source.calls.count("diagnose") == 0
 
 
 # =============== suggestions: visible values only, similarity floor (Q5) ===============
@@ -606,7 +623,7 @@ def _floor(v):
 
 
 def test_suggestions_never_include_hidden_value(name):
-    out, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=_index(name),
+    out, *_ = shape(name, _empty_ir(name), [], index=_index(name),
                     role=w.ROLE_G, limits=_floor(0.5))
     assert "val_zzy" in out.suggestions and "val_near" in out.suggestions
     assert "val_hidden_x" not in out.suggestions
@@ -614,14 +631,14 @@ def test_suggestions_never_include_hidden_value(name):
 
 
 def test_unrestricted_user_may_see_the_same_value(name):
-    out, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=_index(name),
+    out, *_ = shape(name, _empty_ir(name), [], index=_index(name),
                     limits=_floor(0.5))
     assert "val_hidden_x" in out.suggestions
 
 
 def test_index_called_with_policy_predicates_and_filter_term(name):
     idx = _index(name)
-    _, _, _, ctx = shape(name, _empty_ir(name), [], filter_index=0, index=idx, role=w.ROLE_G)
+    _, _, _, ctx = shape(name, _empty_ir(name), [], index=idx, role=w.ROLE_G)
     call = idx.calls[0]
     assert call["dimension_id"] == w.dim_of(name) and call["term"] == "val_zzz"
     assert call["predicates"] == policy.value_predicates(ctx.manifest, ctx.user, w.dim_of(name))
@@ -630,21 +647,23 @@ def test_index_called_with_policy_predicates_and_filter_term(name):
 
 def test_similarity_floor_default_is_read_from_config(name):
     idx = _index(name)
-    shape(name, _empty_ir(name), [], filter_index=0, index=idx)
+    shape(name, _empty_ir(name), [], index=idx)
     assert idx.calls[0]["min_similarity"] == LIMITS.suggestion_min_similarity
 
 
 def test_similarity_floor_override_from_limits(name):
     idx = _index(name)
-    out, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=idx, role=w.ROLE_G,
+    out, *_ = shape(name, _empty_ir(name), [], index=idx, role=w.ROLE_G,
                     limits=_floor(0.7))
     assert idx.calls[0]["min_similarity"] == 0.7
     assert out.suggestions == ["val_zzy"]
 
 
-def test_no_culprit_filter_no_index_call(name):
+# changed (owner, 19 Dec 2026): the diagnostic says whether rows exist without the user's filters.
+# No rows without them: the time range is empty, so there is nothing to suggest and no index call.
+def test_no_rows_without_the_filters_no_index_call(name):
     idx = _index(name)
-    out, source, *_ = shape(name, _empty_ir(name), [], filter_index=None, index=idx,
+    out, source, *_ = shape(name, _empty_ir(name), [], has_rows=False, index=idx,
                             live_values=_live_values(name))
     assert idx.calls == [] and source.live_calls == [] and out.suggestions == []
 
@@ -655,50 +674,72 @@ def test_non_empty_result_has_no_suggestions_and_no_lookup(name):
     assert idx.calls == [] and source.live_calls == [] and out.suggestions == []
 
 
-# owner Q4: index missing or without a hit -> the 3b live lookup (counted), policy applied.
-def test_no_index_falls_back_to_the_live_lookup(name):
-    out, source, _, ctx = shape(name, _empty_ir(name), [], filter_index=0, index=None,
-                                role=w.ROLE_G, live_values=_live_values(name))
-    assert out.suggestions == ["val_live_ok"]
-    assert "val_live_hidden" not in out.suggestions
-    assert "val_live_hidden" not in (out.message or "")
-    call = source.live_calls[0]
-    assert call["dimension_id"] == w.dim_of(name) and call["term"] == "val_zzz"
-    assert call["user"] == ctx.user                          # the 3b policy filter runs for THIS user
-
-
-def test_index_without_a_hit_falls_back_to_the_live_lookup(name):
-    idx = w.FakeValueIndex([w.IndexEntry("val_low", w.tags_visible(name), 0.1)])
-    out, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=idx, role=w.ROLE_G,
+# changed (owner, 19 Dec 2026): suggestions come from S2 only. No live-lookup fallback, no extra statement.
+def test_no_index_gives_no_suggestions_and_no_live_lookup(name):
+    out, source, *_ = shape(name, _empty_ir(name), [], index=None, role=w.ROLE_G,
                             live_values=_live_values(name))
-    assert len(idx.calls) == 1 and len(source.live_calls) == 1
-    assert out.suggestions == ["val_live_ok"]
+    assert out.suggestions == [] and source.live_calls == [] and source.statements == 1
+
+
+def test_index_without_a_hit_gives_no_suggestions_and_no_live_lookup(name):
+    idx = w.FakeValueIndex([w.IndexEntry("val_low", w.tags_visible(name), 0.1)])
+    out, source, *_ = shape(name, _empty_ir(name), [], index=idx, role=w.ROLE_G,
+                            live_values=_live_values(name))
+    assert len(idx.calls) == 1 and source.live_calls == []
+    assert out.suggestions == [] and source.statements == 1
 
 
 def test_index_hit_needs_no_live_lookup(name):
-    _, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=_index(name),
+    _, source, *_ = shape(name, _empty_ir(name), [], index=_index(name),
                           role=w.ROLE_G, limits=_floor(0.5), live_values=_live_values(name))
     assert source.live_calls == [] and source.statements == 1
 
 
-def test_live_lookup_statement_is_counted(name):
-    _, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=None,
-                          live_values=_live_values(name))
-    assert source.calls.count("diagnose") == 1 and source.calls.count("live_lookup") == 1
-    assert source.statements == 2
+def test_only_the_diagnostic_statement_is_counted(name):
+    _, source, *_ = shape(name, _empty_ir(name), [], index=None, live_values=_live_values(name))
+    assert source.calls.count("diagnose") == 1 and source.calls.count("live_lookup") == 0
+    assert source.statements == 1
 
 
-# owner Q6 (provisional): the live lookup refused at the cap -> no suggestions, gateway code.
-def test_live_lookup_cap_hit_gives_no_suggestions_and_a_notice(name):
-    out, source, *_ = shape(name, _empty_ir(name), [], filter_index=0, index=None,
-                            used=LIMIT - 1, live_values=_live_values(name))
-    assert out.run.status == "empty" and out.suggestions == []
-    assert source.statements == LIMIT and CAP in out.notices and out.narrate is False
+# owner decision B (19 Dec 2026): the message tells which case it is; texts are module constants.
+def test_rows_without_the_filters_gives_the_filters_message_and_close_values(name):
+    out, source, *_ = shape(name, _empty_ir(name), [], has_rows=True, index=_index(name),
+                            role=w.ROLE_G, limits=_floor(0.5))
+    assert out.message.startswith(b10().FILTERS_REMOVED_ALL_ROWS)
+    assert out.suggestions and "val_zzy" in out.message and source.statements == 1
+
+
+def test_no_rows_without_the_filters_gives_the_time_range_message(name):
+    out, source, *_ = shape(name, _empty_ir(name), [], has_rows=False, index=_index(name))
+    assert out.message == b10().NO_DATA_IN_TIME_RANGE and out.suggestions == []
+    assert source.statements == 1 and [r.purpose for r in out.aux_runs] == ["diagnostic"]
+
+
+def test_failed_diagnostic_gives_the_generic_message_and_no_suggestions(name):
+    idx = _index(name)
+    out, *_ = shape(name, _empty_ir(name), [], has_rows=None, index=idx)
+    assert out.message == b10().NO_ROWS_MATCHED and out.suggestions == [] and idx.calls == []
+
+
+def test_suggestions_cover_in_filters_and_skip_other_operators_and_default_filters(name):
+    d = w.dim_of(name)
+    ir = w.make_ir(name, dimensions=[d], filters=[
+        Filter(member=d, op="in", values=["val_a", "val_b"]),
+        Filter(member=d, op="neq", values=["val_c"])])
+    idx = _index(name)
+    shape(name, ir, [], index=idx)
+    assert [c["term"] for c in idx.calls] == ["val_a", "val_b"]
+    locked = Filter(member=d, op="eq", values=["val_locked"])
+    ir2 = w.make_ir(name, dimensions=[d], filters=[locked])
+    idx2 = _index(name)
+    shape(name, ir2, [], index=idx2, mutations=[w.m_locked_default(locked)],
+          resolved=w.resolved_of(ir2, applied=[f"default_filter:{d}"]))
+    assert idx2.calls == []                       # a default filter is not the user's filter
 
 
 def test_dimension_not_in_allowed_members_no_lookup_at_all(name):
     idx = _index(name)
-    out, source, _, ctx = shape(name, _empty_ir(name), [], filter_index=0, index=idx,
+    out, source, _, ctx = shape(name, _empty_ir(name), [], index=idx,
                                 role=w.ROLE_BLK, mutations=[w.m_role_blk],
                                 live_values=_live_values(name))
     assert w.dim_of(name) not in policy.allowed_members(ctx.manifest, ctx.user)
@@ -794,7 +835,7 @@ def test_b10_opens_no_connection(name, monkeypatch):
     monkeypatch.setattr(psycopg, "connect", boom)
     shape(name, _bd_ir(name), _cat_rows(name), grand_total={w.measure(name): 1.0},
           run_kw={"truncated": True})
-    shape(name, _empty_ir(name), [], filter_index=0)
+    shape(name, _empty_ir(name), [])
 
 
 # =============== Opus review fixes (H1, H2, M3, L1, L2, L5) ===============
@@ -857,7 +898,7 @@ def test_h1_share_run_ok_only_when_calc_share_ran(name):
 @pytest.mark.parametrize("status", ["policy_denied", "error", "schema_drift", "not_covered"])
 def test_h2_non_ok_run_is_returned_unchanged(name, status):
     idx = _index(name)
-    out, source, calc, _ = shape(name, _empty_ir(name), [], filter_index=0, index=idx,
+    out, source, calc, _ = shape(name, _empty_ir(name), [], index=idx,
                                  live_values=_live_values(name),
                                  run_kw={"status": status, "error_code": f"code_{status}"})
     assert out.run.status == status and out.run.error_code == f"code_{status}"
@@ -1016,3 +1057,81 @@ def test_gap_fill_preserves_existing_compare_columns(name):
     assert out.rows[0] == rows[0]
     assert out.run.rows_meta.gap_filled_buckets == ["2025-02-01", "2025-03-01",
                                                   "2025-04-01", "2025-05-01"]
+
+
+# =============== opus review fixes (gap fill, share rank, keys, subtitle) ===============
+def test_gap_fill_runs_per_series_when_a_dimension_is_present(name):
+    m, k, d = w.measure(name), w.time_key(name), w.dim_of(name)
+    ir = w.make_ir(name, time=w.abs_time(), time_grain="month", dimensions=[d])
+    rows = [{k: "2025-01-01", d: "a", m: 1.0}, {k: "2025-01-01", d: "b", m: 2.0},
+            {k: "2025-03-01", d: "a", m: 3.0}]
+    out, *_ = shape(name, ir, rows)
+    assert out.run.status == "ok"
+    series = {}
+    for r in out.rows:
+        series.setdefault(r[d], []).append(r)
+    assert set(series) == {"a", "b"}
+    for dv, rs in series.items():
+        assert [r[k] for r in rs] == ["2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01",
+                                      "2025-05-01"]
+    assert next(r for r in series["b"] if r[k] == "2025-03-01")[m] == 0
+    assert next(r for r in series["a"] if r[k] == "2025-02-01")[m] == 0
+
+
+def test_share_with_time_grain_does_not_gap_fill_and_does_not_crash(name):
+    m, d = w.measure(name), w.dim_of(name)
+    ir = w.make_ir(name, time=w.abs_time(), time_grain="month", dimensions=[d],
+                   rank=Rank(by=m, n=1), share=Share(measure=m, by=d, remainder_row=True))
+    out, _, calc, _ = shape(name, ir, _cat_rows(name), grand_total={m: 60.0})
+    assert out.run.status == "ok" and out.run.shape == "share_of_total"
+    assert calc.calls_of("gap_fill") == []
+
+
+def test_gap_fill_fills_every_measure(name):
+    m, m2, k = w.measure(name), w.W[name].non_additive, w.time_key(name)
+    ir = w.make_ir(name, measures=[m, m2], time=w.abs_time(), time_grain="month")
+    rows = [{k: "2025-01-01", m: 5.0, m2: 0.5}]
+    out, _, calc, _ = shape(name, ir, rows)
+    assert len(calc.calls_of("gap_fill")) == 2
+    feb = next(r for r in out.rows if r[k] == "2025-02-01")
+    assert feb[m] == 0 and m2 in feb and feb[m2] is None
+
+
+def test_share_top_n_orders_rows_by_rank_before_the_cut(name):
+    m, d = w.measure(name), w.dim_of(name)
+    ir = w.make_ir(name, dimensions=[d], rank=Rank(by=m, n=2),
+                   share=Share(measure=m, by=d, remainder_row=False))
+    rows = [{d: "a", m: 10.0}, {d: "b", m: 30.0}, {d: "c", m: 20.0}]
+    out, *_ = shape(name, ir, rows, grand_total={m: 60.0})
+    assert [r[d] for r in out.rows] == ["b", "c"]
+    ir = w.make_ir(name, dimensions=[d], rank=Rank(by=m, n=2, direction="asc"),
+                   share=Share(measure=m, by=d, remainder_row=False))
+    out, *_ = shape(name, ir, rows, grand_total={m: 60.0})
+    assert [r[d] for r in out.rows] == ["a", "c"]
+
+
+def test_share_rank_with_partition_is_an_error_not_a_guess(name):
+    m, d = w.measure(name), w.dim_of(name)
+    ir = w.make_ir(name, dimensions=[d, w.W[name].other_dim],
+                   rank=Rank(by=m, n=2, partition_by=[w.W[name].other_dim]),
+                   share=Share(measure=m, by=d))
+    out, *_ = shape(name, ir, _cat_rows(name), grand_total={m: 60.0})
+    assert out.run.status == "error" and out.run.error_code == "rank_partition_not_supported"
+
+
+def test_cube_style_bucket_keys_are_accepted(name):
+    m, k = w.measure(name), w.time_key(name)
+    rows = [{k: "2025-01-01T00:00:00.000", m: 5.0}, {k: "2025-02-01T00:00:00.000", m: 6.0}]
+    out, *_ = shape(name, _ts_ir(name), rows)
+    assert out.run.status == "ok"
+    assert out.rows[0][k] == "2025-01-01" and out.rows[0][m] == 5.0
+    assert out.run.rows_meta.gap_filled_buckets == ["2025-03-01", "2025-04-01", "2025-05-01"]
+
+
+def test_subtitle_data_as_of_is_the_tenant_local_date(name):
+    ir = w.make_ir(name, time=w.abs_time())
+    resolved = w.resolved_of(ir)
+    resolved.tz = "Pacific/Auckland"                  # UTC+12 in May: 15 May 20:00 UTC is 16 May
+    late = datetime(2025, 5, 15, 20, 0, tzinfo=timezone.utc)
+    out, *_ = shape(name, ir, [_row(name)], resolved=resolved, run_kw={"data_as_of": late})
+    assert "data as of 2025-05-16" in out.subtitle

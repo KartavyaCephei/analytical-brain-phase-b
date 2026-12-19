@@ -18,6 +18,12 @@ _ESCAPES = {ch: f"\\u{ord(ch):04x}" for ch in (
     "\u2329", "\u232a",        # angle brackets
     "\u3008", "\u3009",        # CJK angle brackets
     "\u27e8", "\u27e9",        # mathematical angle brackets
+    "\u2039", "\u203a",        # single angle quotation marks
+    "\u02c2", "\u02c3",        # modifier letter arrowheads
+    "\u276c", "\u276d", "\u276e", "\u276f", "\u2770", "\u2771",   # ornamental angle brackets
+    "\u29fc", "\u29fd",        # curved angle brackets
+    "\ufe3f", "\ufe40",        # presentation-form angle brackets
+    "\u226e", "\u226f",        # not less-than / not greater-than
 )}
 _ESCAPE_RE = re.compile("[" + "".join(re.escape(c) for c in _ESCAPES) + "]")
 _TAG = re.compile(r"[a-z_]+")

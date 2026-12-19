@@ -42,7 +42,7 @@ def test_turn_summary_only_when_verified(fx, pb_db):
         return "Summary text.", Narration(text="x", llm_calls=1, tokens_in=10, tokens_out=4, cost_usd=0.5)
 
     class Bad:
-        def check(self, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped):
             return False
     ok = build(b14_answer.AnswerBuilder(summarize=summ, number_check=FakeNumberCheck()), ctx, cs, rb)
     bad = build(b14_answer.AnswerBuilder(summarize=summ, number_check=Bad()), ctx, cs, rb)
