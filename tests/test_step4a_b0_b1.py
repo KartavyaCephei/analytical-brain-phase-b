@@ -3,6 +3,7 @@ Throw-away RSA / EC keys are made in the test. Data tests run on F-alpha and F-b
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import time
 from types import SimpleNamespace
@@ -22,6 +23,22 @@ from tests.fixtures import world4a as w4
 
 AUD, ISS = "aud_placeholder", "iss_placeholder"
 CLAIMED_TENANT = "t_claimed_placeholder"
+# Throw-away value for tests only; never a real key.
+TEST_HMAC_KEY = "test-only-audit-hmac-key-placeholder"
+HMAC_ENV, AUD_ENV, ISS_ENV = "PHASE_B_AUDIT_HMAC_KEY", "PHASE_B_JWT_AUDIENCE", "PHASE_B_JWT_ISSUER"
+
+
+@pytest.fixture(autouse=True)
+def _auth_env(monkeypatch):
+    """Every B0 test runs with the throw-away HMAC key and the test audience / issuer set."""
+    monkeypatch.setenv(HMAC_ENV, TEST_HMAC_KEY)
+    monkeypatch.setenv(AUD_ENV, AUD)
+    monkeypatch.setenv(ISS_ENV, ISS)
+
+
+def _hmac(value: str, key: str = TEST_HMAC_KEY) -> str:
+    return hmac.new(key.encode(), value.encode("utf-8", "surrogatepass"),
+                    hashlib.sha256).hexdigest()
 
 
 # ---------- keys ----------
@@ -85,7 +102,7 @@ def _assert_one_audit_row(new_rows, reason: str, claimed: str | None = CLAIMED_T
     assert event == "auth_refused"
     assert payload["reason"] == reason
     if claimed is not None:
-        assert payload["claimed_tenant_sha256"] == hashlib.sha256(claimed.encode()).hexdigest()
+        assert payload["claimed_tenant_hmac"] == _hmac(claimed)
         assert claimed not in json.dumps(payload)           # never in clear
 
 
@@ -175,7 +192,7 @@ def test_undecodable_token_is_malformed(app_conn, keys, token):
     err, new = _refused(app_conn, token, pub)
     assert err.reason == "malformed"
     _assert_one_audit_row(new, "malformed", claimed=None)
-    assert new[0][1]["claimed_tenant_sha256"] is None
+    assert new[0][1]["claimed_tenant_hmac"] is None
 
 
 def test_reserved_tenant_is_refused_and_audited(app_conn, keys):
@@ -228,10 +245,10 @@ def test_forged_token_with_lone_surrogate_tenant_is_refused_and_audited(app_conn
     err, new = _refused(app_conn, token, pub)
     assert err.reason == "bad_signature"
     assert len(new) == 1 and new[0][0] == "auth_refused"
-    expected = hashlib.sha256("\ud800".encode("utf-8", "surrogatepass")).hexdigest()
-    assert new[0][1]["claimed_tenant_sha256"] == expected   # deterministic
+    expected = _hmac("\ud800")
+    assert new[0][1]["claimed_tenant_hmac"] == expected   # deterministic
     err2, new2 = _refused(app_conn, token, pub)
-    assert new2[0][1]["claimed_tenant_sha256"] == expected
+    assert new2[0][1]["claimed_tenant_hmac"] == expected
 
 
 @pytest.mark.parametrize("value", [123, [], {}, None, 1.5, True])
@@ -240,7 +257,7 @@ def test_forged_token_with_non_string_tenant_is_refused_and_audited(app_conn, ke
     err, new = _refused(app_conn, _forged({"tenant_id": value}), pub)
     assert err.reason == "bad_signature"
     assert len(new) == 1 and new[0][0] == "auth_refused"
-    assert new[0][1]["claimed_tenant_sha256"] is None
+    assert new[0][1]["claimed_tenant_hmac"] is None
 
 
 @pytest.mark.parametrize("claim", ["tenant_id", "sub"])
@@ -293,7 +310,7 @@ def test_surrogate_token_strings_are_malformed_and_audited(app_conn, keys, token
     err, new = _refused(app_conn, token, pub)
     assert err.reason == "malformed"
     _assert_one_audit_row(new, "malformed", claimed=None)
-    assert new[0][1]["claimed_tenant_sha256"] is None
+    assert new[0][1]["claimed_tenant_hmac"] is None
 
 
 @pytest.mark.parametrize("token", [None, 123, b"a.b.c", [], {}, 1.5])
@@ -327,13 +344,13 @@ def test_unexpected_error_in_decode_is_malformed_and_audited(app_conn, keys, mon
     assert len(new) == 1
 
 
-def test_claimed_tenant_hash_never_raises(monkeypatch):
+def test_claimed_tenant_hmac_never_raises(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("x")
     monkeypatch.setattr(b0_auth.jwt, "decode", boom)
-    assert b0_auth._claimed_tenant_hash("a.b.c") is None
-    assert b0_auth._claimed_tenant_hash(None) is None
-    assert b0_auth._claimed_tenant_hash("\ud800.\ud800.\ud800") is None
+    assert b0_auth._claimed_tenant_hmac("a.b.c", TEST_HMAC_KEY) is None
+    assert b0_auth._claimed_tenant_hmac(None, TEST_HMAC_KEY) is None
+    assert b0_auth._claimed_tenant_hmac("\ud800.\ud800.\ud800", TEST_HMAC_KEY) is None
 
 
 @pytest.mark.parametrize("claim", ["tenant_id", "sub"])
@@ -448,6 +465,124 @@ def test_audit_row_is_under_the_sentinel_tenant_only(app_conn, keys):
 
 def test_module_exposes_the_refusal_type():
     assert issubclass(b0_auth.AuthRefused, Exception)
+
+
+# ---------- owner deep review (4a): settings fail closed, HMAC of the claimed tenant ----------
+def _config_refused(app_conn, caplog, token, **kw) -> b0_auth.AuthConfigError:
+    """AuthConfigError, not AuthRefused, and no audit row."""
+    before = _audit_rows(app_conn)
+    with caplog.at_level("ERROR", logger="phase_b.flow.b0_auth"):
+        with pytest.raises(b0_auth.AuthConfigError) as ei:
+            verify_token(token, audit_conn=app_conn, **kw)
+    assert not isinstance(ei.value, AuthRefused)
+    assert _audit_rows(app_conn) == before
+    return ei.value
+
+
+def _unset_or_blank(monkeypatch, var: str, case: str) -> None:
+    if case == "unset":
+        monkeypatch.delenv(var, raising=False)
+    else:
+        monkeypatch.setenv(var, {"empty": "", "whitespace": " \t "}[case])
+
+
+def test_audience_and_issuer_come_from_the_environment_when_omitted(app_conn, keys):
+    priv, pub = keys.rsa
+    user = verify_token(_mint(priv), public_key=pub, audit_conn=app_conn)
+    assert user.tenant_id == CLAIMED_TENANT
+
+
+@pytest.mark.parametrize("case", ["unset", "empty", "whitespace"])
+@pytest.mark.parametrize("var", [AUD_ENV, ISS_ENV])
+def test_unset_or_blank_audience_or_issuer_setting_is_a_config_error(
+        app_conn, keys, caplog, monkeypatch, var, case):
+    priv, pub = keys.rsa
+    _unset_or_blank(monkeypatch, var, case)
+    _config_refused(app_conn, caplog, _mint(priv), public_key=pub)
+    assert f"auth config error: {var} unset or blank" in caplog.text
+    # a bad token too: the configuration fault wins, still no audit row
+    _config_refused(app_conn, caplog, "not-a-token", public_key=pub)
+
+
+@pytest.mark.parametrize("value", ["", " ", "\t\n"])
+@pytest.mark.parametrize("which", ["audience", "issuer"])
+def test_explicit_blank_audience_or_issuer_is_a_config_error(app_conn, keys, caplog, which, value):
+    priv, pub = keys.rsa
+    # a token carrying the same blank value: PyJWT alone would accept a blank issuer
+    token = _mint(priv, **{which: value})
+    _config_refused(app_conn, caplog, token, public_key=pub,
+                    **{"audience": AUD, "issuer": ISS, which: value})
+
+
+@pytest.mark.parametrize("case", ["unset", "empty", "whitespace"])
+def test_missing_audit_hmac_key_is_a_config_error(app_conn, keys, caplog, monkeypatch, case):
+    priv, pub = keys.rsa
+    _unset_or_blank(monkeypatch, HMAC_ENV, case)
+    _config_refused(app_conn, caplog, _mint(priv), public_key=pub, audience=AUD, issuer=ISS)
+    _config_refused(app_conn, caplog, _mint(priv, ttl_seconds=-60), public_key=pub,
+                    audience=AUD, issuer=ISS)               # a refusal cannot be audited unkeyed
+    assert f"auth config error: {HMAC_ENV} unset or blank" in caplog.text
+    assert TEST_HMAC_KEY not in caplog.text
+
+
+@pytest.mark.parametrize("which", ["good_token", "bad_token"])
+def test_hmac_key_that_is_not_strict_utf8_is_a_config_error(app_conn, keys, caplog, monkeypatch,
+                                                            which):
+    priv, pub = keys.rsa
+    bad_key = "abc\ud800def"                                  # lone surrogate, e.g. from the OS
+    monkeypatch.setenv(HMAC_ENV, bad_key)
+    token = _mint(priv) if which == "good_token" else "not-a-token"
+    _config_refused(app_conn, caplog, token, public_key=pub, audience=AUD, issuer=ISS)
+    assert f"auth config error: {HMAC_ENV} not valid UTF-8" in caplog.text
+    assert "abc" not in caplog.text                           # name only, never the value
+
+
+def test_audit_payload_stores_only_the_hmac_of_the_claimed_tenant(app_conn, keys):
+    priv, pub = keys.rsa
+    err, new = _refused(app_conn, _mint(priv, ttl_seconds=-60), pub)
+    assert len(new) == 1
+    payload = new[0][1]
+    assert set(payload) == {"reason", "claimed_tenant_hmac"}
+    assert payload["claimed_tenant_hmac"] == _hmac(CLAIMED_TENANT)
+    dumped = json.dumps(payload)
+    assert CLAIMED_TENANT not in dumped                                    # no plain tenant
+    assert hashlib.sha256(CLAIMED_TENANT.encode()).hexdigest() not in dumped   # no plain sha256
+    assert TEST_HMAC_KEY not in dumped                                     # no key
+
+
+def test_claimed_tenant_hmac_depends_on_the_key(app_conn, keys, monkeypatch):
+    priv, pub = keys.rsa
+    token = _mint(priv, ttl_seconds=-60)
+    _, first = _refused(app_conn, token, pub)
+    monkeypatch.setenv(HMAC_ENV, TEST_HMAC_KEY + "-other")
+    _, second = _refused(app_conn, token, pub)
+    assert first[0][1]["claimed_tenant_hmac"] != second[0][1]["claimed_tenant_hmac"]
+    assert second[0][1]["claimed_tenant_hmac"] == _hmac(CLAIMED_TENANT, TEST_HMAC_KEY + "-other")
+
+
+def _attacker_headers(attacker_public_pem: str) -> dict:
+    from jwt.algorithms import RSAAlgorithm
+    jwk = json.loads(RSAAlgorithm.to_jwk(serialization.load_pem_public_key(
+        attacker_public_pem.encode())))
+    return {"kid": "kid_placeholder", "jwk": jwk, "jku": "https://jku.invalid/keys",
+            "x5u": "https://x5u.invalid/cert"}
+
+
+def test_token_with_embedded_key_headers_is_checked_only_against_the_server_key(app_conn, keys):
+    attacker_priv, attacker_pub = keys.rsa_other
+    _, server_pub = keys.rsa
+    token = jwt.encode(_claims(), attacker_priv, algorithm="RS256",
+                       headers=_attacker_headers(attacker_pub))
+    err, new = _refused(app_conn, token, server_pub)
+    assert err.reason == "bad_signature"
+    _assert_one_audit_row(new, "bad_signature")
+
+
+def test_kid_header_does_not_change_the_key_for_a_good_token(app_conn, keys):
+    priv, pub = keys.rsa
+    token = jwt.encode(_claims(), priv, algorithm="RS256", headers={"kid": "kid_placeholder"})
+    assert verify_token(token, public_key=pub, audience=AUD, issuer=ISS,
+                        audit_conn=app_conn).tenant_id == CLAIMED_TENANT
 
 
 # ---------- B1 ----------

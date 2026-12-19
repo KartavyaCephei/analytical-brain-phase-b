@@ -1,7 +1,11 @@
 """The 3 read-only B4 tools (spec 3.1 B4, SEC-10): get_metric, get_dimension_values,
 search_catalog. Every tool is filtered by the policy of ctx.user (allowed views, column blocks,
 row grants, deny rules) through the existing policy / S2 / cards code. Output is bounded by
-LIMITS. Handlers return plain dicts; the LLM adapter quotes them as data (SEC-13)."""
+LIMITS. Handlers return plain dicts; the LLM adapter quotes them as data (SEC-13).
+
+Lookup limit: the per-sub-question limit (b4_plan.lookup_limit) is checked after the call, in
+b4_plan.plan. During the call only the hard cap LIMITS.lookup_max (5) applies, through the
+ToolBudget that the adapter takes before each tool call."""
 from __future__ import annotations
 
 from phase_b.config import LIMITS

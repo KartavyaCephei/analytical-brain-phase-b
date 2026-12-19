@@ -32,8 +32,11 @@ MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
 # B0 token check (Step 4a): asymmetric algorithms only
 JWT_ALGORITHMS = ("RS256", "ES256")
-JWT_AUDIENCE = os.environ.get("PHASE_B_JWT_AUDIENCE")
-JWT_ISSUER = os.environ.get("PHASE_B_JWT_ISSUER")
+# Read by B0 at call time (never cached at import); unset or blank -> AuthConfigError (fail closed).
+JWT_AUDIENCE_ENV = "PHASE_B_JWT_AUDIENCE"
+JWT_ISSUER_ENV = "PHASE_B_JWT_ISSUER"
+# Required secret: HMAC-SHA256 key for the claimed tenant in auth_refused audit rows. No default.
+AUDIT_HMAC_KEY_ENV = "PHASE_B_AUDIT_HMAC_KEY"
 JWT_PUBLIC_KEY = os.environ.get("PHASE_B_JWT_PUBLIC_KEY")
 
 

@@ -30,7 +30,7 @@ REQUIRED_BUILTINS = {"Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch"
                      "NotebookEdit", "Task", "Agent", "TodoWrite", "Skill"}
 SECRET_ENV = {"STORE_DSN": "dsn-value-1", "PHASE_B_APP_PASSWORD": "pw-value-2",
               "PHASE_B_JWT_PUBLIC_KEY": "key-value-3", "LANGFUSE_SECRET_KEY": "lf-value-4",
-              "OTHER_DSN": "dsn-value-5"}
+              "OTHER_DSN": "dsn-value-5", "PHASE_B_AUDIT_HMAC_KEY": "hmac-value-6"}
 
 
 class Out(BaseModel):
@@ -574,7 +574,9 @@ def test_l6_live_init_tools():
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
     (logs / "step4a_live_init_tools.json").write_text(json.dumps(seen[0], indent=2), "utf-8")
-    # D2: our 3 tools must be there; the only other name allowed is StructuredOutput.
-    # Observed in the live run: (to be recorded after the owner's live call)
-    assert OUR_MCP <= set(seen[0])
-    assert set(seen[0]) <= OUR_MCP | {STRUCTURED_OUTPUT_TOOL}
+    # D2: exactly our 3 tools plus StructuredOutput, nothing else.
+    # Observed by the owner in his live L6 run on 19 Dec 2026:
+    # ["StructuredOutput","mcp__phase_b__get_dimension_values","mcp__phase_b__get_metric",
+    #  "mcp__phase_b__search_catalog"]
+    assert set(seen[0]) == OUR_MCP | {STRUCTURED_OUTPUT_TOOL}
+    assert len(seen[0]) == len(set(seen[0]))

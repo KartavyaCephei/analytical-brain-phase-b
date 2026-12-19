@@ -21,6 +21,11 @@ Phase B answers business questions in plain English over a client's data warehou
    - This is the local admin login from `docker-compose.yml`, for local development only.
    - Optional settings are read in `phase_b/config.py`, for example the `LLM_*`, `MODEL_*` and `LANGFUSE_*` keys.
    - Leave `PHASE_B_APP_PASSWORD` unset: the tests create a random one.
+   - To run the question flow (not needed for the tests), set these required settings:
+     - `PHASE_B_AUDIT_HMAC_KEY` (secret, no default);
+     - `PHASE_B_JWT_AUDIENCE` (not blank);
+     - `PHASE_B_JWT_ISSUER` (not blank).
+   - If one is missing, the token check stops with a configuration error.
 4. **Install the packages:**
    ```
    uv sync

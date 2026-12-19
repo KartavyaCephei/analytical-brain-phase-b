@@ -2,12 +2,16 @@
 
 Only RS256 and ES256 are accepted. The header algorithm is checked BEFORE the signature, so the
 library never picks the algorithm from the token (no `none`, no HS*). Every refusal writes exactly
-one audit row under the sentinel tenant; the claimed tenant is stored only as a SHA-256 hash."""
+one audit row under the sentinel tenant; the claimed tenant is stored only as an HMAC-SHA256 keyed
+by the required secret PHASE_B_AUDIT_HMAC_KEY. Audience, issuer and that key are configuration:
+unset or blank -> AuthConfigError before any token data is read (fail closed, no audit row)."""
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import math
+import os
 import time
 import unicodedata
 
@@ -32,7 +36,8 @@ class AuthRefused(Exception):
 
 
 class AuthConfigError(Exception):
-    """The server's verification key is missing or unusable. Not a token refusal: no audit row."""
+    """A server setting (verification key, audience, issuer, audit HMAC key) is missing or unusable.
+    Not a token refusal: no audit row."""
 
 
 def mint_test_token(*, private_key: str, tenant_id: str, user_id: str, roles: list[str],
@@ -52,8 +57,10 @@ def mint_test_token(*, private_key: str, tenant_id: str, user_id: str, roles: li
     return jwt.encode(claims, private_key, algorithm=algorithm)
 
 
-def _claimed_tenant_hash(token) -> str | None:
-    """SHA-256 of the unverified claimed tenant, or None. Never raises, whatever the input."""
+def _claimed_tenant_hmac(token, hmac_key: str) -> str | None:
+    """HMAC-SHA256 (keyed by the server secret) of the unverified claimed tenant, or None.
+    Never raises, whatever the input. A plain hash would let anyone with read access to the
+    audit table confirm a guessed tenant name; the keyed HMAC does not."""
     try:
         payload = jwt.decode(token, options={"verify_signature": False})
         claimed = payload.get("tenant_id") if isinstance(payload, dict) else None
@@ -61,7 +68,8 @@ def _claimed_tenant_hash(token) -> str | None:
             return None
         # "surrogatepass": the unverified JSON may carry a lone surrogate; the hash must not raise.
         # Non-string, empty or missing claimed tenant -> None (documented choice).
-        return hashlib.sha256(claimed.encode("utf-8", "surrogatepass")).hexdigest()
+        return hmac.new(hmac_key.encode("utf-8"), claimed.encode("utf-8", "surrogatepass"),
+                        hashlib.sha256).hexdigest()
     except Exception:                                  # token-controlled data: no exception escapes
         return None
 
@@ -81,8 +89,8 @@ def _has_lone_surrogate(value) -> bool:
     return False
 
 
-def _refuse(token: str, reason: str, audit_conn) -> AuthRefused:
-    payload = {"reason": reason, "claimed_tenant_sha256": _claimed_tenant_hash(token)}
+def _refuse(token: str, reason: str, audit_conn, hmac_key: str) -> AuthRefused:
+    payload = {"reason": reason, "claimed_tenant_hmac": _claimed_tenant_hmac(token, hmac_key)}
     from psycopg.types.json import Jsonb
     with connect.tenant_scope(audit_conn, SENTINEL_TENANT):
         audit_conn.execute(
@@ -94,6 +102,22 @@ def _refuse(token: str, reason: str, audit_conn) -> AuthRefused:
 def _config_error() -> AuthConfigError:
     log.error("auth config error: verification key unusable")   # operator trace, no key text
     return AuthConfigError("verification key cannot be used")
+
+
+def _required_setting(value, env_name: str) -> str:
+    """`value` if given, else the environment variable read now. Not a str or blank -> config
+    error (with a blank issuer PyJWT skips or weakens the iss check). Logs the name, never a value."""
+    if value is None:
+        value = os.environ.get(env_name)
+    if not isinstance(value, str) or not value.strip():
+        log.error("auth config error: %s unset or blank", env_name)
+        raise AuthConfigError(f"{env_name} unset or blank")
+    try:
+        value.encode("utf-8")                          # strict: a lone surrogate is not text
+    except UnicodeEncodeError:
+        log.error("auth config error: %s not valid UTF-8", env_name)
+        raise AuthConfigError(f"{env_name} not valid UTF-8") from None
+    return value
 
 
 def _expected_algorithm(public_key: str) -> str:
@@ -193,11 +217,18 @@ def _verify(token, public_key: str, audience: str, issuer: str) -> UserContext:
     return _check_claims(claims)
 
 
-def verify_token(token: str, *, public_key: str, audience: str, issuer: str,
-                 audit_conn) -> UserContext:
+def verify_token(token: str, *, public_key: str, audit_conn, audience: str | None = None,
+                 issuer: str | None = None) -> UserContext:
     """Total: every failure on token-controlled data ends in AuthRefused with exactly one audit row
-    (an unexpected error counts as "malformed"). Only AuthConfigError (server key unusable) and an
-    error of the audit INSERT itself can escape. BaseException (Ctrl-C etc.) is never caught."""
+    (an unexpected error counts as "malformed"). Only AuthConfigError and an error of the audit
+    INSERT itself can escape. BaseException (Ctrl-C etc.) is never caught.
+
+    Settings are checked first, before any token data: audience / issuer omitted (None) are read
+    from PHASE_B_JWT_AUDIENCE / PHASE_B_JWT_ISSUER now; the audit HMAC key comes only from
+    PHASE_B_AUDIT_HMAC_KEY. Any of them unset or blank (also whitespace) -> AuthConfigError."""
+    audience = _required_setting(audience, config.JWT_AUDIENCE_ENV)
+    issuer = _required_setting(issuer, config.JWT_ISSUER_ENV)
+    hmac_key = _required_setting(None, config.AUDIT_HMAC_KEY_ENV)
     try:
         return _verify(token, public_key, audience, issuer)
     except AuthConfigError:
@@ -207,4 +238,4 @@ def verify_token(token: str, *, public_key: str, audience: str, issuer: str,
     except Exception:                                  # unknown error on token data -> malformed
         log.warning("auth: unexpected error while checking a token")
         reason = "malformed"
-    raise _refuse(token, reason, audit_conn)           # the one audit row
+    raise _refuse(token, reason, audit_conn, hmac_key)  # the one audit row

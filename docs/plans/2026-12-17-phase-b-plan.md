@@ -366,8 +366,8 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 1. Plan approval (this file). 2. Tests written (sonnet) → run (haiku) → all fail, output kept. 3. Code (sonnet; adapter by opus). 4. Step tests + full suite (haiku). 5. Final review (opus). 6. Owner approval. 7. One commit: `Phase B step 4a: provider-agnostic LLM interface, SDK test adapter, B4 plan`.
 
 ##### 5. Owner decisions (18 Dec 2026)
-- **Q1 – Audit row for an unverified token:** written under the sentinel tenant `_unauthenticated`. The claimed tenant id is stored only as a SHA-256 hash in the payload, never in clear.
-- **Q2 – JWT format:** asymmetric only (`RS256` / `ES256`). `alg: none` and every `HS*` algorithm are refused. Public key from `PHASE_B_JWT_PUBLIC_KEY`. Required claims `sub` (user_id), `tenant_id`, `roles`, `exp`, `iat`, `iss`, `aud`; optional `attributes`, `tz`. Tests make a throw-away key pair.
+- **Q1 – Audit row for an unverified token:** written under the sentinel tenant `_unauthenticated`. The claimed tenant id is stored only as an HMAC-SHA256 (keyed by `PHASE_B_AUDIT_HMAC_KEY`) in the payload field `claimed_tenant_hmac`, never in clear.
+- **Q2 – JWT format:** asymmetric only (`RS256` / `ES256`). `alg: none` and every `HS*` algorithm are refused. Public key from `PHASE_B_JWT_PUBLIC_KEY`. Required claims `sub` (user_id), `tenant_id`, `roles`, `exp`, `iat`, `iss`, `aud`; optional `attributes`, `tz`. Tests make a throw-away key pair. Required settings (B0 fails closed with `AuthConfigError`, no audit row, if one is unset, blank or not valid UTF-8): `PHASE_B_AUDIT_HMAC_KEY` (secret, no default), `PHASE_B_JWT_AUDIENCE`, `PHASE_B_JWT_ISSUER`.
 - **Q3 – LLM call timeout:** `llm_call_timeout_seconds = 30` in `phase_b/config.py` (B4). B11 keeps `max_wall_clock_seconds = 45`.
 - **Q4 – O3 budget:** the tool server allows up to `lookup_max` (5) during the call. After the output, code checks `calls ≤ lookup_base + lookup_per_extra × (n_sub − 1)`. Over that → card `status = "error"`, logged.
 - **Q5 – Tenant settings:** B1 reads them from the published manifest (calendar, time zone, locale). No new table.
@@ -385,6 +385,8 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 - **D5:** live L6 proof pending. The second developer's machine has no standalone CLI sign-in; the owner runs live test 5 later on his machine with his own sign-in, and then pins the observed init tool list in that test.
 - **D6:** the recall list adds typo and reordered items (fixed before the run) and runs on the real `bge-small` model.
 - Also fixed from the review: the real permission callback is tested (S1); the in-call budget and quoting are tested (S2); the timeout bound is documented (S5); an undecodable token gives `malformed` (S9); limits moved to `config.py` and missing calendar settings fail closed (S10); closing tags are escaped with whitespace tolerance; reserved tenant, `not_yet_valid` and `bad_claim` reasons.
+- **Note on the lookup limit (owner deep review, 19 Dec):** the per-sub-question limit (`lookup_base + lookup_per_extra × (n_sub − 1)`) is checked after the call, in `b4_plan.plan`. During the call only the hard cap `lookup_max` (5) applies, through `ToolBudget`. The model can use up to 5 lookups before the post-call check turns an overrun into an error card.
+- **L6 live result (owner, 19 Dec):** init tools were exactly `["StructuredOutput","mcp__phase_b__get_dimension_values","mcp__phase_b__get_metric","mcp__phase_b__search_catalog"]`. Live test 5 now asserts this exact set (`==`).
 
 **Commit:** `Phase B step 4a: provider-agnostic LLM interface, SDK test adapter, B4 plan`
 
