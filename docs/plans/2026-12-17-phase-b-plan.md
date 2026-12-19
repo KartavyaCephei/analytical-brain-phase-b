@@ -565,6 +565,64 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 
 **Coverage addition (owner, 17 Dec):** `b10_shape.py` runs the 1 empty-result diagnostic query (counted toward `max_total_warehouse_statements_per_turn`) and builds the close-value suggestions. Tests: the diagnostic statement is counted; the suggestions come only from values the user may see.
 
+#### Step 4d detailed plan (approved by the owner, 19 Dec 2026; answers in section 7)
+
+**1. Scope**
+- `phase_b/flow/b10_shape.py`: per-card shaping of the run results:
+  - the shape type, read from the IR (spec 8.3);
+  - derived metrics with the sign rules (12.3);
+  - share before the Top N cut, plus the remainder row (12.2);
+  - gap fill and partial-period flags (12.4);
+  - the SQL grand total when the result is truncated;
+  - empty results: one diagnostic query and close-value suggestions.
+- `phase_b/flow/visuals.py`: the spec 10 rules. It turns shaped runs into `VisualSpec`, `TableSpec` and `overflow_tables`, with the dedupe key, the priority order, `max_kpi_cards_per_card = 4` and `max_charts_per_card = 3`.
+- Out of scope: the per-turn chart cap of 6 and the `HowMade` fill (4f); narrative and the B13 number check (4e); LangGraph wiring (4c); Babel number formatting of text (4e, 4f). 4d writes only code-built subtitles.
+
+**2. Files:** `b10_shape.py`, `visuals.py`, `tests/fixtures/world4d_*.py`, one `tests/test_step4d_*.py` per module.
+
+**3. Rules (from the spec)**
+- Shape from the IR: `compare` → comparison (see Q3); `share` → `share_of_total`; `rank` → `ranking`; `time_grain` → `time_series`; `dimensions` → `category_breakdown`, or `multi_dim_matrix` for 2 or more; otherwise `scalar`; 0 rows → `empty`.
+- Visuals:
+  - scalar → KPI card, never a 1-bar chart; a 1-row breakdown also becomes a KPI card;
+  - time series → line, several lines for a compare; partial buckets dashed;
+  - ranking or breakdown → `bar_h`, or grouped or diverging bars for deltas;
+  - share → donut or stacked bar only with 7 slices or fewer (remainder row included) and no negative value; otherwise `bar_h`;
+  - matrix or value list → table;
+  - empty or diagnostic → no chart.
+- Dedupe key: (shape, measure, dimension, time range). A ranking and a share on the same slice that the user both asked for are both kept.
+- Priority when a limit is hit: (1) the chart the user asked for, (2) trend or comparison, (3) top driver or variance, (4) share. The rest go to `overflow_tables`.
+- Derived metrics: `baseline == 0` → None, label "new (baseline was 0)". A negative baseline or a sign change → None, label "sign change". Never `Infinity%`.
+- Gap fill: a missing bucket is 0 for additive measures and NULL for ratios and snapshots, listed in `gap_filled_buckets`. The open trailing bucket goes in `partial_period_buckets`.
+- Empty result: exactly 1 diagnostic statement, counted toward `max_total_warehouse_statements_per_turn = 12`; suggestions only from values the user may see; status `empty`, no B12 call; empty, 0 and NULL are never mixed.
+
+**4. Tests that must fail first** (F-α and F-β)
+- 5 breakdowns → 3 charts plus 2 in overflow, no duplicates, 0 one-bar charts.
+- A negative share → `bar_h`, never a donut. 8 share slices → `bar_h`.
+- Partial buckets dashed; gap fill of 0 versus NULL by additivity.
+- Derived metrics with baseline 0, a negative baseline, and a sign change.
+- Share denominator before the Top N cut, plus the remainder row.
+- A truncated result carries a grand total; the grand-total statement is counted.
+- A 0-row result: `empty`, no B12, exactly 1 diagnostic statement, counted; suggestions never include a value the user may not see; suggestions respect the similarity floor.
+- KPI cap of 4.
+- `raw_id` dimensions keep their leading zeros.
+- Each subtitle holds the exact ISO dates, compare mode, share scope and `data_as_of`.
+- Cross-view Cases 1–3 against the B7 `dispatch` result, with fake rows.
+- B10 calls `calc` for every calculation it needs (a spy on the fake `calc`): no calculation code in B10.
+
+**5. Seams**
+- 4d gets `QueryRun` and engine rows through a protocol, plus a fake, as for `DistinctValuesSource` in 4b. The diagnostic and grand-total statements go through the same engine and gateway source, so 4d never opens its own warehouse connection.
+- Calculations go through a `calc` seam. Until 3c is merged, tests use a fake `calc`. B10 code against the real `calc.py` starts only after the owner says "3c merged".
+
+**6. Tiers:** haiku: reads and test runs. sonnet: tests, `visuals.py`, `b10_shape.py`. opus: diagnostic and grand-total statement counting, the policy filter on suggestions, the final review.
+
+**7. Owner answers (19 Dec 2026)**
+- Q1: `calc.py` is built in step 3c. B10 calls `calc.py` for the sign rules, share before Top N plus the remainder, gap fill and partial periods. B10 never duplicates it.
+- Q2: cross-view visuals are in 4d, against the B7 `dispatch` result (and the 3c `crossview.py` output once merged), tested with fake rows.
+- Q3: approved. A compare over time → `time_series` with 2 series; a compare on a breakdown → `category_breakdown` with grouped or diverging bars; a scalar compare → KPI cards plus derived ops. No contract change.
+- Q4: approved. One grand-total statement, counted in the limit of 12.
+- Q5: approved. Close values come from the S2 value index with the policy predicates and a pg_trgm similarity floor set in config; the 3b live lookup is the fallback.
+- Q6: approved. ISO dates in 4d; locale formatting in 4f.
+
 **Commit:** `Phase B step 4d: result shapes and deterministic visual rules`
 
 ### 4e: B12 narrate and B13 check
@@ -577,6 +635,31 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 - the summary is removed after a failed retry;
 - follow-ups contain only allowlisted member ids;
 - the narrative is ≤ 180 tokens.
+
+#### Step 4e detailed plan (owner: "after 4d go straight to 4e", 19 Dec 2026; questions in section 6)
+
+**1. Scope**
+- `phase_b/flow/b12_narrate.py`: one LLM call per data or why card (spec 9.1), and the turn summary (only with 2 or more related data cards; input only B13-verified headlines). No call for `empty`, `distinct_values`, acknowledgment or `catalog_overview` from code. Warehouse strings go in as quoted, untrusted data (SEC-13).
+- `phase_b/flow/b13_check.py`: code only (spec 9.3). It checks every number in a card's text against that card's rows, `derived_metrics` and `grand_total`, with Babel + `LocaleConfig` normalisation, `compact_scales`, the tolerance rule, the unit-symbol rule and `raw_id` text compare.
+- Retry flow: B13 fails → one B12 retry → if it fails again, the card shows visuals and tables only, with `narrative_notice`. A failed summary is removed after one retry.
+- Follow-ups (9.2): built by code only, from member ids the user may see (allowed views, measures, dimensions, minus `column_blocks`). B12 may return member ids; code checks them against the allowlist and writes the text. No dimension values. Free-text follow-ups are never shown.
+- Out of scope: the answer envelope and per-turn chart cap (4f), LangGraph wiring (4c).
+
+**2. Files:** `b12_narrate.py`, `b13_check.py`, `tests/fixtures/world4e_*.py`, `tests/test_step4e_b12_narrate.py`, `tests/test_step4e_b13_check.py`.
+
+**3. Tests that must fail first** (F-α and F-β; fake LLM, no network)
+- B13: card 2's number in card 1's text fails; tolerance examples ("1.2 M" vs 1,150,000–1,249,999; "12.35%" vs 0.12345–0.12355) pass at the edges and fail just outside; `180 m` with `m` = the measure's unit is read as 180 of that unit, not 180 million; `raw_id` leading zeros compared as text; years, dates and numbers from the question are not checked; a `None` derived value must be stated with its `derived_labels` text, a number there fails; Babel locale decimal and group separators (a non-en locale in one fixture).
+- B12: one call per card; no call for `empty`, `distinct_values`, acknowledgment; data card narrative ≤ `max_narrative_tokens_per_card` (180), why card ≤ `max_why_narrative_tokens` (250); narration unchanged by a prompt-injection string in warehouse data (the string reaches the prompt only inside the data quote); the prompt never contains rows a visual already shows beyond the headline values (spec 9.1, check against the plan's chosen input); follow-ups contain only allowlisted member ids, never dimension values, never LLM free text; retry once on B13 failure, then `narrative_notice` with no narrative; the summary only for 2 or more related data cards, input only verified headlines, removed after a failed retry.
+
+**4. Seams:** the LLM through the existing `phase_b/llm` protocol and `fake_adapter.py` (as B4). B12 takes the B10 `ShapedRun`s and the visuals result of a card. B13 is a pure function.
+
+**5. Tiers:** haiku: reads, runs. sonnet: tests, `b12_narrate.py`, `b13_check.py`. opus: B13 tolerance and number parsing (correctness hotspot), the prompt-injection handling, the final review.
+
+**6. Questions for the owner**
+- Q1: B12's structured output (narrative, headline, follow-up member ids) is a new Pydantic model. Proposal: keep it local in `b12_narrate.py`, not in `phase_b/contracts`. OK?
+- Q2: token count for the 180 / 250 limits. Proposal: count with the same tokenizer helper the project already uses for budgets, or a word-based estimate if there is none; over the limit counts as a B13-style failure (one retry, then `narrative_notice`).
+- Q3: the `narrative_notice` text. Proposal: one code constant, client-neutral, e.g. "The summary could not be checked against the data, so only the charts and tables are shown."
+- Q4: a number in the text that matches no source but equals a number in the question (e.g. "top 5"): not checked, per 9.3. Proposal: also skip ordinals and counts that equal a Top N or `rank.limit` of the card's IR.
 
 **Commit:** `Phase B step 4e: short narration and scoped number check`
 
@@ -599,6 +682,11 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
 - Tests: (a) a 2-question parallel turn with a verified `turn_summary` and 2 verdict ids; (b) the broad single question (3 runs → 1 KPI card + 2 charts, narrative ≤ 180 tokens, subtitles and `how_made` filled); (c) B12 narration is unchanged by a prompt-injection string in warehouse data; (d) 3 cards with 3 charts each → 6 charts kept, 3 in `overflow_tables`.
 
 **Accepted repeated grain rows (spec §16 amendment 8):** `HowMade` discloses every dataset of the answer that declares `accepted_repeated_grain_rows`: "includes N rows that share a grain key with another row, kept as stored". Test: an answer on such a dataset carries the disclosure with the declared N; an answer on a dataset without the field carries none.
+
+**Dropped filters in HowMade (owner, 19 Dec 2026):** when B6 drops an unmatched filter value or a whole filter, `HowMade` says so in plain words, e.g. "`<value>` was not found and was left out". Unknown and hidden values get the same text (no existence oracle; no audit difference is visible to the user). Test: an unknown value and a hidden value at the same spot give byte-identical HowMade text; the text names only the value the user typed, never a stored value.
+- Open (owner): `HowMade` (frozen contract) has no field for this. Proposal: a contract amendment that adds `filters_dropped: list[str] = []`. The alternative is a line in `filters_applied`, with no contract change. Also confirm which B6 outcome drops a value: today B6 returns `no_match` per value, and nothing drops it yet.
+
+**Mixed-view refusal card (owner, 19 Dec 2026, review finding F2):** a role with no grant entry sees the ungoverned members of a view whose datasets are partly governed, but rls refuses every query on that view. The 4f refusal card must explain: "this view includes data you do not have access to".
 
 **Trace write rule (owner, 17 Dec):** `trace_turn` and `trace_span` are insert-once. `phase_b_app` has only SELECT and INSERT on them. A span is written once, when its step completes, with its final status. It is never updated later. Test: an UPDATE on a trace row as `phase_b_app` raises `InsufficientPrivilege`.
 

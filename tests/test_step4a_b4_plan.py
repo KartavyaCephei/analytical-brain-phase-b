@@ -313,12 +313,15 @@ def test_b4_wrappers_escape_closing_tags_like_tool_output():
     assert r.status == "ok"
     up = spy.kwargs["user_prompt"]
     assert up.count("</question>") == 1 and up.count("</context_data>") == 2
-    assert "<\\/question>" in up and "<\\/context_data>" in up   # single backslash, as tools.py
-    assert "<\\\\/" not in up
+    # step 4e fix F1: one shared quote (phase_b/llm/quote.py) escapes every "<" / ">" as a JSON
+    # \\u escape (was "<\\/tag>", which left other tag forms through)
+    assert "\\u003c/question \\u003e" in up and "\\u003c/QUESTION\\u003e" in up
+    assert "\\u003c/context_data \\u003e" in up and "\\u003c/ context_data\\t\\u003e" in up
+    assert "<\\/" not in up
     for bad in ("</question >", "</QUESTION>", "</context_data >", "</ context_data\t>"):
         assert bad not in up, bad
     # tools.py uses the same style
-    assert "<\\/tool_data>" in quote_tool_output({"v": "</tool_data>"})
+    assert "\\u003c/tool_data\\u003e" in quote_tool_output({"v": "</tool_data>"})
 
 
 # ---------- D3: get_metric returns no expression, table or column names ----------

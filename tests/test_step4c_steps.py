@@ -78,8 +78,8 @@ def test_protocol_names_and_methods_exist():
     for fake, method in [("FakeShape", "shape"), ("FakeNarrate", "narrate"), ("FakeAnswer", "build")]:
         assert inspect.iscoroutinefunction(getattr(getattr(s, fake)(), method)), fake     # these three are async
     assert not inspect.iscoroutinefunction(s.FakeNumberCheck().check)
-    assert list(inspect.signature(s.FakeShape().shape).parameters) == ["ctx", "gctx", "run", "rows", "columns"]
-    assert list(inspect.signature(s.FakeNarrate().narrate).parameters) == ["ctx", "card", "runs"]
+    assert list(inspect.signature(s.FakeShape().shape).parameters) == ["ctx", "gctx", "run", "rows", "columns", "resolved"]
+    assert list(inspect.signature(s.FakeNarrate().narrate).parameters) == ["ctx", "card", "runs", "shaped"]
     span = inspect.signature(s.ListTraceSink().span).parameters
     for name in ("tenant_id", "turn_id", "step", "sub_question_id", "run_id"):
         assert name in span, name
@@ -100,19 +100,19 @@ def test_narration_defaults_and_frozen():
 def test_fake_shape_scalar_for_one_row_without_dimension_else_breakdown():
     s = _steps()
     scalar = asyncio.run(s.FakeShape().shape(
-        None, None, _run_of(ir=IRv1(view="view_a", measures=[MEASURE], time=TimeRange(kind="all_time"))), [(5,)], ["c"]))
+        None, None, _run_of(ir=IRv1(view="view_a", measures=[MEASURE], time=TimeRange(kind="all_time"))), [(5,)], ["c"])).run
     assert scalar.shape == "scalar" and scalar.rows_meta.row_count == 1
     assert scalar.rows_meta.truncated is False and scalar.rows_meta.grand_total is None
     ir = IRv1(view="view_a", measures=[MEASURE], dimensions=["events_a.region_code"], time=TimeRange(kind="all_time"))
-    many = asyncio.run(s.FakeShape().shape(None, None, _run_of(ir=ir), [("a", 1), ("b", 2)], ["d", "c"]))
+    many = asyncio.run(s.FakeShape().shape(None, None, _run_of(ir=ir), [("a", 1), ("b", 2)], ["d", "c"])).run
     assert many.shape == "category_breakdown" and many.rows_meta.row_count == 2
 
 
 def test_other_fakes_do_nothing_but_record():
     s = _steps()
-    nar = asyncio.run(s.FakeNarrate().narrate(None, _card(), []))
+    nar = asyncio.run(s.FakeNarrate().narrate(None, _card(), [], {}))
     assert isinstance(nar, s.Narration) and nar.text is None and nar.llm_calls == 0
-    assert s.FakeNumberCheck().check("text", []) is True
+    assert s.FakeNumberCheck().check(None, "text", [], {}) is True
     resp = asyncio.run(s.FakeAnswer().build(ctx=None, turn_id="t", trace_id="x", cards=[_card()], runs_by_card={},
                                             overflow_clauses=["c"], metrics=_metrics()))
     assert isinstance(resp, TurnResponse) and resp.turn_id == "t" and resp.trace_id == "x"
@@ -176,19 +176,19 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
     session, trace = s.MemorySessionStore(), s.ListTraceSink()
 
     class Shape(s.FakeShape):
-        async def shape(self, ctx, gctx, run, rows, columns):
+        async def shape(self, ctx, gctx, run, rows, columns, resolved=None):
             events.append("shape")
-            return await super().shape(ctx, gctx, run, rows, columns)
+            return await super().shape(ctx, gctx, run, rows, columns, resolved)
 
     class Narrate(s.FakeNarrate):
-        async def narrate(self, ctx, card, runs):
+        async def narrate(self, ctx, card, runs, shaped):
             events.append("narrate")
-            return await super().narrate(ctx, card, runs)
+            return await super().narrate(ctx, card, runs, shaped)
 
     class Check(s.FakeNumberCheck):
-        def check(self, narrative, runs):
+        def check(self, ctx, narrative, runs, shaped):
             events.append("number_check")
-            return super().check(narrative, runs)
+            return super().check(ctx, narrative, runs, shaped)
 
     class Answer(s.FakeAnswer):
         async def build(self, **kw):
@@ -206,7 +206,8 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
         public_key=world.public_key, store_connect=lambda: connect.connect_app(world.pb_db), engine=world.engine,
         llm=world.llm, embed_fn=fake_embed, live_for=lambda ctx, gctx: StubLiveLookup(),
         distinct_for=lambda ctx, gctx: _Distinct(),
-        shape=Shape(), narrate=Narrate(), number_check=Check(), answer=answer, session=saver, trace=trace)
+        shape=Shape(), card_visuals=s.FakeCardVisuals(), narrate=Narrate(), number_check=Check(),
+        answer=answer, session=saver, trace=trace)
     session_id = f"sess_{uuid.uuid4().hex[:8]}"
     response = asyncio.run(turn.run_turn(world.token, "What is measure_b in total?", session_id, deps=deps))
 

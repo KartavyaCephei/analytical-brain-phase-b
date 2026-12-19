@@ -1,15 +1,20 @@
 """Typed Protocols for the parts built after 4c (4d shape, 4e narrate and number check, 4f answer,
 session, trace) and minimal fakes used by tests and by 4c. The fakes hold no business logic.
-These signatures are the contract for 4d, 4e and 4f. Synthetic names only."""
+These signatures are the contract for 4d, 4e and 4f. Synthetic names only.
+
+Result rows live only in memory for one turn: ShapeStep returns them inside a ShapedRun, and turn.py passes the
+card's `shaped` map (run_id -> ShapedRun) to CardVisualsStep, NarrateStep and NumberCheckStep. They are never
+given to the SessionStore or the TraceSink."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Mapping, Protocol, runtime_checkable
 
 from phase_b.contracts.plan import PlanOutput
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.b6_resolve import ResolvedIR
 
 if TYPE_CHECKING:
     from phase_b.gateway.gateway import GatewayContext
@@ -25,26 +30,58 @@ class Narration:
     cost_usd: float = 0.0
 
 
+@dataclass(frozen=True)
+class ShapedRun:
+    """One run after B10 (4d): the run, its rows as dicts (column -> value) and the facts the visuals and B12
+    need. Held in memory for one turn only; never stored in S4 or written to traces."""
+    run: QueryRun
+    rows: list[dict]
+    subtitle: str
+    measure_label: str
+    unit: str | None
+    dimension_label: str | None
+    display_formats: dict[str, str] = field(default_factory=dict)
+    asked_for: bool = False
+    suggestions: list[str] = field(default_factory=list)
+    message: str | None = None
+    narrate: bool = True
+    notices: list[str] = field(default_factory=list)
+    aux_runs: list[QueryRun] = field(default_factory=list)
+
+
 @runtime_checkable
 class ShapeStep(Protocol):
     """Implemented by 4d (B10). Async and non-blocking: await only. It may run warehouse
-    statements (grand total, SEC-9 denominator) only through `gctx`, so every statement
-    carries the turn id and counts in the per-turn cap."""
+    statements (grand total, SEC-9 denominator, the empty-result diagnostic) only through `gctx`, so every
+    statement carries the turn id and counts in the per-turn cap. `resolved` is the B6 ResolvedIR of the run
+    (tz, today, time range, compare); turn.py always passes it (owner decision, 19 Dec 2026)."""
     async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
-                    rows: list[tuple], columns: list[str]) -> QueryRun: ...
+                    rows: list[tuple], columns: list[str],
+                    resolved: ResolvedIR | None = None) -> ShapedRun: ...
+
+
+@runtime_checkable
+class CardVisualsStep(Protocol):
+    """Implemented by 4d (visuals). Sync, code only: no LLM, no warehouse, no blocking I/O. Called once per
+    ok / partial / empty card, before narrate. Returns the card with kpi_cards, charts, tables and
+    overflow_tables filled from the card's shaped runs."""
+    def build(self, ctx: LoadedContext, card: AnswerCard, shaped: Mapping[str, ShapedRun]) -> AnswerCard: ...
 
 
 @runtime_checkable
 class NarrateStep(Protocol):
     """Implemented by 4e (B12). Async, non-blocking. It may call the LLM; every call must be
     reported in the returned Narration (calls, tokens, cost). No warehouse access."""
-    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun]) -> Narration: ...
+    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun],
+                      shaped: Mapping[str, ShapedRun]) -> Narration: ...
 
 
 @runtime_checkable
 class NumberCheckStep(Protocol):
-    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O."""
-    def check(self, narrative: str | None, runs: list[QueryRun]) -> bool: ...
+    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O. `ctx` is the turn's
+    LoadedContext: numbers are parsed with the tenant locale (owner Q1, 19 Dec 2026)."""
+    def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
+              shaped: Mapping[str, ShapedRun]) -> bool: ...
 
 
 @runtime_checkable
@@ -75,20 +112,31 @@ class TraceSink(Protocol):
 
 class FakeShape:
     async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
-                    rows: list[tuple], columns: list[str]) -> QueryRun:
+                    rows: list[tuple], columns: list[str],
+                    resolved: ResolvedIR | None = None) -> ShapedRun:
         scalar = len(rows) == 1 and not (run.ir is not None and run.ir.dimensions)
-        return run.model_copy(update={
+        shaped = run.model_copy(update={
             "shape": "scalar" if scalar else "category_breakdown",
             "rows_meta": RowsMeta(row_count=len(rows), truncated=False, grand_total=None)})
+        measure = run.ir.measures[0].split(".", 1)[-1] if run.ir is not None and run.ir.measures else ""
+        return ShapedRun(run=shaped, rows=[dict(zip(columns, r)) for r in rows], subtitle="",
+                         measure_label=measure, unit=None, dimension_label=None)
+
+
+class FakeCardVisuals:
+    def build(self, ctx: LoadedContext, card: AnswerCard, shaped: Mapping[str, ShapedRun]) -> AnswerCard:
+        return card
 
 
 class FakeNarrate:
-    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun]) -> Narration:
+    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun],
+                      shaped: Mapping[str, ShapedRun]) -> Narration:
         return Narration(text=None)
 
 
 class FakeNumberCheck:
-    def check(self, narrative: str | None, runs: list[QueryRun]) -> bool:
+    def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
+              shaped: Mapping[str, ShapedRun]) -> bool:
         return True
 
 
