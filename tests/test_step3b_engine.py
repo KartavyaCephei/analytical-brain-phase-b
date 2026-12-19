@@ -268,7 +268,9 @@ def test_weeks_start_on_sunday_for_the_beta_tenant_and_on_monday_for_alpha(beta,
     assert got == expected and got
     assert {d.isoweekday() for d in got} == {7}                    # every bucket starts on a Sunday
     cq = eng.compile(ir, user(tenant, "role_b2"), ctx(tenant))
-    assert "interval '1 day'" in cq.cube_sql and "Etc/GMT-3" in cq.cube_sql
+    # Step 4c: a Date column is never shifted by a time zone (a west/east zone would move Date rows to the
+    # neighbouring day); the Sunday shift stays and the data checks above prove the buckets
+    assert "interval '1 day'" in cq.cube_sql and "Etc/GMT-3" not in cq.cube_sql
     eng_a, tenant_a = alpha
     mon = RUN(eng_a.run(_ir(measures=["events_a.measure_b"], time_grain="week"), user(tenant_a, "role_all"),
                         ctx(tenant_a)))

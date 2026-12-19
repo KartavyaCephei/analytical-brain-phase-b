@@ -3,11 +3,20 @@
 compile: IR -> Cube query (translate) -> security context (rls.py: fails closed) -> POST /v1/sql through the ONE
 choke point that sets cache=no-cache (client.py) -> the SEC-3 AST check on Cube's SQL (sql_checks.py) -> the
 gateway's bind form (bind.py).
-run: compile, then the gateway (SEC-12: Cube never runs a data query; every statement passes the gateway)."""
+run: compile, then the gateway (SEC-12: Cube never runs a data query; every statement passes the gateway).
+
+Event loops (step 4c, B1): the Gateway's B9 asyncio.Semaphore is bound to the first event loop that waits on it, so
+one Gateway must never serve two loops. The engine keeps ONE Gateway PER EVENT LOOP (`LoopGateways`). Every per-loop
+Gateway reuses the runner (one shared RunnerPool) and the store of the Gateway given to the engine; no pool is made
+per loop. The map is per engine (not process-global): two engines on two warehouses never share a Gateway."""
 from __future__ import annotations
 
 import asyncio
 import re
+import threading
+import weakref
+from collections.abc import Callable
+
 import sqlglot
 
 from phase_b.contracts.ir import IRv1
@@ -35,10 +44,45 @@ class EngineRefusal(Exception):
         self.status, self.code, self.detail = status, code, detail
 
 
+class LoopGateways:
+    """The engine's gateway: one Gateway per running event loop. `run` has the Gateway signature.
+
+    `base` is a Gateway (its runner, store and clock are reused by the Gateway of every other loop; the first loop
+    that asks gets `base` itself) or a factory that returns a new Gateway on the SHARED runner. Entries of closed loops
+    are dropped on every call; that only forgets the Gateway object, the shared runner is never closed here."""
+
+    def __init__(self, base: Gateway | Callable[[], Gateway]):
+        if isinstance(base, Gateway):
+            first: Gateway | None = base
+            self._make = lambda: Gateway(base._runner, base._store_connect, now=base._now)
+        elif callable(base):
+            first, self._make = None, base
+        else:
+            raise TypeError("gateway must be a Gateway or a factory of Gateways")
+        self._first = first
+        self._lock = threading.Lock()
+        self._by_loop: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Gateway] = weakref.WeakKeyDictionary()
+
+    def current(self) -> Gateway:
+        """The Gateway of the running loop (made once per loop)."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            for old in [lp for lp in list(self._by_loop.keys()) if lp.is_closed()]:
+                self._by_loop.pop(old, None)       # its semaphore holds the loop: weak keys alone never free it
+            gw = self._by_loop.get(loop)
+            if gw is None:
+                gw, self._first = (self._first, None) if self._first is not None else (self._make(), None)
+                self._by_loop[loop] = gw
+            return gw
+
+    async def run(self, sql: str, params, ctx: GatewayContext, **kw):
+        return await self.current().run(sql, params, ctx, **kw)
+
+
 class CubeEngine:
-    def __init__(self, process: CubeProcess, gateway: Gateway):
+    def __init__(self, process: CubeProcess, gateway: Gateway | Callable[[], Gateway]):
         self._proc = process
-        self._gateway = gateway
+        self._gateway = LoopGateways(gateway)
         self.client = CubeClient(process)
         self.dialect = _DIALECT[process.engine]
         self._models: dict[tuple[str, int], dict] = {}

@@ -11,8 +11,8 @@ from typing import Literal
 from psycopg.types.json import Jsonb
 
 # owner Q2 (step 4b): the event names
-Event = Literal["policy_denied", "clarify_mismatch"]
-EVENTS: frozenset[str] = frozenset({"policy_denied", "clarify_mismatch"})
+Event = Literal["policy_denied", "clarify_mismatch", "session_owner_mismatch"]
+EVENTS: frozenset[str] = frozenset({"policy_denied", "clarify_mismatch", "session_owner_mismatch"})
 
 
 def write_event(conn, tenant_id: str, user_id: str | None, event: Event, payload: dict) -> None:

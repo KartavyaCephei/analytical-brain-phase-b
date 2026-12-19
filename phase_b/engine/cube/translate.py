@@ -482,6 +482,12 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     if ir.limit is not None:
         q["limit"] = ir.limit
     tz = timezone or info.views[view].ext.timezone or tenant.calendar.timezone
+    # A Date column has no time of day: the range is already LOCAL calendar dates (resolve_range used the user or
+    # tenant zone for "today"), so Cube must not shift it again. Zone conversion stays for timestamp columns.
+    time_members = {time_dim} if "timeDimensions" in q else set()
+    time_members |= {f.member for f in ir.filters if _is_time_member(info, f.member)}
+    if time_members and all(str(info.field_datatype(m) or "").lower() == "date" for m in time_members):
+        tz = "UTC"
     if tz and tz != "UTC":
         q["timezone"] = tz
     return q

@@ -7,11 +7,20 @@ the gateway takes min(per_query_timeout_seconds, ctx.warehouse_policy.statement_
 passes a context whose policy timeout is min(existing, live_lookup_timeout_seconds). No 3a code changes.
 
 The protocol is synchronous and carries no context: the GatewayContext (tenant, user, turn, model version) is
-bound when the object is built, one per turn."""
+bound when the object is built, one per turn.
+
+Inside a turn (step 4c, B1/B2) build it with `live_for(engine)(ctx, gctx)` ON the turn's event loop: the lookup is
+then bound to that loop and to the turn's GatewayContext (server turn_id, B1 policy_hash, shared statement count).
+A sync `lookup` from a worker thread (B4 tool handler, B5 detector) runs `alookup` ON THE TURN'S LOOP
+(run_coroutine_threadsafe) and waits; it never starts a second loop, so the B9 semaphore of the loop's Gateway bounds
+it too. A sync call on the loop's own thread is refused (it would block the loop it waits for).
+Without a bound loop (standalone use, tests) `lookup` keeps its old behaviour: its own asyncio.run."""
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from phase_b.config import LIMITS
@@ -24,8 +33,9 @@ from phase_b.index import policy
 
 
 class CubeLiveLookup:
-    def __init__(self, engine: CubeEngine, ctx: GatewayContext):
+    def __init__(self, engine: CubeEngine, ctx: GatewayContext, *, loop: asyncio.AbstractEventLoop | None = None):
         self._engine = engine
+        self._loop = loop
         self._ctx = dataclasses.replace(
             ctx, warehouse_policy=ctx.warehouse_policy.model_copy(update={
                 "statement_timeout_seconds": min(ctx.warehouse_policy.statement_timeout_seconds,
@@ -59,9 +69,43 @@ class CubeLiveLookup:
         return values[:LIMITS.live_lookup_limit]
 
     def lookup(self, dimension_id: str, search_term: str, user: UserContext) -> list[str]:
+        if self._loop is not None:
+            return self._on_bound_loop(dimension_id, search_term, user)
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(self.alookup(dimension_id, search_term, user))
         with ThreadPoolExecutor(max_workers=1) as pool:      # called inside a running loop: own loop in a thread
             return pool.submit(asyncio.run, self.alookup(dimension_id, search_term, user)).result()
+
+    def _on_bound_loop(self, dimension_id: str, search_term: str, user: UserContext) -> list[str]:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            raise RuntimeError("a bound live lookup cannot block its own event loop: await alookup")
+        coro = self.alookup(dimension_id, search_term, user)
+        try:
+            fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        except RuntimeError:            # the turn's loop is closed (a late tool thread): nothing runs
+            coro.close()
+            raise
+        try:
+            return fut.result(timeout=LOOKUP_WAIT_SECONDS)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            raise
+
+
+# The longest a worker thread waits for a lookup on the turn's loop: every view of the dimension may run one
+# statement (each bounded by the gateway timeout); the B4 tool adapter has its own shorter limit on top.
+LOOKUP_WAIT_SECONDS = 4 * LIMITS.per_query_timeout_seconds
+
+
+def live_for(engine: CubeEngine) -> Callable[[object, GatewayContext], CubeLiveLookup]:
+    """The TurnDeps.live_for factory. Call the result on the turn's event loop with the turn's LoadedContext and
+    GatewayContext: the lookup carries the server turn_id and B1's policy_hash and runs on that loop."""
+    def make(ctx, gctx: GatewayContext) -> CubeLiveLookup:
+        return CubeLiveLookup(engine, gctx, loop=asyncio.get_running_loop())
+    return make
