@@ -2,11 +2,17 @@
 section 5). The first failure wins; one card never blocks a sibling.
 
 1. policy (index/policy.py, per side, SEC-14) -> policy_denied + one security_audit row (SEC-8).
-   explain_members and distinct_values (owner decisions 7, 1, 3): an id that is not in the model
-   is a quiet not_covered no_matching_member (no audit row, raised after step 2); a known member
-   the user may not see is policy_denied + audit (known ids only). Both give the same text.
+   Every path (owner decisions 7, 1, 3; fix-branch answer 1 "quiet everywhere for unknown
+   ids"): data plan sides (filters, compare filters, combine), clarify option patches (on
+   clarify_base), resumed cards, explain_members, distinct_values. An id that is not in the
+   model is a quiet not_covered no_matching_member (no audit row, returned after step 2); a
+   known view or member the user may not see is policy_denied + audit (known ids only). Both
+   give the same text and the same refused sides (denied_sides).
    Note for 4f: map both results to the same user card; policy_denied shows only in audit/logs.
-2. PII `hide` in dimensions, filters, distinct_values -> policy_denied + one audit row (Q6)
+2. PII `hide` in dimensions, filters, distinct_values -> policy_denied + one audit row (Q6);
+   the text is routes.PII_TEXT, shared by every PII refusal (fix-branch answer 2). With an
+   unknown id in the same card the user sees what a hidden id at that spot gives (step 1 text
+   and sides; no existence oracle); the audit row stays pii_hidden with known ids only.
 3. deferred features used at question time -> not_covered deferred_feature (4.4)
 4. contract gaps the Pydantic validators miss (incl. a distinct_values dimension that is not
    a dimension or time dimension) -> error (logged); shared_dimensions vs the dispatch
@@ -33,14 +39,14 @@ from phase_b.db import connect
 from phase_b.flow import security_audit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b5_clarify import merge_patch
-from phase_b.flow.routes import DISTINCT_REFUSED_TEXT, NO_DEFINITION_TEXT
+from phase_b.flow.routes import DISTINCT_REFUSED_TEXT, NO_DEFINITION_TEXT, PII_TEXT
 from phase_b.index import policy
 
 log = logging.getLogger("phase_b.b7")
 
 # short code texts for the card (owner Q6); no member or value names (no existence oracle)
 POLICY_TEXT = "Not available: this question uses a view or field you have no access to."
-PII_TEXT = "Not available: this field holds private data. It cannot be shown, listed or filtered."
+# PII_TEXT (every PII refusal, owner answer 2): imported from routes above, defined once there
 # explain refusals (unknown or hidden member): the same text as the explain route card
 EXPLAIN_REFUSED_TEXT = NO_DEFINITION_TEXT
 # distinct_values refusals (unknown or hidden view / member): DISTINCT_REFUSED_TEXT, imported
@@ -150,32 +156,41 @@ def _is_plain_field(info: policy.ModelInfo, m: str) -> bool:
 
 
 # ---------------------------------------------------------------- 1 + 2: policy and PII
-def _deny(conn, ctx: LoadedContext, sq, turn_id, code, text, sides, members, views):
+def _deny(conn, ctx: LoadedContext, sq, turn_id, code, text, sides, members, views,
+          shown_sides=None):
+    """One policy_denied audit row (known ids, denied sides) and the refusal. `shown_sides`: the
+    sides the user sees refused (default: `sides`); it may add sides with an unknown id."""
     info = policy.get_model(ctx.manifest)
+    shown = sides if shown_sides is None else shown_sides
     known = sorted({m for m in members if info.is_field(m) or info.is_metric(m)
                     or m in info.kinds})
     # sub_question_id is an untrusted LLM string: store only its hash (as B5 does for state ids)
     payload = {"code": code, "turn_id": turn_id,
                "sub_question_id_sha256": hashlib.sha256(sq.sub_question_id.encode()).hexdigest(),
-               "denied_sides": sorted(set(sides)), "members": known,
+               # plan sides only: a dv / explain / clarify-patch ref has no side (None), which
+               # must not reach sorted() next to ints (that raised before the audit row)
+               "denied_sides": sorted({s for s in sides if s is not None}), "members": known,
                "views": sorted({v for v in views if v in info.views})}
     with connect.tenant_scope(conn, ctx.tenant_id):
         security_audit.write_event(conn, ctx.tenant_id, ctx.user.user_id, "policy_denied",
                                    payload)
     log.warning("b7 policy_denied: %s", code)
     raise _Stop(ValidateResult("policy_denied", code, text,
-                               denied_sides=tuple(sorted({s for s in sides if s is not None}))))
+                               denied_sides=tuple(sorted({s for s in shown if s is not None}))))
 
 
 def _known(info: policy.ModelInfo, m: str) -> bool:
     return info.is_field(m) or info.is_metric(m) or m in info.kinds
 
 
-def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs) -> str | None:
-    """Deny (one audit row) a view or member the user may not see. Owner decisions 7 and 3: in
-    explain_members and distinct_values, an id that is not in the model is not denied here; the
-    return value is then the text of the quiet refusal, raised by the caller after the PII check
-    (a hidden or PII member next to an unknown one is still audited). None = nothing unknown."""
+def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs
+                  ) -> ValidateResult | None:
+    """Deny (one audit row) a view or member the user may not see. Owner decisions 7, 3 and
+    answer 1 (fix branch): on every path (data plan sides, clarify patches, explain_members,
+    distinct_values) an id that is not in the model is not denied here; the return value is then
+    the quiet refusal (not_covered no_matching_member, the same text and refused sides as a
+    hidden id on that path), returned by the caller after the PII check (a hidden or PII member
+    next to an unknown one is still audited). None = nothing unknown."""
     user = ctx.user
     views_ok = policy.allowed_views(info, user)
     mv = policy.member_views(info, user)
@@ -190,13 +205,23 @@ def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs) -> st
             return acc.kind != "DENIED" and r.member not in acc.blocked
         return view in mv.get(r.member, [])
 
+    # data plans, clarify option patches (on clarify_base) and resumed cards (owner answer 1, fix
+    # branch): the same rule. An id that is not in the model is quiet (its side is still refused,
+    # so the user sees the same card); a known view or member the user may not see is denied.
+    # With a view not in the model, a known member is hidden when no allowed view shows it.
+    plan_unknown: list[int | None] = []
     for view, refs, side in plan_refs:
-        if view not in views_ok:
+        if view in info.views and view not in views_ok:
             bad_views.append(view)
             sides.append(side)
             continue
+        if view not in info.views:
+            plan_unknown.append(side)
         for r in refs:
-            if not ok_in_view(r, view):
+            if not _known(info, r.member):
+                plan_unknown.append(side)
+            elif not (ok_in_view(r, view) if view in info.views else
+                      any(ok_in_view(r, v) for v in views_ok)):
                 bad_members.append(r.member)
                 sides.append(side)
     plan_bad = bool(bad_views or bad_members)
@@ -236,17 +261,33 @@ def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs) -> st
             continue
         bad_members.append(m)
         sides.append(None)
+    # the sides the user sees refused: hidden and unknown alike (no existence oracle); the audit
+    # row lists only the sides with a hidden id
+    shown_sides = {s for s in sides + plan_unknown if s is not None}
     if bad_views or bad_members:
         code = "view_not_allowed" if bad_views else "member_not_allowed"
-        text = POLICY_TEXT if plan_bad else (DISTINCT_REFUSED_TEXT if dv_bad
-                                             else EXPLAIN_REFUSED_TEXT)
-        _deny(conn, ctx, sq, turn_id, code, text, sides, bad_members, bad_views + explain_views)
+        text = POLICY_TEXT if plan_bad or plan_unknown else (
+            # an unknown dv id must pick the dv text, as a hidden one does (no existence oracle)
+            DISTINCT_REFUSED_TEXT if dv_bad or dv_unknown else EXPLAIN_REFUSED_TEXT)
+        _deny(conn, ctx, sq, turn_id, code, text, sides, bad_members, bad_views + explain_views,
+              shown_sides)
+    sides_t = tuple(sorted(shown_sides))
+    if plan_unknown:
+        return ValidateResult("not_covered", "no_matching_member", POLICY_TEXT,
+                              denied_sides=sides_t)
     if dv_unknown:
-        return DISTINCT_REFUSED_TEXT
-    return EXPLAIN_REFUSED_TEXT if ex_unknown else None
+        return ValidateResult("not_covered", "no_matching_member", DISTINCT_REFUSED_TEXT)
+    if ex_unknown:
+        return ValidateResult("not_covered", "no_matching_member", EXPLAIN_REFUSED_TEXT)
+    return None
 
 
-def _check_pii(conn, ctx, sq, turn_id, info, plan_refs) -> None:
+def _check_pii(conn, ctx, sq, turn_id, info, plan_refs,
+               quiet: ValidateResult | None = None) -> None:
+    """Deny (one pii_hidden audit row, known ids only) a `pii: hide` member. `quiet`: the quiet
+    refusal of an unknown id in the same card (step 1). No existence oracle: a hidden id at that
+    spot stops at step 1 with the path's policy text and its own sides, so with an unknown id the
+    user sees that same text and those same sides (the audit row still records the PII hit)."""
     hits, sides = [], []
     for _view, refs, side in plan_refs:
         for r in refs:
@@ -255,7 +296,11 @@ def _check_pii(conn, ctx, sq, turn_id, info, plan_refs) -> None:
                 hits.append(r.member)
                 sides.append(side)
     if hits:
-        _deny(conn, ctx, sq, turn_id, "pii_hidden", PII_TEXT, sides, hits, [])
+        if quiet is None:
+            _deny(conn, ctx, sq, turn_id, "pii_hidden", PII_TEXT, sides, hits, [])
+        else:
+            _deny(conn, ctx, sq, turn_id, "pii_hidden", quiet.detail, sides, hits, [],
+                  quiet.denied_sides)
 
 
 # ---------------------------------------------------------------- 3: deferred
@@ -475,9 +520,9 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
         quiet = _check_policy(conn, ctx, sq, turn_id, info, plan_refs + patch_refs,
                               sq.explain_members, dv_refs)
         plan_refs += ([(dv_refs[0], dv_refs[1], None)] if dv_refs is not None else []) + patch_refs
-        _check_pii(conn, ctx, sq, turn_id, info, plan_refs)
-        if quiet is not None:                    # unknown id: no audit row (decisions 7, 3)
-            raise _not_covered("no_matching_member", quiet)
+        _check_pii(conn, ctx, sq, turn_id, info, plan_refs, quiet)
+        if quiet is not None:          # unknown id: no audit row (decisions 7, 3; answer 1)
+            return quiet
         _check_deferred(ctx, info, sq, plan_refs)
         _check_contract(info, sq, patched, plan_refs)
         if sq.route == "not_covered":            # B4 reasons pass through unchanged

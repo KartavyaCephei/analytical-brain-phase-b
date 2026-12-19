@@ -528,6 +528,13 @@ Writer: sonnet. Runner: haiku. All on F-α **and** F-β where data is involved (
     - `explain` with allowed + unknown (or hidden) members: the whole card is refused quietly.
     - `distinct_values` follows the same rule in B7 and routes.
     - Unknown ids are not stored in the audit.
+    - Fix branch (owner answer 1): the rule applies on every B7 path: data plan sides, filters, compare filters, combine sides, clarify option patches (also on the paused IR) and resumed cards. A view that is not in the model counts as unknown; a known member in it is hidden when no allowed view shows it.
+    - Unknown and hidden ids refuse the same sides (`denied_sides`). The audit row lists only the sides and ids that are hidden.
+    - Unknown plus hidden in one card: `policy_denied` with one audit row that holds only the known ids.
+    - Unknown plus PII `hide` in one card: the user sees what a hidden id at that spot gives (same text and sides); the audit gets one `pii_hidden` row with known ids only.
+    - Fix branch (owner answer 2): every PII refusal (`hide` and `mask`, B7 and routes) uses one text, `routes.PII_TEXT`.
+    - Fix branch (owner, 19 Dec 2026, amendment 6): which views a role may use depends only on `allowed_views`. On a governed dataset, a grants role with no grant entry, or with grants that have no values (missing or blank attribute, `entitlement_table`, a gte/lte or between with the wrong value count), is DENIED, and rls refuses the view. A user with zero known roles is refused everywhere (L9, B1 `zero_grant_roles`, rls `zero_roles`).
+    - Fix branch (owner, amendment 6 kept): a role whose grants resolve to no values is DENIED only on governed datasets (with a row policy); ungoverned datasets stay controlled by `allowed_views` and column blocks.
     - In 4f both cases show the same card. `policy_denied` stays only in audit and logs.
   - B0 (owner order, added to 4b): `PHASE_B_AUDIT_HMAC_KEY` must be at least 32 bytes after UTF-8 encoding, else `AuthConfigError`. `tenant_id` must fully match `^[A-Za-z0-9_-]{1,64}$`, else `AuthRefused` `bad_tenant_id` with one audit row (fail-open item 2 from the 4a review).
   - `meta.py` is left as is (owner).

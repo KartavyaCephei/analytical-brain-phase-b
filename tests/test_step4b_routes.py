@@ -516,7 +516,8 @@ def test_distinct_values_pii_plus_unknown_is_an_audited_pii_denial(fx, pb_db, ap
     f = Filter(member=UNKNOWN_DIM, op="eq", values=["v"])
     card, rows = _refused(app_conn, fx, world, _all_role(fx), dim=w4b.pii_dim_id(fx),
                           filters=[f])
-    assert card.status == "policy_denied"
+    # the card of a hidden id (no existence oracle), not the PII card; the audit is pii_hidden
+    assert card.status == "policy_denied" and card.narrative == routes.DISTINCT_REFUSED_TEXT
     assert len(rows) == 1
     assert rows[0][2]["code"] == "pii_hidden" and rows[0][2]["members"] == [w4b.pii_dim_id(fx)]
     assert "no_such" not in str(rows[0][2])
@@ -540,3 +541,63 @@ def test_distinct_values_b7_and_route_same_text_audit_only_for_hidden(fx, pb_db,
                                                    w4b.RecordingSource()).card.narrative}
     assert texts == {routes.DISTINCT_REFUSED_TEXT}
     assert b7.DISTINCT_REFUSED_TEXT == routes.DISTINCT_REFUSED_TEXT
+
+
+# ---------- owner answer 2 (fix branch): one shared PII text constant ----------
+def test_pii_refusals_use_the_one_shared_text(fx, pb_db, app_conn):
+    """Every PII refusal (route hide and mask, B7 hide) shows the same text, defined once."""
+    from phase_b.flow import b7_validate as b7
+    from tests.fixtures import helpers as h
+    from tests.fixtures import world4b_validate as w4v
+    assert not hasattr(routes, "PII_DENIED_TEXT") and b7.PII_TEXT is routes.PII_TEXT
+    world = _world(fx, pb_db)
+    hide = _ask(app_conn, fx, world, _all_role(fx), w4b.RecordingSource(["x"]),
+                dim=w4b.pii_dim_id(fx))
+    assert hide.card.status == "policy_denied" and hide.card.narrative == routes.PII_TEXT
+    ctx = _ctx(world, _all_role(fx))
+    req = _req(fx, world, dim=w4b.pii_dim_id(fx))
+    r = b7.validate(app_conn, ctx, w4v.card(route="distinct_values", distinct_values=req),
+                    turn_id="turn_pii")
+    assert (r.code, r.detail) == ("pii_hidden", routes.PII_TEXT)
+    doc = h.clone(world.doc)
+    h.dim_ext(doc, *fx.meta["pii_dim"])["pii"] = "mask"
+    user = w4.user(world.tenant, _all_role(fx))
+    mctx = LoadedContext(user=user, tenant_id=world.tenant, model_version=1, manifest=doc,
+                         settings={"calendar": CALENDAR, "timezone": "UTC", "locale": {}},
+                         allowed_views=policy.allowed_views(doc, user), session_turns=[])
+    mreq = _req(fx, world, dim="{}.{}".format(*fx.meta["pii_dim"]))   # the masked field
+    mask = routes.distinct_values(app_conn, mctx, mreq, w4b.RecordingSource(["x"]))
+    assert mask.card.status == "not_covered" and mask.card.narrative == routes.PII_TEXT
+
+
+# ---------- parity: unknown + PII == hidden + PII (no existence oracle) ----------
+def test_distinct_values_route_parity_unknown_plus_pii_vs_hidden_plus_pii(fx, pb_db, app_conn):
+    import hashlib
+    import json
+    world = _world(fx, pb_db)
+    pii = w4b.pii_dim_id(fx)
+    unknown, u_rows = _refused(app_conn, fx, world, w4.ROLE_BLK, dim=pii,
+                               filters=[Filter(member=UNKNOWN_DIM, op="eq", values=["v"])])
+    hidden, h_rows = _refused(app_conn, fx, world, w4.ROLE_BLK, dim=pii,
+                              filters=[Filter(member=w4.text_dim_id(fx), op="eq", values=["v"])])
+    assert unknown.model_dump_json().encode() == hidden.model_dump_json().encode()
+    assert unknown.status == "policy_denied" and unknown.narrative == routes.DISTINCT_REFUSED_TEXT
+    assert (len(u_rows), len(h_rows)) == (1, 1)
+    assert u_rows[0][2]["code"] == "pii_hidden" and u_rows[0][2]["members"] == [pii]
+    assert h_rows[0][2]["code"] == "member_not_allowed"
+    assert UNKNOWN_DIM not in json.dumps(u_rows[0][2])
+    assert hashlib.sha256(UNKNOWN_DIM.encode()).hexdigest() not in json.dumps(u_rows[0][2])
+
+
+def test_distinct_values_b7_and_route_agree_on_unknown_plus_pii(fx, pb_db, app_conn):
+    from phase_b.flow import b7_validate as b7
+    from tests.fixtures import world4b_validate as w4v
+    world = _world(fx, pb_db)
+    ctx = _ctx(world, w4.ROLE_BLK)
+    req = _req(fx, world, dim=w4b.pii_dim_id(fx),
+               filters=[Filter(member=UNKNOWN_DIM, op="eq", values=["v"])])
+    r = b7.validate(app_conn, ctx, w4v.card(route="distinct_values", distinct_values=req),
+                    turn_id="turn_par")
+    card = routes.distinct_values(app_conn, ctx, req, w4b.RecordingSource(["x"])).card
+    assert (r.status, r.detail) == (card.status, card.narrative)
+    assert r.detail == routes.DISTINCT_REFUSED_TEXT

@@ -141,18 +141,13 @@ def _user_roles(info: ModelInfo, user: UserContext) -> list:
     return [info.roles[n] for n in dict.fromkeys(user.roles) if n in info.roles]
 
 
-def _live(info: ModelInfo, role, user: UserContext) -> bool:
-    """all_rows always counts. A grants role counts only when at least one of its row grants resolves to
-    values for this user; a grant without values (user attribute missing, empty or blank; entitlement_table)
-    grants nothing (fail closed, spec L9: zero grant roles -> refused)."""
-    return role.access_scope == "all_rows" or any(
-        g.role == role.name and _values(g, user) for g in info.tenant.row_grants)
-
-
 def _eligible(info: ModelInfo, user: UserContext, view: str) -> list:
-    """Roles that count for `view`: allowed_views None, or containing it ([] = zero views)."""
-    return [r for r in _user_roles(info, user)
-            if _live(info, r, user) and (r.allowed_views is None or view in r.allowed_views)]
+    """Roles that count for `view`: allowed_views None, or containing it ([] = zero views).
+
+    Eligibility depends ONLY on allowed_views (amendment 6; owner, 19 Dec 2026): a grants role with no row grant
+    entry, or with grants that have no values, keeps its views; resolve denies it per governed dataset.
+    A user with zero known roles has no eligible role, so no view (L9, B1 zero_grant_roles)."""
+    return [r for r in _user_roles(info, user) if r.allowed_views is None or view in r.allowed_views]
 
 
 def grant_values(g, user: UserContext) -> tuple[str, ...]:
@@ -185,8 +180,9 @@ def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
 
     1. eligible roles: allowed_views is None or contains the view;
     2. per eligible role on a governed dataset: all_rows = all rows; grants = OR of that role's
-       grants on the dataset, none = FALSE; a grant without values = FALSE (a grants role with no
-       grant that has values is not eligible at all);
+       grants on the dataset, none = FALSE; a grant without values = FALSE, so a governed dataset
+       where no predicate has values (or no grant at all) is DENIED; the role stays eligible for
+       ungoverned datasets;
     3. OR across eligible roles; none gives access = DENIED (also when no role is eligible);
     4. deny rules and column blocks of ALL the user's roles are ANDed (never weakened);
     5. an ungoverned dataset is UNRESTRICTED for an eligible user."""

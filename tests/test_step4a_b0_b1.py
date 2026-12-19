@@ -18,6 +18,7 @@ from phase_b.db import connect
 from phase_b.flow import b0_auth
 from phase_b.flow.b0_auth import SENTINEL_TENANT, AuthRefused, mint_test_token, verify_token
 from phase_b.flow.b1_load import LoadedContext, LoadRefused, load, policy_hash
+from phase_b.index import policy
 from tests.fixtures import helpers as h
 from tests.fixtures import world4a as w4
 
@@ -852,8 +853,12 @@ def test_migration_005_user_id_column_is_not_null(admin_conn):
 # ---------- 20 ----------
 def test_b1_refuses_zero_grant_roles(app_conn, fx, pb_db):
     world = _base(fx, pb_db)
+    # owner 19 Dec 2026 (amendment 6): a grants role with no row grant entry keeps its views (governed
+    # datasets are DENIED by the resolver / rls); only zero (known) roles are refused (L9)
+    no_entry = _load(app_conn, world, w4.ROLE_NONE)
+    assert no_entry.allowed_views == set(policy.get_model(no_entry.manifest).views)
     with pytest.raises(LoadRefused) as ei:
-        _load(app_conn, world, w4.ROLE_NONE)                         # grants role, no row grant
+        _load(app_conn, world)                                       # zero roles
     assert ei.value.reason == "zero_grant_roles"
     with pytest.raises(LoadRefused) as ei:
         _load(app_conn, world, "role_not_in_the_model")              # fail closed

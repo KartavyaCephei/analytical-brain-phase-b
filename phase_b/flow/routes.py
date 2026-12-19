@@ -33,7 +33,9 @@ ACKNOWLEDGE_TEXT = "You are welcome. Ask another question about your data when y
 # distinct_values refusals, here and in B7 (owner decision 3): unknown and hidden members give
 # this same text (no existence oracle); a measure as dimension (shape error) uses it too
 DISTINCT_REFUSED_TEXT = "This list of values is not available to you."
-PII_DENIED_TEXT = "Values of this field are not shown."
+# every PII refusal (pii: hide and pii: mask, here and in B7), owner answer 2: one shared text,
+# defined only here (b7_validate imports it; routes never imports b7, so no cycle)
+PII_TEXT = "Not available: this field holds private data. It cannot be shown, listed or filtered."
 EMPTY_TEXT = "No values are available to you."
 NO_DEFINITION_TEXT = "No matching definition was found."
 
@@ -175,7 +177,9 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
     source call, in this order (as B7):
     1. a known view, dimension or filter member the user may not see -> policy_denied, one
        security_audit row with the known denied ids only (unknown ids next to them are dropped);
-    2. a member is `pii: hide` -> policy_denied (pii_hidden), one audit row;
+    2. a member is `pii: hide` -> policy_denied (pii_hidden), one audit row; when an id that is
+       not in the model is also asked, the card is the one of 1 (a hidden id at that spot stops
+       at 1), so the card does not tell unknown from hidden; the audit row stays pii_hidden;
     3. an id that is not in the model -> the same card as 1, no audit row (owner decision 3);
     4. a member is `pii: mask` -> not_covered (deferred_feature:pii_mask);
     5. the dimension is a measure -> error (distinct_values_not_a_dimension), no audit row.
@@ -218,15 +222,17 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
     hidden = [m for m, is_filter in asked if known(m) and not visible(m, is_filter)]
     if hidden:
         return deny("member_not_allowed", refused, hidden, [req.view] if view_known else [])
+    unknown = not view_known or not all(known(m) for m in members)
     pii_hide = [m for m in members if _pii(info, m) == "hide"]
-    if pii_hide:
-        return deny("pii_hidden", _denied(PII_DENIED_TEXT, sub_question_id, question_span),
+    if pii_hide:          # no existence oracle: with an unknown id, the card of a hidden one
+        return deny("pii_hidden",
+                    refused if unknown else _denied(PII_TEXT, sub_question_id, question_span),
                     pii_hide, [req.view] if view_known else [])
-    if not view_known or not all(known(m) for m in members):
+    if unknown:
         return refused                              # quiet: no audit row, same card as 1
     if any(_pii(info, m) == "mask" for m in members):
         card = _card("distinct_values", "not_covered", sub_question_id, question_span,
-                     narrative=PII_DENIED_TEXT, not_covered_reason="deferred_feature",
+                     narrative=PII_TEXT, not_covered_reason="deferred_feature",
                      not_covered_detail="deferred_feature:pii_mask")
         return DistinctValuesResult(card=card, run=None)
     if info.kinds.get(dim) not in _DIM_KINDS:       # visible, but a measure: a shape error

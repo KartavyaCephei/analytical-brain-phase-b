@@ -90,17 +90,16 @@ def test_zero_statement_routes_ok(app_conn, name):
 
 
 # ====================== 1. policy ======================
-def test_policy_unknown_view_denied_with_one_audit_row(app_conn, name):
+def test_policy_unknown_view_is_quiet(app_conn, name):
+    """Owner answer 1 (fix branch): an unknown id is quiet everywhere, also in a data plan."""
     doc, _ = _base(name)
     ctx = _ctx(doc, name)
     x = w.W[name]
     r = _run(app_conn, ctx, w.card(plans=[w.ir("view_missing", [x.measure])]))
-    assert r.status == "policy_denied" and r.code == "view_not_allowed"
-    assert r.detail == b7.POLICY_TEXT and r.dispatch is None
-    rows = _audit(app_conn, ctx)
-    assert [(e, u) for e, u, _ in rows] == [("policy_denied", "user_1")]
-    assert rows[0][2]["code"] == "view_not_allowed"
-    assert rows[0][2]["views"] == []          # an unknown view name is not echoed
+    assert (r.status, r.code) == ("not_covered", "no_matching_member")
+    assert r.detail == b7.POLICY_TEXT and r.dispatch is None and r.denied_sides == (0,)
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 0
 
 
 def test_policy_column_blocked_member(app_conn, name):
@@ -885,7 +884,8 @@ def test_distinct_values_pii_plus_unknown_is_an_audited_pii_denial(app_conn, nam
     x = w.W[name]
     ctx = _ctx(doc, name)
     r = _run(app_conn, ctx, _dv(x.view, pii, [_unknown_filter()]))
-    assert (r.status, r.code) == ("policy_denied", "pii_hidden")
+    assert (r.status, r.code, r.detail) == ("policy_denied", "pii_hidden",
+                                            b7.DISTINCT_REFUSED_TEXT)
     (_, _, payload), = _audit(app_conn, ctx)
     assert payload["members"] == [pii] and UNKNOWN not in json.dumps(payload)
 
@@ -905,3 +905,344 @@ def test_distinct_values_mask_stays_deferred(app_conn, name):
 def test_distinct_refused_text_matches_the_route(app_conn, name):
     from phase_b.flow import routes
     assert b7.DISTINCT_REFUSED_TEXT == routes.DISTINCT_REFUSED_TEXT
+
+
+# ====================== data plans and clarify: unknown vs hidden id (owner answer 1) ==========
+# Owner answer 1 (fix branch): "quiet everywhere for unknown ids (known-but-hidden -> audit)".
+# A data plan (any side, filters, compare filters, combine), a clarify option patch and a
+# resumed card follow the explain / distinct_values rule: unknown only -> quiet not_covered
+# no_matching_member, no audit row; hidden -> policy_denied + one audit row (known ids only).
+# The user sees the same text (POLICY_TEXT) and the same refused sides in both cases.
+def _unknown_plan(name, where):
+    x = w.W[name]
+    uf = Filter(member=UNKNOWN, op="eq", values=["v_1"])
+    return {
+        "view": lambda: w.ir("view_missing", [x.measure]),
+        "measure": lambda: w.ir(x.view, [UNKNOWN]),
+        "group": lambda: w.ir(x.view, [x.measure], dimensions=[UNKNOWN]),
+        "filter": lambda: w.ir(x.view, [x.measure], filters=[uf]),
+        "compare_right": lambda: w.ir(x.view, [x.measure], compare=Compare(
+            kind="segments", filter_left=[Filter(member=x.other_dim, op="eq", values=["v"])],
+            filter_right=[uf], ops=["diff"])),
+        "time_dim": lambda: w.ir(x.view, [x.measure], time=TimeRange(kind="all_time",
+                                                                     time_dim=UNKNOWN)),
+        "order_by": lambda: w.ir(x.view, [x.measure], order_by=[(UNKNOWN, "asc")]),
+        "rank_partition": lambda: w.ir(x.view, [x.measure], dimensions=[x.other_dim],
+                                       rank=Rank(by=x.measure, n=5, partition_by=[UNKNOWN])),
+        "having": lambda: w.ir(x.view, [x.measure], dimensions=[x.other_dim],
+                               having=[Having(measure=UNKNOWN, op="gt", values=[1])]),
+    }[where]()
+
+
+@pytest.mark.parametrize("where", ["view", "measure", "group", "filter", "compare_right",
+                                   "time_dim", "order_by", "rank_partition", "having"])
+def test_data_unknown_id_is_quiet(app_conn, name, where):
+    doc, _ = _base(name)
+    ctx = _ctx(doc, name)
+    r = _run(app_conn, ctx, w.card(plans=[_unknown_plan(name, where)]))
+    assert (r.status, r.code, r.detail) == ("not_covered", "no_matching_member", b7.POLICY_TEXT)
+    assert r.denied_sides == (0,) and r.statements == 0
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 0, where
+
+
+def test_data_unknown_and_hidden_show_the_same_card(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    unknown = _run(app_conn, ctx, w.card(plans=[w.ir(x.view, [x.measure],
+                                                     dimensions=[UNKNOWN])]))
+    hidden = _run(app_conn, ctx, w.card(plans=[w.ir(x.view, [x.measure], dimensions=[x.dim])]))
+    assert (unknown.status, hidden.status) == ("not_covered", "policy_denied")
+    assert _user_view(unknown) == _user_view(hidden)
+    assert unknown.detail.encode() == hidden.detail.encode() == b7.POLICY_TEXT.encode()
+    for r in (unknown, hidden):
+        assert x.dim not in r.detail and UNKNOWN not in r.detail
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 1                       # only the hidden one
+
+
+def test_data_unknown_plus_hidden_audits_only_the_hidden(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    r = _run(app_conn, ctx, w.card(plans=[w.ir(x.view, [x.measure], dimensions=[x.dim, UNKNOWN],
+                                               filters=[Filter(member=UNKNOWN + "2", op="eq",
+                                                               values=["v"])])]))
+    assert (r.status, r.code, r.detail) == ("policy_denied", "member_not_allowed",
+                                            b7.POLICY_TEXT)
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert set(payload) == AUDIT_KEYS and payload["members"] == [x.dim]
+    blob = json.dumps(payload)
+    assert UNKNOWN not in blob and _sha(UNKNOWN) not in blob
+
+
+def test_data_unknown_view_with_a_member_hidden_everywhere_is_audited(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    r = _run(app_conn, ctx, w.card(plans=[w.ir("view_missing", [x.measure],
+                                               dimensions=[x.dim])]))
+    assert (r.status, r.code, r.detail) == ("policy_denied", "member_not_allowed",
+                                            b7.POLICY_TEXT)
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["members"] == [x.dim] and payload["views"] == []
+    assert "view_missing" not in json.dumps(payload)
+
+
+def test_data_unknown_view_with_visible_members_is_quiet(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    r = _run(app_conn, ctx, w.card(plans=[w.ir("view_missing", [x.measure],
+                                               dimensions=[x.other_dim])]))
+    assert (r.status, r.code, r.detail) == ("not_covered", "no_matching_member", b7.POLICY_TEXT)
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 0
+
+
+def test_combine_unknown_side_and_hidden_side_show_the_same_card(app_conn, name):
+    """SEC-14 shape: one side refused. An unknown view on side 1 gives the same refused side and
+    text as a known view the user may not see on side 1; only the hidden one is audited."""
+    doc, (v2,) = _base(name, w.v_second_view)
+    w.v_role_one_view(doc, name)
+    ctx = _ctx(doc, name, w.ROLE_ONE)
+    hidden = _run(app_conn, ctx, _two_side(name, ["diff"]))
+    unknown = _run(app_conn, ctx, _two_side(name, ["diff"], v1="view_missing"))
+    assert (hidden.status, unknown.status) == ("policy_denied", "not_covered")
+    assert unknown.code == "no_matching_member"
+    assert _user_view(unknown) == _user_view(hidden) and hidden.denied_sides == (1,)
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 1
+
+
+def test_combine_unknown_side_plus_hidden_side_audits_only_the_hidden(app_conn, name):
+    doc, (v2,) = _base(name, w.v_second_view)
+    w.v_role_one_view(doc, name)
+    ctx = _ctx(doc, name, w.ROLE_ONE)
+    x = w.W[name]
+    sq = _two_side(name, ["diff"], m0=UNKNOWN)       # side 0: unknown measure; side 1: hidden view
+    r = _run(app_conn, ctx, sq)
+    assert (r.status, r.code, r.detail) == ("policy_denied", "view_not_allowed", b7.POLICY_TEXT)
+    assert r.denied_sides == (0, 1)                  # the user sees both sides refused
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["views"] == [v2] and payload["members"] == []
+    assert payload["denied_sides"] == [1]            # the security event: the hidden side only
+    assert UNKNOWN not in json.dumps(payload) and x.view not in payload["views"]
+
+
+def test_data_pii_plus_unknown_is_an_audited_pii_denial(app_conn, name):
+    """Unknown + PII: the user sees what hidden + PII gives (POLICY_TEXT, the unknown id's
+    sides); the audit gets one pii_hidden row with the known PII id only."""
+    doc, _ = _base(name)
+    pii = w.pii_dim(doc, name)
+    x = w.W[name]
+    ctx = _ctx(doc, name)
+    r = _run(app_conn, ctx, w.card(plans=[w.ir(x.view, [x.measure], dimensions=[pii, UNKNOWN])]))
+    assert (r.status, r.code, r.detail) == ("policy_denied", "pii_hidden", b7.POLICY_TEXT)
+    assert r.denied_sides == (0,)
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["code"] == "pii_hidden" and payload["members"] == [pii]
+    assert UNKNOWN not in json.dumps(payload) and _sha(UNKNOWN) not in json.dumps(payload)
+
+
+def _opt(label, view, measures, dims):
+    return ClarifyOption(label=label, ir_patch={"view": view, "measures": measures,
+                                                "dimensions": dims})
+
+
+def test_clarify_patch_unknown_is_quiet_hidden_is_audited(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    good = _opt("o1", x.view, [x.measure], [x.other_dim])
+    unk = _opt("o2", x.view, [x.measure], [UNKNOWN])
+    unk_view = _opt("o3", "view_missing", [x.measure], [x.other_dim])
+    bad = _opt("o4", x.view, [x.measure], [x.dim])
+    for opts in ([good, unk], [good, unk_view]):
+        r = _run(app_conn, ctx, w.card(route="clarify", clarify_question="q", clarify_options=opts))
+        assert (r.status, r.code, r.detail) == ("not_covered", "no_matching_member",
+                                                b7.POLICY_TEXT)
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 0
+    hidden = _run(app_conn, ctx, w.card(route="clarify", clarify_question="q",
+                                        clarify_options=[good, bad]))
+    unknown = _run(app_conn, ctx, w.card(route="clarify", clarify_question="q",
+                                         clarify_options=[good, unk]))
+    assert hidden.status == "policy_denied" and _user_view(unknown) == _user_view(hidden)
+    mixed = _run(app_conn, ctx, w.card(route="clarify", clarify_question="q",
+                                       clarify_options=[unk, bad]))
+    assert (mixed.status, mixed.code) == ("policy_denied", "member_not_allowed")
+    rows = _audit(app_conn, ctx)
+    assert len(rows) == 2 and rows[-1][2]["members"] == [x.dim]
+    assert UNKNOWN not in json.dumps([p for _, _, p in rows])
+
+
+def test_clarify_base_unknown_is_quiet_hidden_is_audited(app_conn, name):
+    """A resumed card: the paused IR (clarify_base) the option patches apply to."""
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    patch = ClarifyOption(label="o1", ir_patch={"measures": [x.measure]})
+    sq = w.card(route="clarify", clarify_question="q", clarify_options=[patch])
+
+    def run(base):
+        return b7.validate(app_conn, ctx, sq, turn_id=TURN, clarify_base=base)
+
+    assert run(w.ir(x.view, [x.measure], dimensions=[x.other_dim])).status == "clarify"
+    for base in (w.ir(x.view, [x.measure], dimensions=[UNKNOWN]),
+                 w.ir("view_missing", [x.measure]),
+                 w.ir(x.view, [x.measure], filters=[Filter(member=UNKNOWN, op="eq",
+                                                            values=["v"])])):
+        r = run(base)
+        assert (r.status, r.code, r.detail) == ("not_covered", "no_matching_member",
+                                                b7.POLICY_TEXT)
+    added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
+    assert added == 0
+    r = run(w.ir(x.view, [x.measure], dimensions=[x.dim, UNKNOWN]))
+    assert (r.status, r.code) == ("policy_denied", "member_not_allowed")
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["members"] == [x.dim] and UNKNOWN not in json.dumps(payload)
+
+
+def test_resumed_option_ir_runs_the_same_rule(app_conn, name):
+    """B5 resume (option picked) returns the patched IR; it then runs through B7 as a data
+    card. Unknown id in the resumed IR -> quiet; hidden -> audited."""
+    from phase_b.contracts.ir import IRv1
+    from phase_b.flow.b5_clarify import merge_patch
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    paused = w.ir(x.view, [x.measure]).model_dump(mode="json")
+    for dims, want, audited in (([UNKNOWN], "not_covered", 0), ([x.dim], "policy_denied", 1)):
+        before = len(_audit(app_conn, ctx))
+        ir = IRv1.model_validate(merge_patch(paused, {"dimensions": dims}))
+        r = _run(app_conn, ctx, w.card(plans=[ir]))
+        assert (r.status, r.detail) == (want, b7.POLICY_TEXT)
+        added = len(_audit(app_conn, ctx)) - before     # a plain int: no connection repr
+        assert added == audited
+
+
+# ====================== one shared PII text (owner answer 2) ======================
+def test_pii_text_is_one_shared_constant(app_conn, name):
+    from phase_b.flow import routes
+    assert b7.PII_TEXT is routes.PII_TEXT
+    assert not hasattr(routes, "PII_DENIED_TEXT")
+
+
+def test_pii_side_plus_unknown_side_shows_the_unknown_side_like_a_hidden_one(app_conn, name):
+    """A hidden view on side 1 next to PII on side 0 refuses side 1 only (policy runs first), so
+    an unknown view on side 1 must show side 1 only too. Audit: one pii_hidden row, side 0."""
+    doc, _ = _base(name, w.v_second_view)
+    pii = w.pii_dim(doc, name)
+    ctx = _ctx(doc, name)
+    r = _run(app_conn, ctx, _two_side(name, ["diff"], d0=[pii], v1="view_missing"))
+    assert (r.status, r.code, r.detail) == ("policy_denied", "pii_hidden", b7.POLICY_TEXT)
+    assert r.denied_sides == (1,)
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["denied_sides"] == [0] and payload["members"] == [pii]
+    assert "view_missing" not in json.dumps(payload)
+
+
+# ====================== parity: unknown + PII == hidden + PII (no existence oracle) ==========
+def _visible(r) -> tuple:
+    """Everything the user can see of a B7 result (code is internal: audit and logs only)."""
+    return (r.status, r.detail.encode(), r.statements, r.dispatch, r.offered_alternative,
+            r.denied_sides)
+
+
+def _parity(app_conn, ctx, unknown_sq, hidden_sq, pii):
+    before = len(_audit(app_conn, ctx))
+    unknown = _run(app_conn, ctx, unknown_sq)
+    rows = _audit(app_conn, ctx)[before:]
+    hidden = _run(app_conn, ctx, hidden_sq)
+    assert _visible(unknown) == _visible(hidden)
+    assert unknown.status == "policy_denied" and unknown.code == "pii_hidden"
+    assert len(rows) == 1                       # a plain int compare via len(): no conn repr
+    payload = rows[0][2]
+    assert payload["code"] == "pii_hidden" and payload["members"] == [pii]
+    blob = json.dumps(payload)
+    assert UNKNOWN not in blob and _sha(UNKNOWN) not in blob and "view_missing" not in blob
+    return unknown, hidden
+
+
+@pytest.mark.parametrize("where", ["data_side", "filter", "clarify_patch", "distinct_values"])
+def test_parity_unknown_plus_pii_vs_hidden_plus_pii(app_conn, name, where):
+    doc, _ = _base(name, w.v_role_blk)
+    pii = w.pii_dim(doc, name)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+
+    def build(other):
+        f = Filter(member=other, op="eq", values=["v_1"])
+        if where == "data_side":
+            return w.card(plans=[w.ir(x.view, [x.measure], dimensions=[pii, other])])
+        if where == "filter":
+            return w.card(plans=[w.ir(x.view, [x.measure], dimensions=[pii], filters=[f])])
+        if where == "clarify_patch":
+            return w.card(route="clarify", clarify_question="q", clarify_options=[
+                _opt("o1", x.view, [x.measure], [pii]),
+                _opt("o2", x.view, [x.measure], [other])])
+        return _dv(x.view, pii, [f])
+
+    unknown, hidden = _parity(app_conn, ctx, build(UNKNOWN), build(x.dim), pii)
+    want = b7.DISTINCT_REFUSED_TEXT if where == "distinct_values" else b7.POLICY_TEXT
+    assert unknown.detail == want
+    assert hidden.code == "member_not_allowed"
+
+
+def test_parity_combine_side_unknown_plus_pii_vs_hidden_plus_pii(app_conn, name):
+    doc, (v2,) = _base(name, w.v_second_view)
+    w.v_role_one_view(doc, name)
+    pii = w.pii_dim(doc, name)
+    ctx = _ctx(doc, name, w.ROLE_ONE)
+    unknown, hidden = _parity(app_conn, ctx,
+                              _two_side(name, ["diff"], d0=[pii], v1="view_missing"),
+                              _two_side(name, ["diff"], d0=[pii]), pii)
+    assert unknown.detail == b7.POLICY_TEXT and unknown.denied_sides == (1,)
+    assert hidden.code == "view_not_allowed"
+
+
+# ====================== review probes: malformed-card oracle, mixed None/int sides ==========
+def test_malformed_dv_plus_explain_unknown_vs_hidden_dv_same_text(app_conn, name):
+    """distinct_values route with stray explain_members (a hidden id): an unknown dv dimension
+    must give the same user view as a hidden dv dimension (the dv text, not the explain text)."""
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    unknown = _run(app_conn, ctx, _dv(x.view, UNKNOWN).model_copy(
+        update={"explain_members": [x.dim]}))
+    hidden = _run(app_conn, ctx, _dv(x.view, x.dim).model_copy(
+        update={"explain_members": [x.dim]}))
+    assert _visible(unknown) == _visible(hidden)
+    assert unknown.detail == b7.DISTINCT_REFUSED_TEXT
+    rows = _audit(app_conn, ctx)
+    assert len(rows) == 2 and UNKNOWN not in json.dumps([p for _, _, p in rows])
+
+
+def test_pii_on_plan_side_and_clarify_patch_writes_one_audit_row(app_conn, name):
+    """A plan side (int) and a clarify patch (no side) both hit PII: a normal refusal and one
+    audit row (no TypeError from sorting None with ints)."""
+    doc, _ = _base(name, w.v_role_blk)
+    pii = w.pii_dim(doc, name)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    sq = w.card(plans=[w.ir(x.view, [x.measure], dimensions=[pii])]).model_copy(
+        update={"clarify_options": [_opt("o1", x.view, [x.measure], [pii])]})
+    r = _run(app_conn, ctx, sq)
+    assert (r.status, r.code, r.detail, r.denied_sides) == ("policy_denied", "pii_hidden",
+                                                            b7.PII_TEXT, (0,))
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["denied_sides"] == [0] and payload["members"] == [pii]
+
+
+def test_hidden_plan_member_and_hidden_explain_member_write_one_audit_row(app_conn, name):
+    doc, _ = _base(name, w.v_role_blk)
+    x = w.W[name]
+    ctx = _ctx(doc, name, w.ROLE_BLK)
+    sq = w.card(plans=[w.ir(x.view, [x.measure], dimensions=[x.dim])], explain_members=[x.dim])
+    r = _run(app_conn, ctx, sq)
+    assert (r.status, r.code, r.detail, r.denied_sides) == ("policy_denied", "member_not_allowed",
+                                                            b7.POLICY_TEXT, (0,))
+    (_, _, payload), = _audit(app_conn, ctx)
+    assert payload["denied_sides"] == [0] and payload["members"] == [x.dim]

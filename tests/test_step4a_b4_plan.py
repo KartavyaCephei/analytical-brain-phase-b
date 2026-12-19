@@ -685,3 +685,134 @@ def test_make_tools_refuses_a_shared_connection(app_conn, fx, pb_db):
     with pytest.raises(TypeError):
         make_tools(app_conn, _ctx(world, w4.ALL_ROWS_ROLE[fx.name]), StubLiveLookup(),
                    fake_embed)
+
+
+# ---------- #5 end to end: a timed-out tool call hits the DB statement_timeout, no leaked conn ----
+def _backend_count(admin_conn) -> int:
+    """Backends of phase_b_app on this test database (the admin conn is on the same database).
+    Plain int only, so no connection detail can reach an assertion message."""
+    return admin_conn.execute(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+        "AND usename = 'phase_b_app' AND pid <> pg_backend_pid()").fetchone()[0]
+
+
+def _wait_count(admin_conn, want: int, bound_s: float = 10.0) -> int:
+    import time
+    t0 = time.monotonic()
+    n = _backend_count(admin_conn)
+    while n != want and time.monotonic() - t0 < bound_s:
+        time.sleep(0.1)
+        n = _backend_count(admin_conn)
+    return n
+
+
+def _run_search_catalog_through_adapter(tools_map, run_timeout_s: float):
+    """A fake LLM that calls search_catalog once, through the real adapter (handler thread via
+    asyncio.to_thread). The handler is wrapped to record the exception and the thread end."""
+    import threading
+    import time
+    from pydantic import BaseModel
+    from claude_agent_sdk import ResultMessage
+    from phase_b.llm.sdk_test_adapter import ClaudeAgentSdkTestAdapter
+    from tests.test_step4a_llm_adapter import _call_tool
+
+    class Out(BaseModel):
+        text: str
+
+    rec = {"exc": None, "result": None, "done": threading.Event(), "thread": None}
+
+    def wrap(spec):
+        inner = spec.handler
+
+        def handler(args):
+            rec["thread"] = threading.get_ident()
+            try:
+                rec["result"] = inner(args)
+                return rec["result"]
+            except BaseException as e:           # captured, then re-raised unchanged
+                rec["exc"] = e
+                raise
+            finally:
+                rec["done"].set()
+        return ToolSpec(name=spec.name, description=spec.description,
+                        input_schema=spec.input_schema, handler=handler)
+
+    specs = [wrap(t) for t in tools_map.values()]
+
+    async def fake_query(*, prompt, options):
+        await _call_tool(options, "search_catalog", {"text": "placeholder"})
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                            num_turns=1, session_id="s_1", usage=None,
+                            structured_output={"text": "ok"})
+
+    adapter = ClaudeAgentSdkTestAdapter(cli_path="claude.exe", query_fn=fake_query)
+    t0 = time.monotonic()
+    code = None
+    try:
+        asyncio.run(adapter.run(system_prompt="s", user_prompt="u", tools=specs,
+                                output_model=Out, budget=ToolBudget(5), model="model_x",
+                                timeout_seconds=run_timeout_s))
+    except LLMError as e:
+        code = e.code
+    return code, time.monotonic() - t0, rec
+
+
+def test_timed_out_tool_call_hits_statement_timeout_and_leaks_no_connection(
+        app_conn, admin_conn, fx, pb_db, monkeypatch):
+    import dataclasses
+    import psycopg
+    from phase_b.flow import b4_tools
+    from phase_b.index import cards
+    world = _world(fx, pb_db, "policy")
+    monkeypatch.setattr(b4_tools, "LIMITS",
+                        dataclasses.replace(LIMITS, per_query_timeout_seconds=1))
+    tools = _tool_map(app_conn, world, w4.ALL_ROWS_ROLE[fx.name])
+
+    def slow(conn, *a, **k):
+        conn.execute("SELECT pg_sleep(5)")
+        return []
+    monkeypatch.setattr(cards, "exact_search", slow)
+    app_conn.rollback()
+    before = _backend_count(admin_conn)
+    import threading
+    import time
+    peak, stop = [before], threading.Event()
+
+    def watch():                       # sees the tool's own backend while the query sleeps
+        while not stop.is_set():
+            peak[0] = max(peak[0], _backend_count(admin_conn))
+            time.sleep(0.05)
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        code, elapsed, rec = _run_search_catalog_through_adapter(tools, run_timeout_s=0.4)
+        assert rec["done"].wait(10.0), "handler thread did not finish within 10 s"
+    finally:
+        stop.set()
+        watcher.join(5.0)
+    # the counted backend is the tool's own connection: the count rose to before + 1
+    assert peak[0] == before + 1
+    # (a) the run ends as a timeout, promptly (well below the 5 s sleep)
+    assert code == "timeout"
+    assert elapsed < 3.0
+    # the handler thread outlives the run: the DB statement_timeout (1 s) ends it
+    assert rec["done"].wait(10.0), "handler thread did not finish within 10 s"
+    # (b) the DB cancelled the statement from statement_timeout, inside the handler thread
+    assert isinstance(rec["exc"], psycopg.errors.QueryCanceled)
+    assert "statement timeout" in rec["exc"].diag.message_primary
+    assert rec["result"] is None
+    # (c) no leaked connection: count back to the value before
+    after = _wait_count(admin_conn, before)
+    assert after == before
+
+
+def test_fast_tool_call_through_adapter_leaves_connection_count_unchanged(
+        app_conn, admin_conn, fx, pb_db):
+    world = _world(fx, pb_db, "policy")
+    tools = _tool_map(app_conn, world, w4.ALL_ROWS_ROLE[fx.name])
+    app_conn.rollback()
+    before = _wait_count(admin_conn, _backend_count(admin_conn), 0.5)
+    code, elapsed, rec = _run_search_catalog_through_adapter(tools, run_timeout_s=20.0)
+    assert code is None
+    assert rec["done"].wait(10.0) and rec["exc"] is None and "members" in rec["result"]
+    assert _wait_count(admin_conn, before) == before

@@ -172,10 +172,14 @@ def test_fake_embed_has_the_platform_dimension_and_wrong_dims_are_refused():
 def test_policy_zero_grant_roles_unknown_roles_and_all_rows(fx):
     doc = _doc(fx, lambda d, f: h.tenant(d)["roles"].append(
         {"name": "role_none", "access_scope": "grants"}))
-    assert policy.allowed_views(doc, _user("t", "role_none")) == set()
-    assert policy.allowed_members(doc, _user("t", "role_none")) == set()
-    assert policy.allowed_views(doc, _user("t", "no_such_role")) == set()
+    # owner 19 Dec 2026 (amendment 6): a role with no grant entry keeps its views; governed data is DENIED
+    info = policy.get_model(doc)
     ds0 = fx.meta["governed"]
+    assert policy.allowed_views(doc, _user("t", "role_none")) == set(info.views)
+    assert not [m for m in policy.allowed_members(doc, _user("t", "role_none"))
+                if info.dataset_of(m) == ds0]
+    assert policy.allowed_views(doc, _user("t", "no_such_role")) == set()      # zero known roles (L9)
+    assert policy.allowed_views(doc, _user("t")) == set()                      # zero roles (L9)
     assert policy.resolve(doc, _user("t", "role_none"), fx.meta["view"], ds0).kind == "DENIED"
     allrows = next(r["name"] for r in h.tenant(doc)["roles"] if r["access_scope"] == "all_rows")
     assert policy.resolve(doc, _user("t", allrows), fx.meta["view"], ds0).kind == "ALL_ROWS"
@@ -253,8 +257,8 @@ def test_policy_user_attribute_grants(fx):
     acc = policy.resolve(doc, _user("t", GRANTED_ROLE, attributes={"attr_a": ["v9"]}), view, ds)
     assert [(p.key, p.values) for p in acc.predicates] == [(key, frozenset({"v9"}))]
     acc = policy.resolve(doc, _user("t", GRANTED_ROLE), view, ds)             # no attribute: none
-    # fail closed (fix #8): a grant without values grants nothing, so no attribute = DENIED
-    assert acc.kind == "DENIED" and acc.predicates == ()
+    assert [(p.key, p.values) for p in acc.predicates] == [(key, frozenset())]
+    assert acc.kind == "DENIED"                                               # amendment 6: governed
 
 
 # ================= routing (S2) =================
