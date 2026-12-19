@@ -64,7 +64,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
 
 from claude_agent_sdk import (
-    ClaudeAgentOptions, ClaudeSDKError, PermissionResultAllow, PermissionResultDeny, ResultMessage,
+    AssistantMessage, ClaudeAgentOptions, ClaudeSDKError, PermissionResultAllow, PermissionResultDeny, ResultMessage,
     create_sdk_mcp_server, tool)
 from pydantic import BaseModel, ValidationError
 
@@ -184,7 +184,12 @@ class ClaudeAgentSdkTestAdapter:
     # ---- options ----
     def build_options(self, *, system_prompt: str, tools: list[ToolSpec], budget: ToolBudget,
                       model: str, output_model: type[BaseModel], cwd: str,
-                      state: _CallState | None = None) -> ClaudeAgentOptions:
+                      state: _CallState | None = None,
+                      max_turns: int | None = None) -> ClaudeAgentOptions:
+        """max_turns: the caller's turn cap (B11: LIMITS.max_llm_calls); None -> MAX_TURNS (B4). A cap that is not a
+        whole number >= 1 is refused: the SDK drops a falsy --max-turns, so 0 would remove the cap."""
+        if max_turns is not None and (type(max_turns) is not int or max_turns < 1):
+            raise LLMError("adapter_error", "max_turns must be a whole number >= 1")
         state = state if state is not None else _CallState()
         names = [t.name for t in tools]
         if len(set(names)) != len(names) or not all(n and n.isidentifier() for n in names):
@@ -217,7 +222,7 @@ class ClaudeAgentSdkTestAdapter:
             hooks=None,
             system_prompt=system_prompt,
             model=model,
-            max_turns=MAX_TURNS,
+            max_turns=MAX_TURNS if max_turns is None else max_turns,
             output_format={"type": "json_schema", "schema": output_model.model_json_schema()},
             cwd=cwd,
             cli_path=self.cli_path,
@@ -262,17 +267,18 @@ class ClaudeAgentSdkTestAdapter:
     # ---- one call ----
     async def run(self, *, system_prompt: str, user_prompt: str, tools: list[ToolSpec],
                   output_model: type[BaseModel], budget: ToolBudget, model: str,
-                  timeout_seconds: float) -> LLMResult:
+                  timeout_seconds: float, max_turns: int | None = None) -> LLMResult:
         start = time.monotonic()
         state = _CallState()
         with tempfile.TemporaryDirectory(prefix="phase_b_cli_") as cwd:
             options = self.build_options(system_prompt=system_prompt, tools=tools,
                                          budget=budget, model=model,
-                                         output_model=output_model, cwd=cwd, state=state)
+                                         output_model=output_model, cwd=cwd, state=state,
+                                         max_turns=max_turns)
             query_fn = self._query_fn or _sdk_query
             try:
                 result = await asyncio.wait_for(
-                    self._consume(query_fn, user_prompt, options), timeout=timeout_seconds)
+                    self._consume(query_fn, user_prompt, options, budget), timeout=timeout_seconds)
             except (TimeoutError, asyncio.TimeoutError) as e:
                 log.warning("llm call timeout: adapter=%s model=%s after %.1fs",
                             LLM_ADAPTER, model, time.monotonic() - start)
@@ -321,18 +327,26 @@ class ClaudeAgentSdkTestAdapter:
                          input_tokens=_all_input_tokens(usage),
                          output_tokens=usage.get("output_tokens"), wall_seconds=wall,
                          llm_adapter=LLM_ADAPTER, llm_model=model,
-                         reported_cost_usd=result.total_cost_usd)
+                         reported_cost_usd=result.total_cost_usd,
+                         cache_read_input_tokens=usage.get("cache_read_input_tokens"))
 
     @staticmethod
     async def _consume(query_fn: QueryFn, user_prompt: str,
-                       options: ClaudeAgentOptions) -> ResultMessage | None:
+                       options: ClaudeAgentOptions, budget: ToolBudget) -> ResultMessage | None:
         """Read the stream to the end. On cancellation (timeout) the generator is closed,
-        which in the SDK terminates the CLI child process (Query.close, shielded)."""
+        which in the SDK terminates the CLI child process (Query.close, shielded).
+        The usage of each model turn goes to the budget as it arrives (B11 checks its token limit
+        after each tool step). The SDK gives one AssistantMessage per content block; the blocks of
+        one API response share message_id and usage, so the usage is keyed by message_id."""
         agen = query_fn(prompt=user_prompt, options=options)
         result: ResultMessage | None = None
+        n = 0
         try:
             async for msg in agen:
-                if isinstance(msg, ResultMessage):
+                if isinstance(msg, AssistantMessage):
+                    n += 1
+                    budget.add_usage(msg.message_id or f"turn_{n}", msg.usage)
+                elif isinstance(msg, ResultMessage):
                     result = msg
         finally:
             aclose = getattr(agen, "aclose", None)

@@ -59,6 +59,7 @@ class ClarifyState(Contract):
     user_id: str
     question_span: str | None = None
     expires_at: datetime
+    route: Literal["data", "why"] = "data"   # the card's route on resume; an old row without it is a data card
 
 
 class ClarifyAnswer(Contract):
@@ -90,6 +91,8 @@ class ResumeResult(Contract):
     question_span: str | None = None
     free_text: str | None = None
     option_index: int | None = None
+    option_label: str | None = None        # run_option: the label of the picked option
+    route: Literal["data", "why"] = "data"
 
 
 # ---------- helpers ----------
@@ -125,7 +128,7 @@ def _sha(text: str) -> str:
 # ---------- write ----------
 def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
                 paused_ir: IRv1 | None, options: list[ClarifyOption], now: datetime,
-                question_span: str | None = None) -> str:
+                question_span: str | None = None, route: Literal["data", "why"] = "data") -> str:
     """Store a paused card; return its clarify_state_id (random, unguessable)."""
     now = _aware(now)
     labels = [o.label for o in options]
@@ -136,7 +139,7 @@ def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
     state = ClarifyState(
         turn_id=turn_id, sub_question_id=sub_question_id, paused_ir=paused_ir,
         options=list(options), model_version=ctx.model_version, policy_hash=_policy_hash(ctx),
-        user_id=ctx.user.user_id, question_span=question_span,
+        user_id=ctx.user.user_id, question_span=question_span, route=route,
         expires_at=now + timedelta(minutes=LIMITS.clarify_ttl_minutes))
     state_id = secrets.token_urlsafe(STATE_ID_BYTES)
     with connect.tenant_scope(conn, ctx.tenant_id):
@@ -220,7 +223,7 @@ def _resume(conn, ctx: LoadedContext, clarify_state_id: str, answer: ClarifyAnsw
             write_event(conn, ctx.tenant_id, user_id, "clarify_mismatch",
                         {"reason": "user_mismatch", "state_id_sha256": _sha(clarify_state_id)})
             return _MISMATCH.model_copy()
-        base = dict(turn_id=state.turn_id, sub_question_id=state.sub_question_id)
+        base = dict(turn_id=state.turn_id, sub_question_id=state.sub_question_id, route=state.route)
         # (4) model or policy changed -> restart that card from B2
         changed = ("model_version_changed" if state.model_version != ctx.model_version
                    else "policy_hash_changed" if state.policy_hash != current_hash else None)
@@ -245,7 +248,8 @@ def _resume(conn, ctx: LoadedContext, clarify_state_id: str, answer: ClarifyAnsw
         except ValidationError:
             return ResumeResult(outcome="error", code="invalid_option_patch",
                                 option_index=index, **base)
-        return ResumeResult(outcome="run_option", ir=ir, option_index=index, **base)
+        return ResumeResult(outcome="run_option", ir=ir, option_index=index,
+                            option_label=state.options[index].label, **base)
 
 
 # ---------- detector: role-playing tie (spec 3.1 B5) ----------
