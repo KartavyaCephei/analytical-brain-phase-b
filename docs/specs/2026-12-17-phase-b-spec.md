@@ -1063,6 +1063,10 @@ class TurnResponse(BaseModel):
    - The S1 loader (4.5) has its own per-statement limit in config: `loader_statement_timeout_seconds = 300`. Full-table checks (amendment 8, sampling off) need more than the question-time limit.
    - The loader's timeout is `min(loader_statement_timeout_seconds, tenant.warehouse_policy.statement_timeout_seconds)`. It no longer uses `per_query_timeout_seconds`.
    - Question-time queries (section 6 / 7.2) are unchanged: `per_query_timeout_seconds = 10`.
+10. **Meaning of L9 "zero grant roles → refused" (owner clarification, 19 Dec 2026; no new rule):**
+   - It means a user with **zero known roles** is refused everywhere.
+   - A role with no grant entry, or whose grants resolve to no values, follows amendment 6: DENIED on governed datasets; ungoverned datasets stay controlled by `allowed_views` and column blocks.
+   - A view that mixes governed and ungoverned datasets is refused for such a role whenever a query reads the governed dataset; the 4f card explains the refusal.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 
