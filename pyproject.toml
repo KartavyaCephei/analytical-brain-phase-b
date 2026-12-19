@@ -17,6 +17,8 @@ dependencies = [
   "claude-agent-sdk>=0.2.199",
   "pyjwt>=2.15.1",
   "langgraph-checkpoint-postgres>=3.3.0",
+  "fastapi>=0.168.3",
+  "streamlit>=1.68.0",
 ]
 
 [dependency-groups]

@@ -1,0 +1,5 @@
+[
+  {"label": "Test analyst (tenant A, all rows)", "tenant_id": "test_tenant_a", "user_id": "test_user_1", "roles": ["role_all"]},
+  {"label": "Test analyst (tenant A, limited)", "tenant_id": "test_tenant_a", "user_id": "test_user_2", "roles": ["role_g"]},
+  {"label": "Test analyst (tenant B)", "tenant_id": "test_tenant_b", "user_id": "test_user_3", "roles": ["role_b2"]}
+]
