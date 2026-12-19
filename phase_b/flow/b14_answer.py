@@ -27,22 +27,9 @@ from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.steps import Narration, NumberCheckStep
 from phase_b.index import policy
 
-NOTE = "note:"
-DISCLOSURE = "disclosure:"
-_TEXTS = {
-    "filter_dropped": "{v} was not found and was left out",
-    "remainder": "The remainder row is the sum of the dropped rows",
-    "latest_snapshot": "Snapshot date used: {v}",
-    "duplicate_chart": "A duplicate chart was dropped",
-    "default_time_range": "Default time range applied: {v}",
-    "default_filters": "Default filters applied: {v}",
-}
-GRAIN_TEXT = "includes {n} rows that share a grain key with another row, kept as stored"
-MIXED_TEXT = "this view includes data you do not have access to"
+from phase_b.flow.disclosures import DISCLOSURE, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
 
-
-def disclosures(how: HowMade | None) -> list[str]:
-    return [v for k, v in (how.definitions if how else {}).items() if k.startswith(DISCLOSURE)]
+__all__ = ["AnswerBuilder", "disclosures", "NOTE"]
 
 
 # thin indirections (tests patch them)
@@ -87,6 +74,9 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
             f = info.field(mid) or {}
             defs.setdefault(mid, f.get("description") or mid)
     notes = _notes_of(runs)
+    if any(r.ir.share is not None and r.ir.share.remainder_row and r.status in ("ok", "partial") for r in irs):
+        if _TEXTS["remainder"].format(v="") not in notes:
+            notes.append(_TEXTS["remainder"].format(v=""))
     for ds in dict.fromkeys(datasets):
         n = _repeated_rows(info, ds)
         if n:
