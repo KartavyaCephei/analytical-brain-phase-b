@@ -16,6 +16,9 @@ Measures (CEPHEI additivity):
 - a non-additive expression with aggregates inside (a ratio) becomes `type: number` over hidden helper
   measures. Cube never re-sums a `number` measure: it is computed after the grouping, so a ratio is always
   the ratio of the totals;
+- an additive SUM scaled by a numeric constant (`SUM(col) / 1000`, `SUM(col) * 0.001`: a unit conversion) becomes
+  `type: number` over one hidden SUM helper, so the constant is applied after the grouping exactly as in the model's
+  SQL (also its integer division, per dialect). Any other additive expression that mixes aggregates is skipped;
 - semi_additive measures (`last`, `latest_snapshot`; first / avg are refused by the loader) are translated as the
   plain SUM they are made of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
   asks Cube for the SUM at the native (day) grain and picks the snapshot rows in a hand-built outer query
@@ -110,6 +113,38 @@ def _cubeify(expr_sql: str, dialect: str) -> str:
     return _MARK.sub(lambda m: "{CUBE}." + _qcol(m.group(1), dialect), out)
 
 
+def _unparen(node):
+    while isinstance(node, exp.Paren):
+        node = node.this
+    return node
+
+
+def _nonzero_number(node) -> bool:
+    node = _unparen(node)
+    if not (isinstance(node, exp.Literal) and not node.is_string):
+        return False
+    try:
+        return float(node.this) != 0
+    except ValueError:
+        return False
+
+
+def _scaled_sum(tree):
+    """The SUM node of `SUM(x) / c`, `SUM(x) * c` or `c * SUM(x)` (c a non-zero numeric literal), else None."""
+    node = _unparen(tree)
+    if isinstance(node, exp.Div):
+        pairs = [(node.left, node.right)]
+    elif isinstance(node, exp.Mul):
+        pairs = [(node.left, node.right), (node.right, node.left)]
+    else:
+        return None
+    for agg, const in pairs:
+        agg = _unparen(agg)
+        if type(agg) is exp.Sum and not isinstance(agg.this, exp.Distinct) and _nonzero_number(const):
+            return agg
+    return None
+
+
 def _is_plain_column(expr_sql: str) -> str | None:
     try:
         tree = sqlglot.parse_one(expr_sql)
@@ -148,10 +183,16 @@ class _Build:
             self.kind[mid] = "measure"
             return [direct]
         aggs = list(tree.find_all(exp.AggFunc))
+        if ext.additivity == "additive" and aggs and _scaled_sum(tree) is not None:
+            return self._number(tree, aggs, name, mid, meta)
         if not aggs or ext.additivity == "additive":
             self.skipped.append((mid, "not_an_aggregate" if not aggs else "compound_additive_expression"))
             return []
         # a ratio or other non-additive expression: number measure over hidden helper measures
+        return self._number(tree, aggs, name, mid, meta)
+
+    def _number(self, tree, aggs: list, name: str, mid: str, meta: dict) -> list[dict]:
+        """A `number` measure over one hidden helper per aggregate (computed after the grouping, never re-summed)."""
         helpers: list[dict] = []
         for i, agg in enumerate(aggs):
             h = self._aggregate(agg, f"agg__{name}__{i}", {}, hidden=True)
