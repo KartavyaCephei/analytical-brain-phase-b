@@ -20,6 +20,8 @@ from phase_b.config import LIMITS
 from phase_b.db import connect
 from phase_b.gateway.guard import GatewayRefusal
 
+CAP_CODE = "statement_cap_exceeded"        # refusal code at the per-turn statement cap
+
 _RESERVE = (
     "INSERT INTO phase_b.turn_statements AS t (tenant_id, turn_id, statements) VALUES (%s, %s, 1) "
     "ON CONFLICT (tenant_id, turn_id) DO UPDATE SET statements = t.statements + 1, updated_at = now() "
@@ -38,11 +40,11 @@ def reserve(conn, tenant_id: str, turn_id: str, limit: int) -> int:
     if not turn_id:
         raise ValueError("turn_id must not be empty")
     if limit < 1:
-        raise GatewayRefusal("statement_cap_exceeded", {"limit": limit})
+        raise GatewayRefusal(CAP_CODE, {"limit": limit})
     with connect.tenant_scope(conn, tenant_id):
         row = conn.execute(_RESERVE, (tenant_id, turn_id, limit)).fetchone()
     if row is None:
-        raise GatewayRefusal("statement_cap_exceeded", {"limit": limit})
+        raise GatewayRefusal(CAP_CODE, {"limit": limit})
     return int(row[0])
 
 

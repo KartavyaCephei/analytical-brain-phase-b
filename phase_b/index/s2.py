@@ -308,7 +308,7 @@ class StubLiveLookup:
 
 def lookup_values(dimension_id: str, term: str, model, user: UserContext, live: LiveLookup, *,
                   conn, tenant_id: str, version: int, limit: int = LIMITS.live_lookup_limit,
-                  ) -> list[str]:
+                  limits=LIMITS) -> list[str]:
     """The B4 tool path (`get_dimension_values`): live dimensions go to `live`; indexed ones are
     read from S2 (pg_trgm similarity allowed here); excluded ones are refused."""
     info = policy.get_model(model)
@@ -335,7 +335,8 @@ def lookup_values(dimension_id: str, term: str, model, user: UserContext, live: 
         rows = conn.execute(
             "SELECT value FROM phase_b.value_index "
             "WHERE tenant_id = %s AND model_version = %s AND dimension_id = %s "
-            "AND (position(%s in norm) > 0 OR similarity(norm, %s) > 0.3) AND " + visible_sql +
+            "AND (position(%s in norm) > 0 OR similarity(norm, %s) > %s) AND " + visible_sql +
             " ORDER BY (norm = %s) DESC, similarity(norm, %s) DESC, value LIMIT %s",
-            (tenant_id, version, dimension_id, q, q, *visible_params, q, q, limit)).fetchall()
+            (tenant_id, version, dimension_id, q, q, limits.suggestion_min_similarity,
+             *visible_params, q, q, limit)).fetchall()
     return [r[0] for r in rows]

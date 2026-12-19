@@ -1,0 +1,299 @@
+"""Deterministic visual rules (spec 10, 8.5, 12.2; plan Step 4d, owner answers Q3, Q7, Q9, Q14).
+
+Shaped runs in, VisualSpec / TableSpec out. Pure code: no database, no LLM, no calculation.
+Totals, shares and derived values are never computed here; they come from the shaped runs.
+The subtitle is copied from ShapedRun; only the title (measure label + unit) is built here.
+Single-run derived and baseline column names are shared with B10. Calc supplies values and
+labels, not row column names; crossview supplies its own card-level operator keys.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from phase_b.config import LIMITS
+from phase_b.contracts.run import TableSpec, VisualSpec
+from phase_b.flow.b10_shape import baseline_col, derived_key, split_derived_key
+
+if TYPE_CHECKING:  # ShapedRun is owned by b10_shape
+    from phase_b.flow.b10_shape import ShapedRun
+    from phase_b.flow.b7_validate import Dispatch
+
+P_ASKED, P_TREND, P_DRIVER, P_SHARE = 1, 2, 3, 4
+_NO_VISUAL = ("empty", "diagnostic")
+_BREAKDOWN = ("ranking", "category_breakdown", "share_of_total")
+_TABLE_SHAPES = ("multi_dim_matrix", "value_list")
+_DIVERGING_OPS = ("diff", "pct_diff")
+
+
+@dataclass
+class CardVisuals:
+    """Visual output of one card."""
+    kpi_cards: list[VisualSpec] = field(default_factory=list)
+    charts: list[VisualSpec] = field(default_factory=list)
+    tables: list[TableSpec] = field(default_factory=list)
+    overflow_tables: list[TableSpec] = field(default_factory=list)
+
+
+@dataclass
+class _Item:
+    """A candidate visual and the run it came from (for overflow)."""
+    spec: VisualSpec
+    srs: list
+
+
+def format_label(value: Any, display_format: str | None) -> str:
+    """Label text of a category value. raw_id keeps leading zeros and adds no separators."""
+    if value is None:
+        return ""
+    if display_format == "raw_id":
+        return value if isinstance(value, str) else str(value)      # never any separator
+    return str(value)
+
+
+# ---------- small readers ----------
+def _measure(sr) -> str:
+    return sr.run.ir.measures[0]
+
+
+def _dims(sr) -> list[str]:
+    return list(sr.run.ir.dimensions)
+
+
+def _compare(sr):
+    return sr.run.ir.compare
+
+
+def _ops(sr) -> list[str]:
+    c = _compare(sr)
+    return list(c.ops) if c else []
+
+
+def _title(sr) -> str:
+    return f"{sr.measure_label} ({sr.unit})" if sr.unit else sr.measure_label
+
+
+def _time_range(sr):
+    t = sr.run.ir.time
+    return (t.start, t.end) if t else None
+
+
+def _dedupe_key(sr):
+    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr))
+
+
+def _priority(sr) -> int:
+    if sr.asked_for:
+        return P_ASKED
+    if sr.run.shape == "share_of_total":
+        return P_SHARE
+    if sr.run.shape == "time_series" or _compare(sr):
+        return P_TREND
+    return P_DRIVER
+
+
+def _has_visual(sr) -> bool:
+    r = sr.run
+    return r.status == "ok" and r.shape is not None and r.shape not in _NO_VISUAL
+
+
+# ---------- spec builders ----------
+def _spec(kind, sr, priority, *, dimension=None, series=(), partial=(), run_ids=None,
+          title=None, subtitle=None, measure=None) -> VisualSpec:
+    return VisualSpec(kind=kind, run_ids=run_ids or [sr.run.run_id], title=title or _title(sr),
+                      subtitle=sr.subtitle if subtitle is None else subtitle,
+                      measure=measure or _measure(sr), dimension=dimension, series=list(series),
+                      partial_buckets=list(partial), priority=priority)
+
+
+def _table(sr, title: str | None = None) -> TableSpec:
+    cols: list[str] = []
+    for row in sr.rows:
+        cols += [k for k in row if k not in cols]
+    if not cols:
+        cols = [*_dims(sr), *sr.run.ir.measures]
+    meta = sr.run.rows_meta
+    return TableSpec(run_id=sr.run.run_id, title=title or _title(sr), columns=cols,
+                     truncated=bool(meta and meta.truncated),
+                     grand_total=meta.grand_total if meta else None)
+
+
+def _share_kind(sr, limits) -> str:
+    m = _measure(sr)
+    negative = any(isinstance(r.get(m), (int, float)) and r[m] < 0 for r in sr.rows)
+    ok = len(sr.rows) <= limits.max_share_slices and not negative
+    return "donut" if ok else "bar_h"
+
+
+def _breakdown_kind(sr, limits) -> tuple[str, list[str]]:
+    m = _measure(sr)
+    if sr.run.shape == "share_of_total":
+        return _share_kind(sr, limits), []
+    c = _compare(sr)
+    if not c:
+        return "bar_h", []
+    delta = [derived_key(op, m) for op in c.ops if op in _DIVERGING_OPS]
+    if delta:
+        return "bar_diverging", delta
+    return "bar_grouped", [m, baseline_col(m)]
+
+
+def _chart_of(sr, limits) -> VisualSpec | None:
+    """One chart for one run, or None when the shape gets no chart."""
+    shape, pr = sr.run.shape, _priority(sr)
+    if len(sr.rows) < 2:
+        return None
+    dim = _dims(sr)[0] if _dims(sr) else None
+    if shape == "time_series":
+        m = _measure(sr)
+        series = [m, baseline_col(m)] if _compare(sr) else [m]
+        return _spec("line", sr, pr, series=series,
+                     partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ())
+    if shape in _BREAKDOWN:
+        kind, series = _breakdown_kind(sr, limits)
+        return _spec(kind, sr, pr, dimension=dim, series=series)
+    return None
+
+
+def _kpi(sr, pr, *, series=(), suffix="", subtitle=None) -> VisualSpec:
+    title = _title(sr) + (f": {suffix}" if suffix else "")
+    return _spec("kpi_card", sr, pr, title=title, series=series, subtitle=subtitle)
+
+
+def _derived_ops(sr) -> list[str]:
+    ops = _ops(sr)
+    if ops or _compare(sr):
+        return ops
+    m = _measure(sr)
+    return [op for op, measure in map(split_derived_key, sr.run.derived_metrics) if measure == m]
+
+
+def _derived_cards(sr, pr) -> list[VisualSpec]:
+    m, out = _measure(sr), []
+    for op in _derived_ops(sr):
+        key = derived_key(op, m)
+        label = sr.run.derived_labels.get(key)
+        sub = f"{sr.subtitle}; {label}" if label else sr.subtitle
+        out.append(_kpi(sr, pr, series=[key], suffix=op, subtitle=sub))
+    return out
+
+
+def _scalar_cards(sr, with_derived: bool) -> list[VisualSpec]:
+    """Current card, baseline card for a compare, one card per derived op."""
+    pr = _priority(sr)
+    cards = [_kpi(sr, pr)]
+    if _compare(sr):
+        cards.append(_kpi(sr, pr, series=[baseline_col(_measure(sr))], suffix="baseline"))
+    if with_derived:
+        cards += _derived_cards(sr, pr)
+    return cards
+
+
+# ---------- cross-view ----------
+def _sides(shaped):
+    return [s for s in shaped if s.run.purpose == "cross_view_side"]
+
+
+def _all_sides_ok(shaped) -> bool:
+    return all(s.run.status == "ok" for s in _sides(shaped))
+
+
+def _merge_case2(group) -> VisualSpec | None:
+    """Same-unit sides of cross-view case 2 as one multi-series chart."""
+    first = group[0]
+    kind = "line" if first.run.shape == "time_series" else "bar_grouped"
+    subs: list[str] = []
+    for s in group:
+        if s.subtitle not in subs:
+            subs.append(s.subtitle)
+    partial: list[str] = []
+    for s in group:
+        for b in (s.run.rows_meta.partial_period_buckets if s.run.rows_meta else []):
+            if b not in partial:
+                partial.append(b)
+    dim = _dims(first)[0] if _dims(first) else None
+    return _spec(kind, first, min(_priority(s) for s in group), dimension=dim,
+                 series=[_measure(s) for s in group], partial=partial,
+                 run_ids=[s.run.run_id for s in group],
+                 title=" / ".join(s.measure_label for s in group)
+                 + (f" ({first.unit})" if first.unit else ""),
+                 subtitle=" | ".join(subs))
+
+
+def _case2_groups(shaped):
+    """(merged groups, remaining runs): same shape, unit, dimension and grain, 2+ rows each."""
+    buckets: dict[tuple, list] = {}
+    for s in _sides(shaped):
+        if _has_visual(s) and len(s.rows) >= 2 and s.run.shape in ("time_series",
+                                                                    "category_breakdown", "ranking"):
+            key = (s.run.shape, s.unit, tuple(_dims(s)), s.run.ir.time_grain)
+            buckets.setdefault(key, []).append(s)
+    merged = [g for g in buckets.values() if len(g) > 1]
+    used = {id(s) for g in merged for s in g}
+    return merged, [s for s in shaped if id(s) not in used]
+
+
+def _grand_total_card(sr) -> VisualSpec | None:
+    meta = sr.run.rows_meta
+    if sr.run.shape in _BREAKDOWN and meta and meta.truncated and meta.grand_total:
+        return _kpi(sr, _priority(sr), suffix="total")
+    return None
+
+
+# ---------- assembly ----------
+def _items_for(sr, limits, with_derived) -> tuple[list[_Item], list[_Item]]:
+    """(kpi items, chart items) of one run."""
+    if sr.run.shape == "scalar":
+        return [_Item(c, [sr]) for c in _scalar_cards(sr, with_derived)], []
+    chart = _chart_of(sr, limits)
+    if chart is None:
+        return [_Item(_kpi(sr, _priority(sr)), [sr])], []
+    return [], [_Item(chart, [sr])]
+
+
+def _order(items: list[_Item]) -> list[_Item]:
+    return sorted(items, key=lambda i: i.spec.priority)
+
+
+def _split(items: list[_Item], cap: int):
+    return items[:cap], items[cap:]
+
+
+def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None" = None,
+                       limits=LIMITS) -> CardVisuals:
+    """Turn the shaped runs of one card into KPI cards, charts, tables and overflow tables."""
+    case = dispatch.case if dispatch else None
+    out = CardVisuals()
+    runs = [s for s in shaped if _has_visual(s)]
+    seen: set = set()
+    kpis: list[_Item] = []
+    charts: list[_Item] = []
+    rest = runs
+    if case == 2:
+        groups, rest = _case2_groups(runs)
+        charts += [_Item(_merge_case2(g), g) for g in groups]
+    cross_derived = case in (1, 3) and _all_sides_ok(shaped)
+    for sr in rest:
+        key = _dedupe_key(sr)
+        if key in seen:
+            continue
+        seen.add(key)
+        if sr.run.shape in _TABLE_SHAPES:
+            out.tables.append(_table(sr))
+            continue
+        k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived)
+        kpis += k
+        charts += c
+        if case == 3 and (g := _grand_total_card(sr)) is not None:
+            kpis.append(_Item(g, [sr]))
+    keep_c, over_c = _split(_order(charts), limits.max_charts_per_card)
+    keep_k, over_k = _split(_order(kpis), limits.max_kpi_cards_per_card)
+    out.charts = [i.spec for i in keep_c]
+    out.kpi_cards = [i.spec for i in keep_k]
+    overflow: dict[str, TableSpec] = {}       # one table per run_id (a scalar compare has many cards)
+    for i in [*over_c, *over_k]:
+        for s in i.srs:
+            if s.run.run_id not in overflow:
+                overflow[s.run.run_id] = _table(s)
+    out.overflow_tables = list(overflow.values())
+    return out

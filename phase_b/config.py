@@ -68,6 +68,8 @@ class Limits:
     max_narrative_tokens_per_card: int = 180
     max_why_narrative_tokens: int = 250
     max_synthesis_tokens: int = 80
+    # spec 9.1: rows of a run in the B12 prompt (headline row + key rows); step 4e, owner to confirm
+    narrative_prompt_rows: int = 3
     distinct_values_limit: int = 100
     # spec 5.2
     max_approved_examples: int = 3
@@ -120,6 +122,10 @@ class Limits:
     # Step 4a: test helpers (mint_test_token default life; scripts/measure_partial_recall.py)
     test_token_ttl_seconds: int = 300
     recall_measure_query_budget: int = 500
+    # Step 4d (owner-approved): share chart shows at most N slices; value suggestions (S2
+    # get_dimension_values) need at least this pg_trgm similarity
+    max_share_slices: int = 7
+    suggestion_min_similarity: float = 0.3
 
 
 LIMITS = Limits()
