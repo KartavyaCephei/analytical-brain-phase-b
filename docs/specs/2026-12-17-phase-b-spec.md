@@ -1072,6 +1072,12 @@ class TurnResponse(BaseModel):
    - The key rule of the audit table applies: missing or shorter than 32 bytes → refused (fail closed, no fallback).
    - `delete_tenant` (SEC-11) finds a tenant's Langfuse traces by this tag. The API spans and the 4f tracer use the same function.
    - HowMade disclosures stay in `definitions` as `disclosure:<code>` for v1 (no contract field); shared constants keep the codes consistent, and raw `disclosure:` tokens are never shown to users.
+12. **Values channel for visuals and tables (owner decision, 19 Dec 2026):**
+   - Each `VisualSpec` (KPI cards and charts) and each `TableSpec` gets one optional field `data`: the column ids in order and the row values (numbers as numbers, labels as text, NULL as null), produced by 4d from the shaped rows of that card.
+   - The values are already filtered by the user's policy and capped by `gateway_row_limit`; a cut table carries `truncated = true`.
+   - Rows travel ONLY in the live `TurnResponse` to the user who asked. S4 stores the response with `data` removed; B15 spans, Langfuse exports, audit rows, logs and error messages never contain row values (SEC-7 unchanged).
+   - Display formatting (Babel, tenant locale, compact scales) is applied by the UI/API layer from the raw values; the raw values stay unformatted in `data`.
+   - Display-only follow-ups (R2) re-run the query until S5 freshness is wired.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 
