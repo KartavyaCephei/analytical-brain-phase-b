@@ -1,0 +1,49 @@
+"""F1: one verdict per answer card (spec 13), plus an optional rating per turn.
+The caller passes the tenant and user from the verified token (B0)."""
+from __future__ import annotations
+
+from phase_b.db import connect
+from phase_b.index.scope import scoped
+
+VERDICTS = ("correct", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
+            "policy_leak", "not_covered_ok", "not_covered_wrong")
+
+
+def record(conn, tenant_id: str, user_id: str, turn_id: str, verdict_target_id: str,
+           verdict: str, note: str | None = None) -> None:
+    """Set the verdict of ONE card (a later call replaces it). Other cards are never touched."""
+    if verdict not in VERDICTS:
+        raise ValueError(f"unknown verdict: {verdict!r}")
+    with scoped(conn, tenant_id):
+        conn.execute(
+            "INSERT INTO phase_b.verdicts (tenant_id, verdict_target_id, turn_id, user_id, verdict,"
+            " note) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, verdict_target_id) "
+            "DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, "
+            "user_id = EXCLUDED.user_id, turn_id = EXCLUDED.turn_id, updated_at = now()",
+            (tenant_id, verdict_target_id, turn_id, user_id, verdict, note))
+
+
+def get(conn, tenant_id: str, verdict_target_id: str) -> str | None:
+    with scoped(conn, tenant_id):
+        row = conn.execute(
+            "SELECT verdict FROM phase_b.verdicts WHERE tenant_id = %s AND verdict_target_id = %s",
+            (tenant_id, verdict_target_id)).fetchone()
+    return row[0] if row else None
+
+
+def read_all(conn, tenant_id: str, turn_id: str) -> dict[str, str]:
+    with scoped(conn, tenant_id):
+        rows = conn.execute(
+            "SELECT verdict_target_id, verdict FROM phase_b.verdicts "
+            "WHERE tenant_id = %s AND turn_id = %s", (tenant_id, turn_id)).fetchall()
+    return dict(rows)
+
+
+def rate_turn(conn, tenant_id: str, user_id: str, turn_id: str, rating: int) -> None:
+    if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
+        raise ValueError("rating must be an integer from 1 to 5")
+    with scoped(conn, tenant_id):
+        conn.execute(
+            "INSERT INTO phase_b.turn_ratings (tenant_id, turn_id, user_id, rating) "
+            "VALUES (%s, %s, %s, %s) ON CONFLICT (tenant_id, turn_id, user_id) "
+            "DO UPDATE SET rating = EXCLUDED.rating", (tenant_id, turn_id, user_id, rating))

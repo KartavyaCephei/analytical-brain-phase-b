@@ -101,3 +101,21 @@ def publish_doc(fx, pb_db: str, doc: dict, *, tenant: str | None = None, index: 
     finally:
         conn.close()
     return SimpleNamespace(tenant=tenant, version=version, manifest=manifest, doc=doc)
+
+
+def release_version(pb_db: str, tenant: str, from_version: int, to_version: int) -> None:
+    """Pass the publish gate for a new model version (replay with nothing to compare, then
+    publish), as the admin CLI does. B1 serves only gated versions (plan Step 6 follow-up)."""
+    from datetime import date
+
+    from phase_b.offline import replay
+    from tests.conftest import admin_conn_to
+
+    class _NoRunner:
+        def run(self, **kw):
+            raise AssertionError("no approved question expected")
+
+    with admin_conn_to(pb_db) as conn:
+        replay.replay(conn, tenant, from_version, to_version, _NoRunner(),
+                      default_as_of=date(2026, 1, 1), profile="test")
+        replay.publish(conn, tenant, from_version, to_version)

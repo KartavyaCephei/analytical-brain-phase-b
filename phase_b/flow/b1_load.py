@@ -88,8 +88,14 @@ def _explicit_settings(manifest: dict) -> dict:
 def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedContext:
     with connect.tenant_scope(conn, user.tenant_id):
         row = conn.execute(
-            "SELECT version, manifest FROM phase_b.model_versions WHERE tenant_id = %s "
-            "ORDER BY version DESC LIMIT 1", (user.tenant_id,)).fetchone()
+            # the latest version that passed the publish gate (a logged override counts); the
+            # first version of a tenant has nothing to replay against and is served as is
+            "SELECT mv.version, mv.manifest FROM phase_b.model_versions mv "
+            "WHERE mv.tenant_id = %s AND (mv.version = (SELECT min(version) FROM "
+            "phase_b.model_versions WHERE tenant_id = mv.tenant_id) OR EXISTS (SELECT 1 FROM "
+            "phase_b.publish_log pl WHERE pl.tenant_id = mv.tenant_id AND pl.to_version = "
+            "mv.version AND pl.outcome IN ('published', 'overridden'))) "
+            "ORDER BY mv.version DESC LIMIT 1", (user.tenant_id,)).fetchone()
         turns: list[dict] = []
         if row is not None and session_id is not None:
             turns = [r[0] for r in conn.execute(
