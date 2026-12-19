@@ -61,6 +61,26 @@ with ask_tab:
                     st.write(card.narrative)
                 if card.clarify_question:
                     st.info(card.clarify_question)
+                if card.clarify_state_id:
+                    sid = card.clarify_state_id
+                    labels = [o.label for o in card.clarify_options]
+                    picked = st.radio("Pick one", labels, index=None, key=f"clr_{sid}") if labels else None
+                    typed = st.text_input("Or answer in words", key=f"clrt_{sid}")
+                    if st.button("Answer", key=f"clrb_{sid}"):
+                        try:
+                            if typed.strip():
+                                st.session_state["turn"] = api.clarify(sid, free_text=typed.strip())
+                            elif picked is not None:
+                                st.session_state["turn"] = api.clarify(
+                                    sid, option_index=labels.index(picked))
+                            else:
+                                st.warning("Pick an option or type an answer.")
+                        except uc.ApiRefused as e:
+                            st.error(f"Refused ({e.status}): {e.detail}")
+                        st.session_state["calls"] += api.log
+                        api.log.clear()
+                        if st.session_state["turn"] is not turn:
+                            st.rerun()
                 with st.expander("How made"):
                     st.json(card.how_made.model_dump(mode="json") if card.how_made
                             else {"how_made": None})
