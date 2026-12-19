@@ -46,8 +46,8 @@ Tests: all pass; 1–3 tests skip on machines without live access or client file
 | 4c: LangGraph graph (joins everything) | 4e: narrate and number check |
 | 7: end-to-end run on the real client model | 4f: answer, session, traces |
 | | 5: why loop (against an engine fake) |
-| | 6: offline loop, tenant deletion |
-| | 7: minimal UI |
+| | 6: offline loop, tenant deletion → **developer 3** (see `docs/briefs/dev3-step6-and-api-ui.md`) |
+| | 7: API + minimal UI → **developer 3** |
 
 **Rules for both:**
 - **Do not change the contracts** (`phase_b/contracts/`) or the spec without an owner-approved amendment. If something is missing, raise it.
