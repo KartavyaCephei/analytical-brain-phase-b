@@ -24,6 +24,7 @@ from phase_b.contracts.ident import Ident
 from phase_b.contracts.s1_ext import (
     DatasetExt, DimensionExt, FieldExt, MeasureExt, TenantExt, TimeDimExt, ViewSpec,
 )
+from phase_b.s1 import measure_shapes
 from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
 from phase_b.s1.ossie import VENDOR_NAME, validate_ossie
 from phase_b.s1.fabric_runner import FabricError
@@ -230,6 +231,19 @@ def _refuse_deferred(m: _Model) -> None:
         if ext.semi_additive_rule in ("first", "avg"):
             raise _refuse(f"deferred_feature:semi_additive_{ext.semi_additive_rule}",
                           field="semi_additive_rule", member=mid)
+
+
+def _refuse_unsupported_measures(m: _Model) -> None:
+    """Every measure must be one shape of the shared list (measure_shapes), the list the Cube translator compiles;
+    so a published model never holds a measure the engine cannot query. No warehouse statement."""
+    for mid, met in m.metrics.items():
+        ext = m.metric_ext[mid]
+        shape = measure_shapes.classify(met["expression"]["sql"], ext.additivity, ext.semi_additive_rule,
+                                        m.dialect)
+        if shape.kind is None:
+            raise _refuse(measure_shapes.REFUSAL_CODE, member=mid, reason=shape.reason,
+                          explanation=measure_shapes.REASONS[shape.reason],
+                          supported=sorted(measure_shapes.SHAPES))
 
 
 def _not_found(**detail) -> LoaderRefusal:
@@ -556,6 +570,7 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     validate_ossie(doc)
     m = _Model(doc, getattr(runner, "dialect", "postgres"))
     _refuse_deferred(m)
+    _refuse_unsupported_measures(m)
     _refuse_inconsistent(m)
 
     policy = m.tenant.warehouse_policy

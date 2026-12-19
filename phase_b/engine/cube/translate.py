@@ -44,6 +44,7 @@ from sqlglot import exp
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.index import policy
+from phase_b.s1 import measure_shapes
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
@@ -113,38 +114,6 @@ def _cubeify(expr_sql: str, dialect: str) -> str:
     return _MARK.sub(lambda m: "{CUBE}." + _qcol(m.group(1), dialect), out)
 
 
-def _unparen(node):
-    while isinstance(node, exp.Paren):
-        node = node.this
-    return node
-
-
-def _nonzero_number(node) -> bool:
-    node = _unparen(node)
-    if not (isinstance(node, exp.Literal) and not node.is_string):
-        return False
-    try:
-        return float(node.this) != 0
-    except ValueError:
-        return False
-
-
-def _scaled_sum(tree):
-    """The SUM node of `SUM(x) / c`, `SUM(x) * c` or `c * SUM(x)` (c a non-zero numeric literal), else None."""
-    node = _unparen(tree)
-    if isinstance(node, exp.Div):
-        pairs = [(node.left, node.right)]
-    elif isinstance(node, exp.Mul):
-        pairs = [(node.left, node.right), (node.right, node.left)]
-    else:
-        return None
-    for agg, const in pairs:
-        agg = _unparen(agg)
-        if type(agg) is exp.Sum and not isinstance(agg.this, exp.Distinct) and _nonzero_number(const):
-            return agg
-    return None
-
-
 def _is_plain_column(expr_sql: str) -> str | None:
     try:
         tree = sqlglot.parse_one(expr_sql)
@@ -163,33 +132,26 @@ class _Build:
         self.kind: dict[str, str] = {}                   # member id -> measure | dimension | time
 
     def measure(self, ds: str, met: dict, mid: str) -> list[dict]:
+        """One shape of the shared list (phase_b.s1.measure_shapes); anything else is skipped with its reason
+        (the loader already refuses it at publish)."""
         ext = self.m.metric_ext[mid]
         name = met["name"]
-        if ext.additivity == "semi_additive" and ext.semi_additive_rule not in ("last", "latest_snapshot"):
-            self.skipped.append((mid, "semi_additive_rule_not_supported"))
-            return []
-        try:
-            tree = sqlglot.parse_one(met["expression"]["sql"], read=_sqlglot_dialect(self.dialect))
-        except Exception:
-            self.skipped.append((mid, "expression_not_parsed"))
+        shape = measure_shapes.classify(met["expression"]["sql"], ext.additivity, ext.semi_additive_rule,
+                                        self.dialect)
+        if shape.kind is None:
+            self.skipped.append((mid, shape.reason))
             return []
         meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {}),
                 **({"semi_additive_rule": ext.semi_additive_rule} if ext.additivity == "semi_additive" else {})}
-        direct = self._aggregate(tree, name, meta)
-        if ext.additivity == "semi_additive" and (direct is None or direct["type"] != "sum"):
-            self.skipped.append((mid, "semi_additive_not_a_sum"))
-            return []
-        if direct is not None:
+        tree = shape.tree
+        if shape.kind in ("aggregate", "semi_additive_sum"):
+            top = tree
+            while isinstance(top, exp.Paren):
+                top = top.this
             self.kind[mid] = "measure"
-            return [direct]
-        aggs = list(tree.find_all(exp.AggFunc))
-        if ext.additivity == "additive" and aggs and _scaled_sum(tree) is not None:
-            return self._number(tree, aggs, name, mid, meta)
-        if not aggs or ext.additivity == "additive":
-            self.skipped.append((mid, "not_an_aggregate" if not aggs else "compound_additive_expression"))
-            return []
-        # a ratio or other non-additive expression: number measure over hidden helper measures
-        return self._number(tree, aggs, name, mid, meta)
+            return [self._aggregate(top, name, meta)]
+        # scaled_sum / composite: a number measure over hidden helper measures (never re-summed)
+        return self._number(tree, list(tree.find_all(exp.AggFunc)), name, mid, meta)
 
     def _number(self, tree, aggs: list, name: str, mid: str, meta: dict) -> list[dict]:
         """A `number` measure over one hidden helper per aggregate (computed after the grouping, never re-summed)."""
@@ -206,9 +168,10 @@ class _Build:
         return [*helpers, {"name": name, "type": "number", "sql": sql, "meta": meta}]
 
     def _aggregate(self, node, name: str, meta: dict, hidden: bool = False) -> dict | None:
-        kind = next((v for k, v in _AGG.items() if type(node) is k), None)
-        if kind is None:
+        """The Cube measure of one aggregate; its type comes from the shared rule (measure_shapes.aggregate_type)."""
+        if measure_shapes.aggregate_type(node) is None:
             return None
+        kind = next(v for k, v in _AGG.items() if type(node) is k)
         arg = node.this
         out: dict[str, Any] = {"name": name, "type": kind}
         if hidden:
