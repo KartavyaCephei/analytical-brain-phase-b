@@ -76,8 +76,10 @@ def test_en_us_examples():
 
 def test_de_de_examples():
     loc = world('beta')
-    for text in ['31.12.2025 hatte 42', '31.12.25 hatte 42', 'um 10:30 hatte 42']:
+    for text in ['31.12.2025 hatte 42', '31.12.25 hatte 42']:
         assert check(text, [dated()], loc), text
+    # Owner round 2 (v1 is English-only): German time markers (um, Uhr) were removed, so a bare time is checked.
+    assert not check('um 10:30 hatte 42', [dated()], loc)
 
 
 def test_year_outside_card_range_fails(locale):
@@ -161,7 +163,9 @@ def test_direction_word_must_be_directly_before():
 
 def test_german_direction_words():
     loc = world('beta')
-    assert check(f'Umsatz sank um {pct(0.05, loc)}', [pct_source(-0.05)], loc, **PCT)
+    # Owner round 2 (v1 is English-only): German direction words were removed, so there is no direction
+    # logic for them: the number is checked with its plain sign. "um 5 % gesunken" vs -0.05 now fails.
+    assert not check(f'Umsatz sank um {pct(0.05, loc)}', [pct_source(-0.05)], loc, **PCT)
     assert check(f'Umsatz stieg um {pct(0.05, loc)}', [pct_source(0.05)], loc, **PCT)
     assert not check(f'Umsatz stieg um {pct(0.05, loc)}', [pct_source(-0.05)], loc, **PCT)
 
@@ -219,7 +223,6 @@ def test_time_without_marker_is_checked(text, name):
 
 
 @pytest.mark.parametrize('text,name', [('10:30 pm we sold 42', 'alpha'), ('at 10:30 we sold 42', 'alpha'),
-                                       ('10:30 Uhr hatte 42', 'beta'), ('um 10:30 hatte 42', 'beta'),
                                        ('10:30 h we sold 42', 'alpha')])
 def test_time_with_marker_exempt(text, name):
     assert check(text, [dated()], world(name))
@@ -247,7 +250,8 @@ def test_explicit_sign_contradicting_direction_fails():
 
 def test_german_explicit_sign_contradicting_direction_fails():
     loc = world('beta')
-    assert not check(f'Umsatz sank um +{pct(0.05, loc)}', [pct_source(0.05)], loc, **PCT)
+    # Owner round 2: no German direction words any more, so the explicit sign is simply checked as written.
+    assert check(f'Umsatz sank um +{pct(0.05, loc)}', [pct_source(0.05)], loc, **PCT)
 
 
 def test_all_years_in_range_allowed(locale):

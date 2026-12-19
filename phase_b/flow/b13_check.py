@@ -39,17 +39,13 @@ def _locale_scale_words(babel_locale: str) -> frozenset[str]:
     return frozenset(words)
 
 
-# Direction words per language (Q4). Absolute value is used only when one sits directly before the number.
+# Direction words per language (Q4). English only: v1 is English-only (owner decision, 19 Dec 2026). Absolute value is used only when one sits directly before the number.
 _DIRECTION_WORDS = {
     'en': {'up': frozenset({'up', 'rose', 'risen', 'rise', 'rises', 'increased', 'increase', 'increases', 'grew', 'grown',
                             'grow', 'grows', 'climbed', 'gained', 'jumped', 'higher', 'surged'}),
            'down': frozenset({'down', 'fell', 'fallen', 'fall', 'falls', 'decreased', 'decrease', 'decreases', 'dropped',
                               'drop', 'drops', 'declined', 'decline', 'declines', 'lower', 'shrank', 'shrunk', 'lost'}),
            'links': frozenset({'by'}), 'negations': frozenset({'not', 'no'})},
-    'de': {'up': frozenset({'gestiegen', 'stieg', 'steigt', 'plus', 'zugenommen', 'wuchs', 'gewachsen'}),
-           'down': frozenset({'gesunken', 'sank', 'sinkt', 'gefallen', 'fiel', 'fällt', 'minus', 'abgenommen',
-                              'zurückgegangen'}),
-           'links': frozenset({'um'}), 'negations': frozenset({'nicht', 'kein', 'keine', 'keinen'})},
 }
 
 
@@ -142,8 +138,8 @@ def _date_patterns(babel_locale: str):
 
 
 _TIME_FIELDS = frozenset({'hour24', 'hour12', 'minute', 'second'})
-_TIME_MARKERS_AFTER = re.compile(r'\s*(?:uhr|h|am|pm|a\.m\.|p\.m\.)(?!\w)', re.IGNORECASE)
-_TIME_MARKERS_BEFORE = re.compile(r'(?<!\w)(?:at|um|@)\s*$', re.IGNORECASE)
+_TIME_MARKERS_AFTER = re.compile(r'\s*(?:h|am|pm|a\.m\.|p\.m\.)(?!\w)', re.IGNORECASE)
+_TIME_MARKERS_BEFORE = re.compile(r'(?<!\w)(?:at|@)\s*$', re.IGNORECASE)
 
 
 def _in_ranges(month: int, day: int, ranges) -> bool:
@@ -162,7 +158,7 @@ def _valid_date_match(match, fields, lookups, allowed_years: set[str], ranges=()
     """Fail closed: True only when the span is a valid date/time that is grounded.
 
     Yearless numeric dates never qualify; yearless month-name dates only inside the card's date range;
-    years only inside the allowed years; times only with a marker (AM/PM, Uhr, h, at, um) around them.
+    years only inside the allowed years; times only with a marker (AM/PM, h, at) around them.
     """
     values = dict.fromkeys(_FIELDS)
     for name, text in zip(fields, match.groups()):

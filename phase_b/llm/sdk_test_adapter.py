@@ -151,6 +151,15 @@ class _CallState:
             self.failure = err
 
 
+def _all_input_tokens(usage: dict) -> int | None:
+    """All input tokens: plain + cache read + cache write (owner decision, 19 Dec 2026). None without usage."""
+    base = usage.get("input_tokens")
+    if base is None and not usage:
+        return None
+    return ((base or 0) + (usage.get("cache_read_input_tokens") or 0)
+            + (usage.get("cache_creation_input_tokens") or 0))
+
+
 class ClaudeAgentSdkTestAdapter:
     llm_adapter = LLM_ADAPTER
 
@@ -309,7 +318,7 @@ class ClaudeAgentSdkTestAdapter:
         log.info("llm call: adapter=%s model=%s tool_calls=%d wall=%.2fs",
                  LLM_ADAPTER, model, len(state.tool_calls), wall)
         return LLMResult(output=output, tool_calls=tool_calls,
-                         input_tokens=usage.get("input_tokens"),
+                         input_tokens=_all_input_tokens(usage),
                          output_tokens=usage.get("output_tokens"), wall_seconds=wall,
                          llm_adapter=LLM_ADAPTER, llm_model=model,
                          reported_cost_usd=result.total_cost_usd)
