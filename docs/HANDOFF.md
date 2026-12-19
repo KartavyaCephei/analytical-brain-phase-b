@@ -44,7 +44,7 @@ Tests: all pass; 1–3 tests skip on machines without live access or client file
 | 3b: Cube engine, RLS, the 5 Gate G conditions | 4b: clarify, resolve (calendar), validate |
 | 3c: cross-view compare (Form C), calculations | 4d: shape and visuals |
 | 4c: LangGraph graph (joins everything) | 4e: narrate and number check |
-| 7: end-to-end run on the real client model | 4f: answer, session, traces |
+| 7: end-to-end run on the real client model | 4f: answer, session, traces → **developer 3** (see `docs/briefs/dev3-step-4f.md`) |
 | | 5: why loop (against an engine fake) |
 | | 6: offline loop, tenant deletion → **developer 3** (see `docs/briefs/dev3-step6-and-api-ui.md`) |
 | | 7: API + minimal UI → **developer 3** |
