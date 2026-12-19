@@ -9,16 +9,22 @@ conjuncts (never ON, never HAVING, never inside an OR with anything else):
 The expected predicates are read from rls.dataset_filters (the very filters sent to Cube), with Cube's rendering
 of each operator (see rls.py). A predicate matches structurally: column qualified with that table's alias in that
 scope, the right operator, and each value a bound parameter whose value equals the expected one (or an exact
-literal). A scope that reads only other CTEs (for example the stitch CTEs `u` and `stitched`) needs nothing.
+literal). A placeholder is read by its exact index, as bind.gateway_form reads it: Postgres `$n` and T-SQL `@_n`
+are params[n-1] (never the order of appearance); out of range, or another placeholder form, fails closed. A
+`between` grant or deny whose values are reversed (low > high) fails closed (`between_reversed`). A scope that reads only other CTEs (for example the stitch CTEs `u` and `stitched`) needs nothing.
 Anything unexpected fails closed.
 """
 from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.tokens import TokenType
 
+from phase_b.engine.cube.bind import _TSQL_NAME
 from phase_b.engine.rls import DatasetPolicy, dataset_filters, rls_member_name
 
 _VIEW = "v"          # placeholder view name: only <dataset>, <column> of the rls member matter here
@@ -92,10 +98,25 @@ def _col(e) -> tuple[str, str] | None:
     return None
 
 
-def _value(e, params: list):
+def _param_index(e: exp.Parameter, dialect: str) -> int | None:
+    """The 1-based index a placeholder names, read the way bind.gateway_form reads it: Postgres `$n`
+    (Parameter(Literal n)), T-SQL `@_n` (Parameter(Var "_n"), the same regex as bind). Anything else: None."""
+    if dialect == "postgres" and isinstance(e.this, exp.Literal) and not e.this.is_string \
+            and str(e.this.this).isdigit():
+        return int(e.this.this)
+    if dialect == "tsql" and isinstance(e.this, exp.Var) and (m := _TSQL_NAME.match(str(e.this.this))):
+        return int(m.group(1))
+    return None
+
+
+def _value(e, params: list, dialect: str):
+    """The value an operand stands for: a placeholder reads params[n-1] (exact index, never order of
+    appearance; out of range fails closed); an exact literal reads itself; anything else is None."""
     e = _unparen(e)
-    if isinstance(e, exp.Parameter) and isinstance(e.this, exp.Literal) and not e.this.is_string:
-        n = int(e.this.this)
+    if isinstance(e, exp.Parameter):
+        n = _param_index(e, dialect)
+        if n is None:
+            return None
         if not 1 <= n <= len(params):
             raise _missing(reason="parameter_out_of_range", parameter=n, params=len(params))
         return str(params[n - 1])
@@ -104,17 +125,17 @@ def _value(e, params: list):
     return None
 
 
-def _shape(e: exp.Expression, params: list) -> tuple:
+def _shape(e: exp.Expression, params: list, dialect: str) -> tuple:
     """A SQL predicate -> its canonical shape; ("other", sql) when it is not a plain policy predicate."""
     e = _unparen(e)
     other = ("other", e.sql())
     if isinstance(e, (exp.Or, exp.And)):
         kind = "or" if isinstance(e, exp.Or) else "and"
-        return _join(kind, [_shape(x, params) for x in (e.this, e.expression)])
+        return _join(kind, [_shape(x, params, dialect) for x in (e.this, e.expression)])
     neg = isinstance(e, exp.Not)
     inner = _unparen(e.this) if neg else e
     if isinstance(inner, exp.In) and not inner.args.get("query") and not inner.args.get("unnest"):
-        col, vals = _col(inner.this), [_value(x, params) for x in inner.expressions]
+        col, vals = _col(inner.this), [_value(x, params, dialect) for x in inner.expressions]
         if col and vals and None not in vals:
             return ("not_in" if neg else "in", *col, frozenset(vals))
         return other
@@ -124,7 +145,7 @@ def _shape(e: exp.Expression, params: list) -> tuple:
         # sqlglot parses `c IS NOT NULL` as Is(negate=True): never read it as IS NULL
         return ("notnull" if e.args.get("negate") else "null", *_col(e.this))
     if isinstance(e, (exp.EQ, exp.NEQ, *_SQL_CMP)):
-        col, val = _col(e.this), _value(e.expression, params)
+        col, val = _col(e.this), _value(e.expression, params, dialect)
         if col is None or val is None:
             return other
         if isinstance(e, (exp.EQ, exp.NEQ)):
@@ -133,7 +154,7 @@ def _shape(e: exp.Expression, params: list) -> tuple:
     return other
 
 
-def _conjuncts(where: exp.Expression | None, params: list) -> set:
+def _conjuncts(where: exp.Expression | None, params: list, dialect: str) -> set:
     """Top-level AND conjuncts of a WHERE (ANDs flattened through parentheses), as shapes."""
     if where is None:
         return set()
@@ -144,13 +165,45 @@ def _conjuncts(where: exp.Expression | None, params: list) -> set:
         if isinstance(e, exp.And):
             todo += [e.this, e.expression]
         else:
-            out.add(_shape(e, params))
+            out.add(_shape(e, params, dialect))
     return out
+
+
+# ---------------------------------------------------------------- reversed between
+def _comparable(v: str):
+    """("date", d) for an ISO date, ("num", x) for a finite number, else None. No manifest here, so only values
+    whose order is clear are compared (a numeric-looking String column is compared numerically: over-refusal,
+    the safe side; rls.view_policies already checked the order by the column's datatype)."""
+    try:
+        return ("date", date.fromisoformat(v))
+    except ValueError:
+        pass
+    try:
+        x = Decimal(v)
+    except InvalidOperation:
+        return None
+    return ("num", x) if x.is_finite() else None
+
+
+def _check_between_order(policies: dict[str, DatasetPolicy]) -> None:
+    """A between grant or deny with low > high fails closed: a reversed deny (c < a OR c > b) keeps every row."""
+    for ds, pol in policies.items():
+        for kind, preds in (("grant", pol.grants), ("deny", pol.denies)):
+            for p in preds:
+                if p.op != "between":
+                    continue
+                if len(p.values) != 2:
+                    raise SqlCheckRefusal("between_reversed", dataset=ds, column=p.column, kind=kind,
+                                          reason="not_two_values")
+                lo, hi = (_comparable(v) for v in p.values)
+                if lo and hi and lo[0] == hi[0] and lo[1] > hi[1]:
+                    raise SqlCheckRefusal("between_reversed", dataset=ds, column=p.column, kind=kind)
 
 
 # ---------------------------------------------------------------- parsing and scopes
 def _positional_to_numbered(sql: str, dialect: str) -> str:
-    """Gateway form `%s` -> `$1, $2, ...` in text order (tokens, so string literals are never touched)."""
+    """Gateway form `%s` -> `$1, $2, ...` (Postgres) / `@_1, @_2, ...` (T-SQL) in text order (tokens, so string
+    literals are never touched)."""
     tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
     spots = [t.start for t, n in zip(tokens, tokens[1:])
              if t.token_type == TokenType.MOD and n.token_type == TokenType.VAR and n.text == "s"
@@ -161,7 +214,7 @@ def _positional_to_numbered(sql: str, dialect: str) -> str:
         raise _parse_failed("mixed_parameter_styles")
     out, last = [], 0
     for k, start in enumerate(spots, 1):
-        out += [sql[last:start], f"${k}"]
+        out += [sql[last:start], f"${k}" if dialect == "postgres" else f"@_{k}"]
         last = start + 2
     return "".join(out) + sql[last:]
 
@@ -190,6 +243,7 @@ def check_policy_sql(sql: str, params: list, dialect: str, policies: dict[str, D
                      tables: dict[str, str]) -> None:
     """Raise SqlCheckRefusal unless every scope that reads a governed table carries its policy predicate."""
     params = list(params or [])
+    _check_between_order(policies)
     try:
         text = _positional_to_numbered(sql, dialect)
         trees = [t for t in sqlglot.parse(text, read=dialect) if t is not None]
@@ -207,7 +261,7 @@ def check_policy_sql(sql: str, params: list, dialect: str, policies: dict[str, D
             if not isinstance(src, exp.Table):
                 continue                                      # a CTE or derived table: checked in its own scope
             for ds in _datasets_of(src, tables):
-                _check_scope(scope, alias, ds, policies, params)
+                _check_scope(scope, alias, ds, policies, params, dialect)
             checked.add(id(src))
     for table in trees[0].find_all(exp.Table):
         if id(table) not in checked and _datasets_of(table, tables):
@@ -215,7 +269,8 @@ def check_policy_sql(sql: str, params: list, dialect: str, policies: dict[str, D
             raise _missing(reason="governed_table_outside_a_checked_scope", table=table.sql())
 
 
-def _check_scope(scope, alias: str, ds: str, policies: dict[str, DatasetPolicy], params: list) -> None:
+def _check_scope(scope, alias: str, ds: str, policies: dict[str, DatasetPolicy], params: list,
+                 dialect: str) -> None:
     where_scope = _scope_name(scope)
     if ds not in policies:
         raise _missing(reason="dataset_without_policy", dataset=ds, scope=where_scope)
@@ -226,7 +281,7 @@ def _check_scope(scope, alias: str, ds: str, policies: dict[str, DatasetPolicy],
         return
     if not isinstance(scope.expression, exp.Select):
         raise _missing(reason="governed_table_in_non_select", dataset=ds, scope=where_scope)
-    have = _conjuncts(scope.expression.args.get("where"), params)
+    have = _conjuncts(scope.expression.args.get("where"), params, dialect)
     for shape in required:
         parts = shape[1] if shape[0] == "and" else {shape}    # an AND is satisfied by its conjuncts
         if not set(parts) <= have:

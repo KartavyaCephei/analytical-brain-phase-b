@@ -9,7 +9,17 @@ from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
 from phase_b.gateway.gateway import GatewayContext
 
-Status = Literal["ok", "empty", "policy_denied", "schema_drift", "error"]
+Status = Literal["ok", "empty", "policy_denied", "schema_drift", "not_covered", "error"]
+
+
+@dataclass(frozen=True)
+class SemiMeta:
+    """A semi-additive query (semi_additive.py): the SQL ends with `tail` hidden columns that `execute` strips.
+    The first one is the row count of the inner Cube query (refused when it reaches `cap`: Cube cut the rows), the
+    second (only for latest_snapshot) is the snapshot day used, disclosed as a note for each measure in `notes_for`."""
+    cap: int
+    notes_for: tuple[str, ...] = ()
+    tail: int = 1
 
 
 @dataclass(frozen=True)
@@ -21,6 +31,7 @@ class CompiledQuery:
     columns: tuple[str, ...] = ()   # IR member id of each output column, in SELECT order
     cube_sql: str = ""              # what Cube returned (for audit and tests)
     cube_params: list = field(default_factory=list)
+    semi: SemiMeta | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +43,7 @@ class EngineResult:
     sql: str | None = None
     params: list | None = None
     from_cache: bool = False
+    notes: list[str] = field(default_factory=list)    # disclosures, e.g. "snap_b.measure_h: latest snapshot 2024-12-31"
 
 
 class SemanticEngine(Protocol):

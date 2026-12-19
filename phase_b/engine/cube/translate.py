@@ -16,8 +16,10 @@ Measures (CEPHEI additivity):
 - a non-additive expression with aggregates inside (a ratio) becomes `type: number` over hidden helper
   measures. Cube never re-sums a `number` measure: it is computed after the grouping, so a ratio is always
   the ratio of the totals;
-- semi_additive measures are NOT translated in 3b (summing snapshots over time is wrong; the snapshot logic
-  is Step 3c). They are listed in `skipped` and a query that reads one is refused (UnsupportedMember);
+- semi_additive measures (`last`, `latest_snapshot`; first / avg are refused by the loader) are translated as the
+  plain SUM they are made of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
+  asks Cube for the SUM at the native (day) grain and picks the snapshot rows in a hand-built outer query
+  (phase_b.engine.semi_additive). A semi-additive measure whose expression is not a plain SUM is skipped;
 - everything not translatable is listed in `skipped`, never silently turned into something else.
 
 Hidden members: `public: false` only hides a member from Cube's /meta listing; Cube still lets a view include
@@ -128,16 +130,20 @@ class _Build:
     def measure(self, ds: str, met: dict, mid: str) -> list[dict]:
         ext = self.m.metric_ext[mid]
         name = met["name"]
-        if ext.additivity == "semi_additive":
-            self.skipped.append((mid, "semi_additive_deferred_3c"))
+        if ext.additivity == "semi_additive" and ext.semi_additive_rule not in ("last", "latest_snapshot"):
+            self.skipped.append((mid, "semi_additive_rule_not_supported"))
             return []
         try:
             tree = sqlglot.parse_one(met["expression"]["sql"], read=_sqlglot_dialect(self.dialect))
         except Exception:
             self.skipped.append((mid, "expression_not_parsed"))
             return []
-        meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {})}
+        meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {}),
+                **({"semi_additive_rule": ext.semi_additive_rule} if ext.additivity == "semi_additive" else {})}
         direct = self._aggregate(tree, name, meta)
+        if ext.additivity == "semi_additive" and (direct is None or direct["type"] != "sum"):
+            self.skipped.append((mid, "semi_additive_not_a_sum"))
+            return []
         if direct is not None:
             self.kind[mid] = "measure"
             return [direct]

@@ -164,8 +164,9 @@ B_ZONE = "view_c.rls__ledger_b__zone_b"
                                 {"member": B_ZONE, "operator": "notSet"}]}),
     ("lte", ["zone_2"], {"or": [{"member": B_ZONE, "operator": "gt", "values": ["zone_2"]},
                                 {"member": B_ZONE, "operator": "notSet"}]}),
-    ("between", ["zone_5", "zone_2"], {"or": [{"member": B_ZONE, "operator": "lt", "values": ["zone_5"]},
-                                              {"member": B_ZONE, "operator": "gt", "values": ["zone_2"]},
+    # (low, high) in order: a reversed between is refused since step 3c (between_reversed)
+    ("between", ["zone_2", "zone_5"], {"or": [{"member": B_ZONE, "operator": "lt", "values": ["zone_2"]},
+                                              {"member": B_ZONE, "operator": "gt", "values": ["zone_5"]},
                                               {"member": B_ZONE, "operator": "notSet"}]}),
 ])
 def test_deny_keeps_null_rows(op, values, expected):

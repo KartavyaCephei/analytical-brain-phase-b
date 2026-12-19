@@ -521,11 +521,12 @@ def test_a_member_cube_does_not_know_is_schema_drift_from_the_compile_error(alph
     assert exc.value.status == "schema_drift"
 
 
-def test_a_semi_additive_measure_is_an_error_status(beta):
+def test_a_latest_snapshot_measure_runs_and_returns_a_value(beta):
     eng, tenant = beta
     ir = IRv1(view="view_d", measures=["snap_b.measure_h"], time=TimeRange(kind="all_time"))
     res = RUN(eng.run(ir, user(tenant, "role_b2"), ctx(tenant)))
-    assert (res.status, res.error_code) == ("error", "semi_additive_deferred_3c")
+    assert res.status == "ok" and res.error_code is None
+    assert res.rows and res.rows[0][-1] is not None
 
 
 def test_an_empty_result_has_status_empty(alpha):

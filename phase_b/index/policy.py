@@ -127,6 +127,7 @@ class Predicate:
     key: str                     # "<dataset>.<column>"
     op: str
     values: frozenset[str]
+    ordered_values: tuple[str, ...] = ()   # the same values in declared order (between: (low, high))
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,9 @@ def grant_values(g, user: UserContext) -> tuple[str, ...]:
     return vals
 
 
+ordered_values = grant_values        # step 3c name: the same ONE value rule, in declared order
+
+
 def _values(g, user: UserContext) -> frozenset[str]:
     return frozenset(grant_values(g, user))
 
@@ -199,7 +203,7 @@ def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
     if any(r.access_scope == "all_rows" for r in eligible):
         return Access("ALL_ROWS", (), denies, blocked)
     elig = {r.name for r in eligible}
-    preds = tuple(Predicate(f"{dataset}.{g.column}", g.op, _values(g, user))
+    preds = tuple(Predicate(f"{dataset}.{g.column}", g.op, _values(g, user), ordered_values(g, user))
                   for g in info.grants_by_ds.get(dataset, []) if g.role in elig)
     # a predicate without values gives no rows: GRANTS only when one predicate has values (fail closed)
     return Access("GRANTS" if any(p.values for p in preds) else "DENIED", preds, denies, blocked)

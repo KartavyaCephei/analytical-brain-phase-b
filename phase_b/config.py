@@ -108,6 +108,9 @@ class Limits:
     # spec 3.1 B5, 12 open current period (owner Q4, step 4b): B5 asks whether the earlier year is
     # meant only in the first N days of a period and only when the question names no year
     open_period_clarify_days: int = 7
+    # semi-additive inner query row cap (engine, step 3c); provisional; owner to confirm. Must not exceed Cube's
+    # maximum row limit (CUBEJS_DB_QUERY_LIMIT, default 50000), or Cube rejects the inner query.
+    semi_additive_inner_cap: int = 50_000
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time
     proof_query_timeout_seconds: int = 300
     proof_total_statements: int = 200

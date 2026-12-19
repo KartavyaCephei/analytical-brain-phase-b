@@ -51,13 +51,12 @@ def test_a_ratio_is_a_number_measure_over_hidden_aggregates_never_resummed():
     assert len(helpers) == 2 and all(x["public"] is False and x["type"] == "sum" for x in helpers)
 
 
-def test_a_semi_additive_measure_is_skipped_with_a_reason_and_refused_when_asked():
+def test_a_latest_snapshot_measure_is_translated_and_not_skipped():
     beta = doc("beta")
-    assert ("snap_b.measure_h", "semi_additive_deferred_3c") in t.model_skipped(beta)
+    assert "snap_b.measure_h" not in [m for m, _ in t.model_skipped(beta)]
     ir = IRv1(view="view_d", measures=["snap_b.measure_h"])
-    with pytest.raises(t.UnsupportedMember) as exc:
-        t.ir_to_cube_query(ir, beta)
-    assert exc.value.code == "semi_additive_deferred_3c"
+    query = t.ir_to_cube_query(ir, beta)
+    assert "measure_h" in str(query)
 
 
 def test_count_variants_keep_their_column():

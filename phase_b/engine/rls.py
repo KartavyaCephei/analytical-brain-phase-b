@@ -21,11 +21,13 @@ sql_checks.py reads these same filters back to know the exact predicate each sco
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from phase_b.contracts.user import UserContext
 from phase_b.index import policy
 
-REFUSAL_CODES = frozenset({"missing_tenant", "zero_roles", "policy_denied", "tenant_mismatch"})
+REFUSAL_CODES = frozenset({"missing_tenant", "zero_roles", "policy_denied", "tenant_mismatch", "between_reversed"})
 _ONE_VALUE = frozenset({"gte", "lte"})     # Cube keeps only values[0] of gte/lte/gt/lt and drops the rest
 
 
@@ -47,7 +49,7 @@ class RowPredicate:
     dataset: str
     column: str
     op: str                      # eq | in | neq | not_in | gte | lte | between
-    values: tuple[str, ...]      # sorted, except `between`: (low, high) as declared
+    values: tuple[str, ...]      # sorted, except `between`: (low, high) as declared (low <= high, checked)
 
 
 @dataclass(frozen=True)
@@ -68,31 +70,41 @@ def _check_user(user: UserContext, tenant_id: str | None) -> None:
         raise RlsRefusal("zero_roles")
 
 
-def _ordered(g, user: UserContext) -> tuple[str, ...]:
-    """The values of a source grant or deny rule in declared order, from the ONE shared value rule
-    (policy.grant_values): () when it cannot be stated (blank / missing attribute, entitlement_table, gte / lte
-    without exactly one distinct value, between without exactly two values). _denies refuses a deny rule with
-    (); _grants never sends a grant with ()."""
-    return policy.grant_values(g, user)
+def _between_ok(info, dataset: str, column: str, low: str, high: str) -> bool:
+    """Is (low, high) in order for the column's datatype from the manifest? Integer / Decimal numerically
+    ("9" < "10"), Date as dates, String lexically. A value that does not parse for its type, or another
+    datatype, is not in order (fail closed). low == high is in order."""
+    f = info.field(f"{dataset}.{column}")
+    dtype = (f or {}).get("datatype")
+    try:
+        if dtype in ("Integer", "Decimal"):
+            lo, hi = Decimal(low), Decimal(high)
+            if not (lo.is_finite() and hi.is_finite()):
+                return False
+            return lo <= hi
+        if dtype == "Date":
+            return date.fromisoformat(low) <= date.fromisoformat(high)
+    except (InvalidOperation, ValueError):
+        return False
+    if dtype == "String":
+        return low <= high
+    return False
 
 
-def _between_orders(info, user, view, dataset, pred) -> list[tuple[str, ...]]:
-    """`between` needs (low, high), but policy.Predicate holds a set: take the order from the eligible
-    source grant(s) with the same column and values. Not exactly two values = FALSE (no order)."""
-    eligible = {r.name for r in policy._eligible(info, user, view)}
-    column = pred.key.split(".", 1)[1]
-    orders = [_ordered(g, user) for g in info.grants_by_ds.get(dataset, [])
-              if g.role in eligible and g.column == column and g.op == "between"
-              and frozenset(_ordered(g, user)) == pred.values]
-    return list(dict.fromkeys(o for o in orders if len(o) == 2))
+def _check_between(info, view: str, dataset: str, column: str, vals: tuple[str, ...]) -> None:
+    if len(vals) == 2 and not _between_ok(info, dataset, column, *vals):
+        raise RlsRefusal("between_reversed", view=view, dataset=dataset, column=column)
 
 
-def _grants(info, user, view, dataset, acc) -> tuple[RowPredicate, ...]:
+def _grants(info, view, dataset, acc) -> tuple[RowPredicate, ...]:
     out: list[RowPredicate] = []
     for p in acc.predicates:
         column = p.key.split(".", 1)[1]
         if p.op == "between":
-            out += [RowPredicate(dataset, column, p.op, o) for o in _between_orders(info, user, view, dataset, p)]
+            # (low, high) as declared, from policy.resolve; not exactly two values = FALSE (no range)
+            if len(p.ordered_values) == 2:
+                _check_between(info, view, dataset, column, p.ordered_values)
+                out.append(RowPredicate(dataset, column, p.op, p.ordered_values))
         elif p.values and (p.op not in _ONE_VALUE or len(p.values) == 1):
             # empty values (e.g. user attribute missing) = FALSE; gte/lte with several values = FALSE (Cube
             # would silently use only the first one)
@@ -100,14 +112,18 @@ def _grants(info, user, view, dataset, acc) -> tuple[RowPredicate, ...]:
     return tuple(dict.fromkeys(out))
 
 
-def _denies(user, view, dataset, acc) -> tuple[RowPredicate, ...]:
+def _denies(info, user, view, dataset, acc) -> tuple[RowPredicate, ...]:
     out: list[RowPredicate] = []
     for g in acc.denies:
-        vals = _ordered(g, user)
+        # the ONE shared value rule, in declared order; () when it cannot be stated (blank / missing attribute,
+        # entitlement_table, gte / lte without exactly one distinct value, between without exactly two values)
+        vals = policy.grant_values(g, user)
         if not vals or (g.op == "between" and len(vals) != 2) or (g.op in _ONE_VALUE and len(set(vals)) != 1):
             # a deny rule that cannot be stated is never dropped: fail closed
             raise RlsRefusal("policy_denied", view=view, dataset=dataset, reason="deny_rule_without_values")
-        if g.op != "between":
+        if g.op == "between":
+            _check_between(info, view, dataset, g.column, vals)   # a reversed deny would keep every row
+        else:
             vals = tuple(sorted(set(vals)))
         out.append(RowPredicate(dataset, g.column, g.op, vals))
     return tuple(dict.fromkeys(out))
@@ -124,10 +140,10 @@ def view_policies(model, user: UserContext, view: str, tenant_id: str) -> dict[s
         acc = policy.resolve(info, user, view, ds)
         if acc.kind == "DENIED":
             raise RlsRefusal("policy_denied", view=view, dataset=ds)
-        grants = _grants(info, user, view, ds, acc) if acc.kind == "GRANTS" else ()
+        grants = _grants(info, view, ds, acc) if acc.kind == "GRANTS" else ()
         if acc.kind == "GRANTS" and not grants:
             raise RlsRefusal("policy_denied", view=view, dataset=ds, reason="no_grant_with_values")
-        out[ds] = DatasetPolicy(ds, acc.kind, grants, _denies(user, view, ds, acc))
+        out[ds] = DatasetPolicy(ds, acc.kind, grants, _denies(info, user, view, ds, acc))
     return out
 
 
