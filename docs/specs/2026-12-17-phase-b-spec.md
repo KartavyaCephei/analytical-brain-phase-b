@@ -1067,6 +1067,11 @@ class TurnResponse(BaseModel):
    - It means a user with **zero known roles** is refused everywhere.
    - A role with no grant entry, or whose grants resolve to no values, follows amendment 6: DENIED on governed datasets; ungoverned datasets stay controlled by `allowed_views` and column blocks.
    - A view that mixes governed and ungoverned datasets is refused for such a role whenever a query reads the governed dataset; the 4f card explains the refusal.
+11. **Trace tenant tag (owner decision, 19 Dec 2026):**
+   - The SEC-7 trace allowlist includes one field `tags`, holding exactly `tenant:<HMAC-SHA256 of tenant_id>` keyed by `PHASE_B_AUDIT_HMAC_KEY` (`phase_b/tenant_tag.py`). The plain tenant id never goes to Langfuse.
+   - The key rule of the audit table applies: missing or shorter than 32 bytes → refused (fail closed, no fallback).
+   - `delete_tenant` (SEC-11) finds a tenant's Langfuse traces by this tag. The API spans and the 4f tracer use the same function.
+   - HowMade disclosures stay in `definitions` as `disclosure:<code>` for v1 (no contract field); shared constants keep the codes consistent, and raw `disclosure:` tokens are never shown to users.
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 
