@@ -1078,6 +1078,7 @@ class TurnResponse(BaseModel):
    - Rows travel ONLY in the live `TurnResponse` to the user who asked. S4 stores the response with `data` removed; B15 spans, Langfuse exports, audit rows, logs and error messages never contain row values (SEC-7 unchanged).
    - Display formatting (Babel, tenant locale, compact scales) is applied by the UI/API layer from the raw values; the raw values stay unformatted in `data`.
    - Display-only follow-ups (R2) re-run the query until S5 freshness is wired.
+   - `TurnResponse` gets one optional field `locale` (the tenant's `LocaleConfig`: Babel locale and compact scales), filled by B14 from B1's context, so the UI formats `data` in the tenant's number style. It holds settings only, never row values (owner decision, 19 Dec 2026, option A).
 
 **Freeze note.** This revision is frozen. v1 scope is not expanded, and no further edge cases are added.
 
