@@ -1,0 +1,119 @@
+"""Typed Protocols for the parts built after 4c (4d shape, 4e narrate and number check, 4f answer,
+session, trace) and minimal fakes used by tests and by 4c. The fakes hold no business logic.
+These signatures are the contract for 4d, 4e and 4f. Synthetic names only."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+
+from phase_b.contracts.plan import PlanOutput
+from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
+from phase_b.contracts.run import QueryRun, RowsMeta
+from phase_b.flow.b1_load import LoadedContext
+
+if TYPE_CHECKING:
+    from phase_b.gateway.gateway import GatewayContext
+
+
+@dataclass(frozen=True)
+class Narration:
+    """B12 output with its LLM usage (spec 7.6, 13). The turn adds it to the turn metrics."""
+    text: str | None
+    llm_calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+
+@runtime_checkable
+class ShapeStep(Protocol):
+    """Implemented by 4d (B10). Async and non-blocking: await only. It may run warehouse
+    statements (grand total, SEC-9 denominator) only through `gctx`, so every statement
+    carries the turn id and counts in the per-turn cap."""
+    async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
+                    rows: list[tuple], columns: list[str]) -> QueryRun: ...
+
+
+@runtime_checkable
+class NarrateStep(Protocol):
+    """Implemented by 4e (B12). Async, non-blocking. It may call the LLM; every call must be
+    reported in the returned Narration (calls, tokens, cost). No warehouse access."""
+    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun]) -> Narration: ...
+
+
+@runtime_checkable
+class NumberCheckStep(Protocol):
+    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O."""
+    def check(self, narrative: str | None, runs: list[QueryRun]) -> bool: ...
+
+
+@runtime_checkable
+class AnswerStep(Protocol):
+    """Implemented by 4f (B14). Async, non-blocking. It may make the 0-or-1 summary LLM call
+    and must add that usage to the metrics it returns. No warehouse access."""
+    async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
+                    runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
+                    metrics: TurnMetrics) -> TurnResponse: ...
+
+
+@runtime_checkable
+class SessionStore(Protocol):
+    """Implemented by 4f (S4). Blocking I/O is allowed: turn.py calls it through
+    asyncio.to_thread. No LLM, no warehouse."""
+    def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
+                  plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
+                  response: TurnResponse) -> None: ...
+
+
+@runtime_checkable
+class TraceSink(Protocol):
+    """Implemented by 4f (B15). Blocking I/O is allowed: called through asyncio.to_thread.
+    No LLM, no warehouse. It must never raise into the turn."""
+    def span(self, *, tenant_id: str, turn_id: str, step: str, sub_question_id: str | None = None,
+             run_id: str | None = None, **fields) -> None: ...
+
+
+class FakeShape:
+    async def shape(self, ctx: LoadedContext, gctx: GatewayContext, run: QueryRun,
+                    rows: list[tuple], columns: list[str]) -> QueryRun:
+        scalar = len(rows) == 1 and not (run.ir is not None and run.ir.dimensions)
+        return run.model_copy(update={
+            "shape": "scalar" if scalar else "category_breakdown",
+            "rows_meta": RowsMeta(row_count=len(rows), truncated=False, grand_total=None)})
+
+
+class FakeNarrate:
+    async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun]) -> Narration:
+        return Narration(text=None)
+
+
+class FakeNumberCheck:
+    def check(self, narrative: str | None, runs: list[QueryRun]) -> bool:
+        return True
+
+
+class FakeAnswer:
+    async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
+                    runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
+                    metrics: TurnMetrics) -> TurnResponse:
+        return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=None, answers=cards,
+                            overflow_clauses=overflow_clauses, metrics=metrics)
+
+
+@dataclass
+class MemorySessionStore:
+    saved: list[tuple[str, TurnResponse]] = field(default_factory=list)
+
+    def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
+                  plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
+                  response: TurnResponse) -> None:
+        self.saved.append((turn_id, response))
+
+
+@dataclass
+class ListTraceSink:
+    events: list[tuple] = field(default_factory=list)
+
+    def span(self, *, tenant_id: str, turn_id: str, step: str, sub_question_id: str | None = None,
+             run_id: str | None = None, **fields) -> None:
+        self.events.append((tenant_id, turn_id, step, sub_question_id, run_id, fields))

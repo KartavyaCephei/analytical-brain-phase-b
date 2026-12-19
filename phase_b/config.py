@@ -105,6 +105,9 @@ class Limits:
     result_cache_ttl_minutes: int = 30
     session_ttl_minutes: int = 30
     clarify_ttl_minutes: int = 30
+    # step 4c, owner 19 Dec: turn_statements rows (shared per-turn statement count) older than this are
+    # deleted (turn_counter.cleanup); must be far above max_wall_clock_seconds. Provisional; owner to confirm.
+    turn_statements_ttl_hours: int = 24
     # spec 3.1 B5, 12 open current period (owner Q4, step 4b): B5 asks whether the earlier year is
     # meant only in the first N days of a period and only when the question names no year
     open_period_clarify_days: int = 7

@@ -179,10 +179,13 @@ def test_thirteenth_statement_in_a_turn_is_refused(make, admin_conn):
     other = GatewayContext(**{**ctx.__dict__, "turn_id": "turn_2"})
     run(gw, "SELECT 1 AS c", other)
     assert len(fake.calls) == cap + 1
+    # Owner decision 19 Dec 2026 (4c review): forget_turn must NOT reset the shared count, so the
+    # 13th statement of the same turn is still refused after forget_turn.
     gw.forget_turn("turn_1")
-    run(gw, "SELECT 100 AS c", ctx)
+    refusal(gw, "SELECT 100 AS c", ctx, "statement_cap_exceeded")
+    assert len(fake.calls) == cap + 1
     sec = _cols(admin_conn, "security_audit", ctx.tenant_id)
-    assert [s["payload"]["code"] for s in sec] == ["statement_cap_exceeded"]
+    assert [s["payload"]["code"] for s in sec] == ["statement_cap_exceeded"] * 2
 
 
 def test_a_failed_statement_still_uses_its_slot(make):

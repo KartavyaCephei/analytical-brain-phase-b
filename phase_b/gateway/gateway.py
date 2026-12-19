@@ -2,13 +2,22 @@
 
 Order: guard -> row limit -> load window -> cache lookup (a hit sends nothing, uses no slot) ->
 turn slot (spec 7.3 #2) -> semaphore -> runner -> audit row -> cache put.
-Every refusal writes a security_audit row, then raises."""
+Every refusal writes a security_audit row, then raises.
+
+The turn slot is counted in the store (turn_counter, table turn_statements under RLS), so the cap holds
+across processes and workers. Nothing resets a turn's count (owner 19 Dec 2026). On the first reservation of
+a (tenant, turn) in this Gateway, old turn_statements rows of that tenant are deleted by age
+(turn_counter.cleanup), best effort: a failure is logged and never fails the statement.
+The semaphore (B9) limits parallel statements per Gateway; use one Gateway per event loop (the engine
+keeps its own per-loop map, engine.LoopGateways)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,7 +26,7 @@ import psycopg
 
 from phase_b.config import LIMITS
 from phase_b.contracts.s1_ext import WarehousePolicy
-from phase_b.gateway import audit, cache
+from phase_b.gateway import audit, cache, turn_counter
 from phase_b.gateway.codec import sha256
 from phase_b.gateway.guard import GatewayRefusal, add_row_limit
 from phase_b.s1.errors import ReadOnlyViolation
@@ -25,6 +34,9 @@ from phase_b.s1.runner import SqlRunner
 
 _WINDOW = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 _MINUTES_PER_DAY = 24 * 60
+_TRACKED_TURNS = 4096          # "turn already seen here" memory only; the count itself lives in the store
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -79,19 +91,36 @@ class Gateway:
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._sem = asyncio.Semaphore(LIMITS.max_parallel_warehouse_statements)
         self._lock = threading.Lock()
-        self._turns: dict[str, int] = {}
+        # tenants this Gateway reserved slots for, per recent turn (bounded): only to run the age-based
+        # cleanup once per (tenant, turn) here. The count itself is never kept here.
+        self._turn_tenants: OrderedDict[str, set[str]] = OrderedDict()
 
     def forget_turn(self, turn_id: str) -> None:
+        """In-process bookkeeping only: drop the turn from this Gateway's memory. It does NOT reset the
+        shared count (owner decision 19 Dec 2026): the same turn stays capped."""
         with self._lock:
-            self._turns.pop(turn_id, None)
+            self._turn_tenants.pop(turn_id, None)
 
-    def _reserve_slot(self, turn_id: str) -> None:
-        cap = LIMITS.max_total_warehouse_statements_per_turn
+    def _cleanup_old_turns(self, tenant_id: str) -> None:
+        """Best effort (owner 19 Dec 2026): a failure is logged and never fails the statement."""
+        try:
+            self._store(turn_counter.cleanup, tenant_id)
+        except Exception as e:      # noqa: BLE001 - housekeeping only; the reservation below still runs
+            log.warning("turn_statements cleanup failed: %s", type(e).__name__)
+
+    def _reserve_slot(self, ctx: GatewayContext) -> None:
+        """One atomic reservation in the store; raises GatewayRefusal("statement_cap_exceeded")."""
         with self._lock:
-            used = self._turns.get(turn_id, 0)
-            if used + 1 > cap:
-                raise GatewayRefusal("statement_cap_exceeded", {"limit": cap})
-            self._turns[turn_id] = used + 1
+            tenants = self._turn_tenants.setdefault(ctx.turn_id, set())
+            first = ctx.tenant_id not in tenants
+            tenants.add(ctx.tenant_id)
+            self._turn_tenants.move_to_end(ctx.turn_id)
+            while len(self._turn_tenants) > _TRACKED_TURNS:
+                self._turn_tenants.popitem(last=False)
+        if first:
+            self._cleanup_old_turns(ctx.tenant_id)
+        self._store(turn_counter.reserve, ctx.tenant_id, ctx.turn_id,
+                    LIMITS.max_total_warehouse_statements_per_turn)
 
     def _check_window(self, ctx: GatewayContext) -> None:
         windows = _parse_windows(ctx.warehouse_policy.load_windows)
@@ -131,7 +160,7 @@ class Gateway:
             hit = await asyncio.to_thread(self._cache_get, ctx, key) if key else None
             if hit is not None:
                 return GatewayResult(hit.rows, hit.columns, True, limited)
-            self._reserve_slot(ctx.turn_id)
+            await asyncio.to_thread(self._reserve_slot, ctx)
         except GatewayRefusal as e:
             await asyncio.to_thread(self._store, audit.write_refusal, ctx, e.code, e.detail,
                                     sha256(sql or ""))
