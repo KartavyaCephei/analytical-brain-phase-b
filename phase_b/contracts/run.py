@@ -21,6 +21,15 @@ class RowsMeta(Contract):
     gap_filled_buckets: list[str] = []
 
 
+class VisualData(Contract):
+    """Values channel (spec 16 amendment 12): column ids in order and the raw row values (numbers as numbers,
+    labels as text, NULL as null), policy-filtered and capped by gateway_row_limit. Only in the live TurnResponse:
+    never stored in S4 or written to traces, logs or audit rows."""
+    columns: list[str]
+    rows: list[list[str | int | float | bool | None]]
+    truncated: bool = False
+
+
 class VisualSpec(Contract):
     kind: Literal["kpi_card", "line", "bar_h", "bar_grouped", "bar_diverging", "donut",
                   "stacked_bar"]
@@ -32,6 +41,7 @@ class VisualSpec(Contract):
     series: list[str] = []
     partial_buckets: list[str] = []
     priority: int
+    data: VisualData | None = None
 
 
 class TableSpec(Contract):
@@ -40,6 +50,7 @@ class TableSpec(Contract):
     columns: list[str]
     truncated: bool
     grand_total: dict[str, float | None] | None
+    data: VisualData | None = None
 
 
 class QueryRun(Contract):

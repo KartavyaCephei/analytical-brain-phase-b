@@ -1,15 +1,26 @@
 """Step 4d, CardVisualsStep adapter (spec 10). Thin, sync, code only: no LLM, no warehouse, no I/O.
 It hands the card's shaped runs (in run order) to visuals.build_card_visuals and returns a copy of
-the card with kpi_cards, charts, tables and overflow_tables filled. Rows are never logged."""
+the card with kpi_cards, charts, tables and overflow_tables filled.
+
+Values channel (spec 16 amendment 12): each VisualSpec and TableSpec gets `data` from the card's shaped rows:
+the column ids and the raw values (numbers as numbers, dates as ISO text, NULL as null). Columns of members the
+user may not see are dropped; rows are capped by gateway_row_limit (a cut sets `truncated`). Without a context no
+values are given (fail closed). Rows are never logged; turn.py removes `data` before S4."""
 from __future__ import annotations
 
-from typing import Mapping
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Iterable, Mapping
 
+from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard
+from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
+from phase_b.flow.b10_shape import TIME_KEY
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
 from phase_b.flow.visuals import build_card_visuals
+from phase_b.index import policy
 
 
 def _dispatch_of(runs: list[ShapedRun]) -> Dispatch | None:
@@ -22,11 +33,96 @@ def _dispatch_of(runs: list[ShapedRun]) -> Dispatch | None:
     return None
 
 
+# ---------------------------------------------------------------- values channel
+def visible_members(ctx: LoadedContext, members: Iterable[str]) -> set[str]:
+    """The members of `members` the user may see (the policy seam; tests replace it)."""
+    allowed = policy.allowed_members(ctx.manifest, ctx.user)
+    return {m for m in members if m in allowed}
+
+
+def _member_of(column: str) -> str | None:
+    """The member id behind a column: `view.member`, `view.member__baseline`, `op:view.member`; None for a
+    column that is no member (the time bucket)."""
+    base = column.split(":", 1)[-1].split("__", 1)[0]
+    return base if "." in base else None
+
+
+def _raw(value: Any):
+    """A raw JSON value: numbers stay numbers (Decimal -> int or float), dates become ISO text, NULL stays null."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Decimal):
+        if value == value.to_integral_value() and value.as_tuple().exponent >= 0:
+            return int(value)
+        return float(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return str(value)
+
+
+class _Values:
+    """Builds `data` for the specs of one card."""
+
+    def __init__(self, ctx: LoadedContext, shaped: Mapping[str, ShapedRun], limit: int):
+        self.shaped, self.limit = shaped, limit
+        members = {m for sr in shaped.values() for r in sr.rows for c in r if (m := _member_of(c))}
+        members |= {m for sr in shaped.values() for c in sr.run.derived_metrics if (m := _member_of(c))}
+        self.visible = visible_members(ctx, members)
+
+    def _keep(self, columns: list[str]) -> list[str]:
+        return [c for c in columns if (m := _member_of(c)) is None or m in self.visible]
+
+    def _runs(self, run_ids: list[str]) -> list[ShapedRun]:
+        return [self.shaped[r] for r in run_ids if r in self.shaped]
+
+    def _table(self, runs: list[ShapedRun], columns: list[str]) -> VisualData:
+        cols = self._keep(columns)
+        rows = [r for sr in runs for r in sr.rows]
+        cut = len(rows) > self.limit
+        truncated = cut or any(sr.run.rows_meta is not None and sr.run.rows_meta.truncated for sr in runs)
+        return VisualData(columns=cols, rows=[[_raw(r.get(c)) for c in cols] for r in rows[:self.limit]],
+                          truncated=truncated)
+
+    def kpi(self, spec: VisualSpec) -> VisualData:
+        col = spec.series[0] if spec.series else spec.measure
+        cols = self._keep([col])
+        value = None
+        for sr in self._runs(spec.run_ids):
+            if sr.rows and col in sr.rows[0]:
+                value = sr.rows[0][col]
+                break
+            if col in sr.run.derived_metrics:
+                value = sr.run.derived_metrics[col]
+                break
+        return VisualData(columns=cols, rows=[[_raw(value)]] if cols else [])
+
+    def chart(self, spec: VisualSpec) -> VisualData:
+        runs = self._runs(spec.run_ids)
+        present = {c for sr in runs for r in sr.rows for c in r}
+        key = spec.dimension if spec.dimension else (TIME_KEY if TIME_KEY in present else None)
+        cols = ([key] if key else []) + [c for c in (spec.series or [spec.measure]) if c in present]
+        return self._table(runs, cols)
+
+    def table(self, spec: TableSpec) -> TableSpec:
+        data = self._table(self._runs([spec.run_id]), list(spec.columns))
+        return spec.model_copy(update={"data": data, "truncated": spec.truncated or data.truncated})
+
+
 class DefaultCardVisualsStep:
     """Implements CardVisualsStep."""
 
+    def __init__(self, *, limits=LIMITS):
+        self._limits = limits
+
     def build(self, ctx: LoadedContext, card: AnswerCard, shaped: Mapping[str, ShapedRun]) -> AnswerCard:
         runs = list(shaped.values())
-        vis = build_card_visuals(runs, dispatch=_dispatch_of(runs))
-        return card.model_copy(update={"kpi_cards": vis.kpi_cards, "charts": vis.charts,
-                                       "tables": vis.tables, "overflow_tables": vis.overflow_tables})
+        vis = build_card_visuals(runs, dispatch=_dispatch_of(runs), limits=self._limits)
+        update = {"kpi_cards": vis.kpi_cards, "charts": vis.charts, "tables": vis.tables,
+                  "overflow_tables": vis.overflow_tables}
+        if ctx is not None:
+            v = _Values(ctx, shaped, self._limits.gateway_row_limit)
+            update = {"kpi_cards": [k.model_copy(update={"data": v.kpi(k)}) for k in vis.kpi_cards],
+                      "charts": [c.model_copy(update={"data": v.chart(c)}) for c in vis.charts],
+                      "tables": [v.table(t) for t in vis.tables],
+                      "overflow_tables": [v.table(t) for t in vis.overflow_tables]}
+        return card.model_copy(update=update)

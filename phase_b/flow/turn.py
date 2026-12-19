@@ -48,6 +48,7 @@ from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.engine import CubeEngine
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_validate, graph, notes, routes, security_audit
+from phase_b.flow.b10_shape import derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
 from phase_b.flow.b5_clarify import ClarifyAnswer
@@ -257,8 +258,12 @@ async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved, en
     engine_notes += res.notes
     if res.status not in _OK_RUN:
         return run, res, None
-    labels = _derived_labels(res, sq.combine)
-    run = run.model_copy(update={"derived_metrics": dict(res.derived_metrics), "derived_labels": labels})
+    # one key for derived values (owner, 19 Dec 2026): the engine keys them by op; the run keys them by
+    # b10_shape.derived_key(op, measure of the run's IR), the key visuals and B13 read
+    measure = irs[first].measures[0]
+    metrics = {derived_key(op, measure): v for op, v in res.derived_metrics.items()}
+    labels = {derived_key(op, measure): text for op, text in _derived_labels(res, sq.combine).items()}
+    run = run.model_copy(update={"derived_metrics": metrics, "derived_labels": labels})
     if res.case == 2:
         rows, columns = res.rows, res.columns
     else:       # cases 1 and 3: the engine total of each side, one row
@@ -267,7 +272,7 @@ async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved, en
         rows = [tuple(res.side_totals.get(i, {}).get(m) for i in idx for m in irs[i].measures)]
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, rows, columns, resolved)
     # the engine's cross-view values win over anything shape set; the ShapedRun carries the same run
-    final = shaped.run.model_copy(update={"derived_metrics": dict(res.derived_metrics), "derived_labels": labels})
+    final = shaped.run.model_copy(update={"derived_metrics": metrics, "derived_labels": labels})
     return final, res, dataclasses.replace(shaped, run=final)
 
 
@@ -605,6 +610,15 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
     return card, runs
 
 
+def _without_values(response: TurnResponse) -> TurnResponse:
+    """The response with every visual and table `data` removed (spec 16 amendment 12): row values go only to the
+    user who asked, never to S4."""
+    def card(c: AnswerCard) -> AnswerCard:
+        return c.model_copy(update={f: [v.model_copy(update={"data": None}) for v in getattr(c, f)]
+                                    for f in _VISUAL_FIELDS})
+    return response.model_copy(update={"answers": [card(c) for c in response.answers]})
+
+
 async def _visuals(t: _Turn, card: AnswerCard, shaped: dict[str, ShapedRun]) -> AnswerCard:
     """Card visuals (4d). The verdict fields are always taken back from the input card, so the step can never change
     the status, the narrative or the ids. A failure keeps the card, its status and its runs, with no visuals (like
@@ -715,7 +729,7 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
         await t.span("answer", cards=len(cards), statements=statements)
         await asyncio.to_thread(deps.session.save_turn, ctx, session_id=session_id, turn_id=turn_id,
                                 plan=b4.plan if b4 is not None else None, runs_by_card=runs_by_card,
-                                response=response)
+                                response=_without_values(response))
         await t.span("session", saved=True)
     return response
 

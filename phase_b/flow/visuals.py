@@ -78,8 +78,14 @@ def _time_range(sr):
     return (t.start, t.end) if t else None
 
 
-def _dedupe_key(sr):
-    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr))
+def _filters_key(sr) -> tuple:
+    return tuple(sorted(f.model_dump_json() for f in sr.run.ir.filters))
+
+
+def dedupe_key(sr):
+    """Spec 10 "no duplicates": (shape, measure, dimension, time range) plus the filters, so the same slice with
+    different filters is two charts, not one."""
+    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr), _filters_key(sr))
 
 
 def _priority(sr) -> int:
@@ -92,7 +98,7 @@ def _priority(sr) -> int:
     return P_DRIVER
 
 
-def _has_visual(sr) -> bool:
+def has_visual(sr) -> bool:
     r = sr.run
     return r.status == "ok" and r.shape is not None and r.shape not in _NO_VISUAL
 
@@ -224,7 +230,7 @@ def _case2_groups(shaped):
     """(merged groups, remaining runs): same shape, unit, dimension and grain, 2+ rows each."""
     buckets: dict[tuple, list] = {}
     for s in _sides(shaped):
-        if _has_visual(s) and len(s.rows) >= 2 and s.run.shape in ("time_series",
+        if has_visual(s) and len(s.rows) >= 2 and s.run.shape in ("time_series",
                                                                     "category_breakdown", "ranking"):
             key = (s.run.shape, s.unit, tuple(_dims(s)), s.run.ir.time_grain)
             buckets.setdefault(key, []).append(s)
@@ -264,7 +270,7 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
     """Turn the shaped runs of one card into KPI cards, charts, tables and overflow tables."""
     case = dispatch.case if dispatch else None
     out = CardVisuals()
-    runs = [s for s in shaped if _has_visual(s)]
+    runs = [s for s in shaped if has_visual(s)]
     seen: set = set()
     kpis: list[_Item] = []
     charts: list[_Item] = []
@@ -274,7 +280,7 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         charts += [_Item(_merge_case2(g), g) for g in groups]
     cross_derived = case in (1, 3) and _all_sides_ok(shaped)
     for sr in rest:
-        key = _dedupe_key(sr)
+        key = dedupe_key(sr)
         if key in seen:
             continue
         seen.add(key)
