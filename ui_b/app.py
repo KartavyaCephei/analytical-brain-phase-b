@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import streamlit as st  # noqa: E402
 
+from phase_b.flow import disclosures  # noqa: E402
 from ui_b import client as uc  # noqa: E402
 from ui_b import roles  # noqa: E402
 
@@ -82,8 +83,13 @@ with ask_tab:
                         if st.session_state["turn"] is not turn:
                             st.rerun()
                 with st.expander("How made"):
-                    st.json(card.how_made.model_dump(mode="json") if card.how_made
-                            else {"how_made": None})
+                    if card.how_made:
+                        for note in disclosures.shown(card.how_made):        # plain sentences, never the raw key
+                            st.markdown(f"- {note}")
+                        st.json({**card.how_made.model_dump(mode="json"),
+                                 "definitions": disclosures.public_definitions(card.how_made)})
+                    else:
+                        st.json({"how_made": None})
                 choice = st.selectbox("Verdict", VERDICTS, key=f"v_{card.verdict_target_id}")
                 if st.button("Send verdict", key=f"b_{card.verdict_target_id}"):
                     try:

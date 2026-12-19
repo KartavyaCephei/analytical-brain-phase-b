@@ -125,3 +125,20 @@ def test_clarify_screen_sends_free_text(pair, tmp_path, monkeypatch):
     at.text_input(key="clrt_state_abc").set_value("last quarter")
     at.button(key="clrb_state_abc").click().run(timeout=30)
     assert seen == {"option_index": None, "free_text": "last quarter"}
+
+
+def test_how_made_page_shows_notes_as_sentences_and_never_the_disclosure_key(pair, tmp_path, monkeypatch):
+    from phase_b.contracts.response import HowMade
+    t = _clarify_turn()
+    how = HowMade(definitions={"m.a": "A measure", "disclosure:1": "Zone 9 was not found and was left out"},
+                  filters_applied=[], date_ranges=[], compare_mode=None, null_handling=["n"], share_scope=None,
+                  rank_mode=None, grain_rollup=None, missing_key_policy=None, rls_applied=False, data_as_of={},
+                  freshness_gap=None, stale=False, model_version=1, engine="cube")
+    card = t.answers[0].model_copy(update={"route": "data", "status": "ok", "how_made": how,
+                                           "clarify_state_id": None, "clarify_options": []})
+    at = _configured_page(pair, tmp_path, monkeypatch)
+    at.session_state["turn"] = t.model_copy(update={"answers": [card]})
+    at = at.run(timeout=30)
+    assert not at.exception
+    shown = " ".join([m.value for m in at.markdown] + [str(j.value) for j in at.json])
+    assert "Zone 9 was not found and was left out" in shown and "disclosure:" not in shown
