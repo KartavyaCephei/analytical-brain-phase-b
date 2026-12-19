@@ -7,7 +7,7 @@ measure the engine cannot query.
 
 Shapes:
 - aggregate: one plain aggregate, SUM / AVG / MIN / MAX (expr), COUNT(*), COUNT(1), COUNT(col),
-  COUNT(DISTINCT col). Any additivity (it is the measure itself).
+  COUNT(DISTINCT col). AVG, MIN, MAX and COUNT(DISTINCT) can never be `additive` (their group values do not sum).
 - scaled_sum: an ADDITIVE SUM(expr) divided or multiplied by a non-zero numeric constant (a unit conversion,
   `SUM(col) / 1000`). The constant applies after the grouping, as in the model's SQL.
 - composite: a NON-additive expression over supported aggregates (a ratio, `SUM(a) / NULLIF(SUM(b), 0)`); it is
@@ -37,6 +37,8 @@ REASONS: dict[str, str] = {
     "aggregate_not_supported": "an aggregate that is not in the list (another function, or DISTINCT outside COUNT)",
     "nested_aggregate": "an aggregate inside another aggregate",
     "compound_additive_expression": "an additive measure that is neither one aggregate nor a scaled SUM",
+    "additivity_contradicts_aggregate": "additive, but the aggregate is AVG, MIN, MAX or COUNT(DISTINCT), which "
+                                        "cannot be summed across groups",
     "semi_additive_not_a_sum": "a semi-additive measure that is not a plain SUM",
     "semi_additive_rule_not_supported": "a semi-additive rule other than last or latest_snapshot",
 }
@@ -82,9 +84,16 @@ UNSUPPORTED_EXAMPLES: list[tuple[str, str, str | None, str]] = [
     ("MAX(balance_b)", "semi_additive", "latest_snapshot", "semi_additive_not_a_sum"),
     ("SUM(balance_b) / 1000", "semi_additive", "last", "semi_additive_not_a_sum"),
     ("SUM(balance_b)", "semi_additive", "first", "semi_additive_rule_not_supported"),
+    ("AVG(DISTINCT amount_a)", "non_additive", None, "aggregate_not_supported"),
+    ("SUM(DISTINCT amount_a) / 1000", "additive", None, "compound_additive_expression"),
+    ("AVG(amount_a)", "additive", None, "additivity_contradicts_aggregate"),
+    ("MIN(amount_a)", "additive", None, "additivity_contradicts_aggregate"),
+    ("MAX(amount_a)", "additive", None, "additivity_contradicts_aggregate"),
+    ("COUNT(DISTINCT qty_a)", "additive", None, "additivity_contradicts_aggregate"),
 ]
 
 _AGG = {exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Count: "count"}
+_NOT_ADDITIVE = ("avg", "min", "max", "count_distinct")
 
 
 @dataclass(frozen=True)
@@ -166,8 +175,11 @@ def classify(sql: str, additivity: str, semi_additive_rule: str | None, dialect:
             return Shape("semi_additive_sum", tree=tree)
         return Shape(None, "semi_additive_not_a_sum", tree)
     if isinstance(top, exp.AggFunc):
-        if aggregate_type(top) is None:
+        kind = aggregate_type(top)
+        if kind is None:
             return Shape(None, "aggregate_not_supported", tree)
+        if additivity == "additive" and kind in _NOT_ADDITIVE:
+            return Shape(None, "additivity_contradicts_aggregate", tree)
         return Shape("aggregate", tree=tree)
     if not aggs:
         return Shape(None, "not_an_aggregate", tree)

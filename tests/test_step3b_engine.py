@@ -412,6 +412,8 @@ def test_g3_two_tenants_and_two_model_versions_on_one_server_do_not_mix(proc, pb
     d1, d2, d3 = doc("alpha"), doc("alpha"), doc("alpha")
     h.tenant(d2)["row_grants"][0]["values"] = ["code_3"]                     # tenant 2: another grant
     h.metric(d3, "events_a", "measure_b")["expression"]["sql"] = "MAX(qty_a)"    # model version 2 of tenant 1
+    # MAX is never additive (owner 19 Dec 2026: additivity_contradicts_aggregate is refused / skipped)
+    h.ext_data(h.metric(d3, "events_a", "measure_b"))["additivity"] = "non_additive"
     eng.register(t1, 1, d1)
     eng.register(t2, 1, d2)
     eng.register(t1, 2, d3)

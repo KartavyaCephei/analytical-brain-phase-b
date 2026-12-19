@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Literal
 
 import psycopg
+import sqlglot
 import yaml
 from pydantic import ValidationError
+from sqlglot import exp
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ident import Ident
@@ -244,6 +246,51 @@ def _refuse_unsupported_measures(m: _Model) -> None:
             raise _refuse(measure_shapes.REFUSAL_CODE, member=mid, reason=shape.reason,
                           explanation=measure_shapes.REASONS[shape.reason],
                           supported=sorted(measure_shapes.SHAPES))
+
+
+def _refuse_untranslatable(m: _Model) -> None:
+    """Model forms the Cube translator cannot compile, refused at publish with a clear code (no warehouse statement):
+    a qualified column (`t.col`) in a field or measure expression, and a view dataset or member dataset that is not
+    reachable from the view's first dataset along the relationships (from -> to)."""
+    read = measure_shapes.sqlglot_dialect(m.dialect)
+    for mid, item in (*m.fields.items(), *m.metrics.items()):
+        try:
+            tree = sqlglot.parse_one(item["expression"]["sql"], read=read)
+        except Exception:       # noqa: BLE001 - parse failures are refused by the shape check / translate gate
+            continue
+        col = next((c for c in tree.find_all(exp.Column) if c.table), None) if tree is not None else None
+        if col is not None:
+            raise _refuse("qualified_column_in_expression", member=mid, column=f"{col.table}.{col.name}")
+    edges: dict[str, set[str]] = {}
+    for rel in m.doc.get("relationships", []):
+        edges.setdefault(rel["from"], set()).add(rel["to"])
+    for v in m.views:
+        root = v.datasets[0]
+        seen, todo = {root}, [root]
+        while todo:
+            for n in edges.get(todo.pop(0), ()):
+                if n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        member_ds = [mid.split(".", 1)[0] for mid in (*v.measures, *v.dimensions, *v.time_dimensions)]
+        for ds in (*v.datasets, *member_ds):
+            if ds not in seen:
+                raise _refuse("view_dataset_not_reachable", view=v.name, dataset=ds, root=root)
+
+
+def _translate_gate(m: _Model) -> None:
+    """The load is refused when the Cube translator skips or raises on anything of the model (in the load's
+    dialect). It translates a COPY: policy.get_model caches by document identity, and the loader's document is
+    changed later (row policy)."""
+    from phase_b.engine.cube import translate          # local: the engine is not needed to import the loader
+    try:
+        skipped = translate.model_skipped(copy.deepcopy(m.doc), m.dialect)
+    except Exception as e:      # noqa: BLE001 - any translator failure refuses the load; the class and code only
+        raise _refuse("translate_gate_failed", error_class=type(e).__name__,
+                      error_code=getattr(e, "code", None)) from None
+    if skipped:
+        raise _refuse("translate_gate_failed",
+                      skipped=[{"member": mid, "reason": reason} for mid, reason in skipped])
 
 
 def _not_found(**detail) -> LoaderRefusal:
@@ -572,6 +619,8 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     _refuse_deferred(m)
     _refuse_unsupported_measures(m)
     _refuse_inconsistent(m)
+    _refuse_untranslatable(m)
+    _translate_gate(m)
 
     policy = m.tenant.warehouse_policy
     run = _Run(runner, policy.loader_query_budget,

@@ -277,7 +277,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
     for r in m.doc.get("relationships", []):
         on = " AND ".join(f"{{CUBE}}.{_qcol(a, dialect)} = {{{r['to']}}}.{_qcol(c, dialect)}"
                           for a, c in zip(r["from_columns"], r["to_columns"]))
-        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[r["cardinality"]], "sql": on})
+        # OSSIE: an absent cardinality means ManyToOne (the loader validates the join the same way)
+        card = r.get("cardinality", "ManyToOne")
+        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[card], "sql": on})
         edges.setdefault(r["from"], []).append(r["to"])
 
     def paths(root: str) -> dict[str, list[str]]:
