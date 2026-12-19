@@ -196,4 +196,5 @@ class AnswerBuilder:
             if text and (self._check is None or self._check.check(ctx, text, all_runs, shaped or {})):
                 summary = text
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
-                            overflow_clauses=overflow_clauses, metrics=metrics)
+                            overflow_clauses=overflow_clauses, metrics=metrics,
+                            locale=policy.get_model(ctx.manifest).tenant.locale if ctx is not None else None)
