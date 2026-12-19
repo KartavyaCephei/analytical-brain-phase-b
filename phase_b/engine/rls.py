@@ -69,12 +69,11 @@ def _check_user(user: UserContext, tenant_id: str | None) -> None:
 
 
 def _ordered(g, user: UserContext) -> tuple[str, ...]:
-    """The values of a source grant or deny rule in declared order (policy._values gives a set)."""
-    if g.value_source == "literal":
-        return tuple(str(v) for v in g.values)
-    if g.value_source == "user_attribute":
-        return tuple(str(v) for v in user.attributes.get(g.attribute or "", []))
-    return ()                                   # entitlement_table: deferred, gives nothing
+    """The values of a source grant or deny rule in declared order, from the ONE shared value rule
+    (policy.grant_values): () when it cannot be stated (blank / missing attribute, entitlement_table, gte / lte
+    without exactly one distinct value, between without exactly two values). _denies refuses a deny rule with
+    (); _grants never sends a grant with ()."""
+    return policy.grant_values(g, user)
 
 
 def _between_orders(info, user, view, dataset, pred) -> list[tuple[str, ...]]:

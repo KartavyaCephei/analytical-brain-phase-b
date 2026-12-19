@@ -253,7 +253,8 @@ def test_policy_user_attribute_grants(fx):
     acc = policy.resolve(doc, _user("t", GRANTED_ROLE, attributes={"attr_a": ["v9"]}), view, ds)
     assert [(p.key, p.values) for p in acc.predicates] == [(key, frozenset({"v9"}))]
     acc = policy.resolve(doc, _user("t", GRANTED_ROLE), view, ds)             # no attribute: none
-    assert [(p.key, p.values) for p in acc.predicates] == [(key, frozenset())]
+    # fail closed (fix #8): a grant without values grants nothing, so no attribute = DENIED
+    assert acc.kind == "DENIED" and acc.predicates == ()
 
 
 # ================= routing (S2) =================

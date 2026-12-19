@@ -141,23 +141,43 @@ def _user_roles(info: ModelInfo, user: UserContext) -> list:
     return [info.roles[n] for n in dict.fromkeys(user.roles) if n in info.roles]
 
 
-def _live(info: ModelInfo, role) -> bool:
-    """A grants role without any row grant sees nothing at all; all_rows always counts."""
-    return role.access_scope == "all_rows" or any(g.role == role.name for g in info.tenant.row_grants)
+def _live(info: ModelInfo, role, user: UserContext) -> bool:
+    """all_rows always counts. A grants role counts only when at least one of its row grants resolves to
+    values for this user; a grant without values (user attribute missing, empty or blank; entitlement_table)
+    grants nothing (fail closed, spec L9: zero grant roles -> refused)."""
+    return role.access_scope == "all_rows" or any(
+        g.role == role.name and _values(g, user) for g in info.tenant.row_grants)
 
 
 def _eligible(info: ModelInfo, user: UserContext, view: str) -> list:
     """Roles that count for `view`: allowed_views None, or containing it ([] = zero views)."""
     return [r for r in _user_roles(info, user)
-            if _live(info, r) and (r.allowed_views is None or view in r.allowed_views)]
+            if _live(info, r, user) and (r.allowed_views is None or view in r.allowed_views)]
+
+
+def grant_values(g, user: UserContext) -> tuple[str, ...]:
+    """The values of a row grant or deny rule for `user`, in declared order; () when it cannot be stated.
+
+    The ONE value rule for policy.py and rls.py (they must never disagree). () = no values (fail closed):
+    - a blank user-attribute value is no value; entitlement_table is deferred and gives nothing;
+    - gte / lte need exactly one distinct value (Cube keeps only values[0] and drops the rest);
+    - between needs exactly two values (low, high); [a, a] is valid.
+    A grant with () grants nothing; rls refuses a deny rule with ()."""
+    if g.value_source == "literal":
+        vals = tuple(str(v) for v in g.values)
+    elif g.value_source == "user_attribute":
+        vals = tuple(v for v in (str(v) for v in user.attributes.get(g.attribute or "", [])) if v.strip())
+    else:
+        return ()
+    if g.op in ("gte", "lte") and len(set(vals)) != 1:
+        return ()
+    if g.op == "between" and len(vals) != 2:
+        return ()
+    return vals
 
 
 def _values(g, user: UserContext) -> frozenset[str]:
-    if g.value_source == "literal":
-        return frozenset(str(v) for v in g.values)
-    if g.value_source == "user_attribute":
-        return frozenset(str(v) for v in user.attributes.get(g.attribute or "", []))
-    return frozenset()
+    return frozenset(grant_values(g, user))
 
 
 def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
@@ -165,7 +185,8 @@ def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
 
     1. eligible roles: allowed_views is None or contains the view;
     2. per eligible role on a governed dataset: all_rows = all rows; grants = OR of that role's
-       grants on the dataset, none = FALSE;
+       grants on the dataset, none = FALSE; a grant without values = FALSE (a grants role with no
+       grant that has values is not eligible at all);
     3. OR across eligible roles; none gives access = DENIED (also when no role is eligible);
     4. deny rules and column blocks of ALL the user's roles are ANDed (never weakened);
     5. an ungoverned dataset is UNRESTRICTED for an eligible user."""
@@ -184,7 +205,8 @@ def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
     elig = {r.name for r in eligible}
     preds = tuple(Predicate(f"{dataset}.{g.column}", g.op, _values(g, user))
                   for g in info.grants_by_ds.get(dataset, []) if g.role in elig)
-    return Access("GRANTS" if preds else "DENIED", preds, denies, blocked)
+    # a predicate without values gives no rows: GRANTS only when one predicate has values (fail closed)
+    return Access("GRANTS" if any(p.values for p in preds) else "DENIED", preds, denies, blocked)
 
 
 def allowed_views(model, user: UserContext) -> set[str]:

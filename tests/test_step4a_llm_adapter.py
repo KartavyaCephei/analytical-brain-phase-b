@@ -580,3 +580,103 @@ def test_l6_live_init_tools():
     #  "mcp__phase_b__search_catalog"]
     assert set(seen[0]) == OUR_MCP | {STRUCTURED_OUTPUT_TOOL}
     assert len(seen[0]) == len(set(seen[0]))
+
+
+# ---- fail-open fix 5: a blocking tool handler must not stop the timeout ----
+# Before the fix the sync handler ran on the event loop: a 3 s blocking handler with
+# timeout_seconds=0.5 raised `timeout` only after 3.00 s. Now the handler runs in a worker
+# thread (asyncio.to_thread); the loop stays free and the timeout fires on time.
+_BLOCK_MAX_S = 5.0          # the blocking handler waits at most this long (safety net)
+_TIMEOUT_S = 0.3
+_PROMPT_BOUND_S = 1.5       # timeout + scheduling slack; far below _BLOCK_MAX_S
+
+
+def _blocking_tools(release, seen_threads):
+    import threading
+
+    def block(args):
+        seen_threads.append(threading.get_ident())
+        release.wait(_BLOCK_MAX_S)
+        return {"note": "late placeholder"}
+    return [ToolSpec(name=t.name, description=t.description, input_schema=t.input_schema,
+                     handler=block) for t in _tools()]
+
+
+def test_blocking_tool_handler_does_not_delay_timeout():
+    import threading
+    release, seen = threading.Event(), []
+
+    async def fake_query(*, prompt, options):
+        await _call_tool(options, "search_catalog", {"x": "a"})
+        yield _result({"text": "hello"})
+
+    async def go():
+        t0 = time.monotonic()
+        try:
+            with pytest.raises(LLMError) as ei:
+                await _adapter(query_fn=fake_query).run(
+                    system_prompt="s", user_prompt="u", tools=_blocking_tools(release, seen),
+                    output_model=Out, budget=ToolBudget(5), model="model_x",
+                    timeout_seconds=_TIMEOUT_S)
+            return ei.value.code, time.monotonic() - t0, threading.get_ident()
+        finally:
+            release.set()
+
+    code, elapsed, loop_thread = asyncio.run(go())
+    assert code == "timeout"
+    assert elapsed < _PROMPT_BOUND_S, f"timeout came after {elapsed:.2f}s"
+    assert seen and all(t != loop_thread for t in seen)      # handler ran off the event loop
+
+
+def test_late_handler_result_is_not_recorded_in_finished_run(monkeypatch):
+    # The SDK may keep the tool-call task alive after run() ended (modelled with shield).
+    # When the worker thread then returns, nothing may be written into the finished run.
+    import threading
+    release, seen, states, inner = threading.Event(), [], [], []
+
+    class Recording(sta._CallState):
+        def __init__(self):
+            super().__init__()
+            states.append(self)
+    monkeypatch.setattr(sta, "_CallState", Recording)
+
+    async def fake_query(*, prompt, options):
+        task = asyncio.ensure_future(_call_tool(options, "search_catalog", {"x": "a"}))
+        inner.append(task)
+        await asyncio.shield(task)
+        yield _result({"text": "hello"})
+
+    async def go():
+        with pytest.raises(LLMError) as ei:
+            await _adapter(query_fn=fake_query).run(
+                system_prompt="s", user_prompt="u", tools=_blocking_tools(release, seen),
+                output_model=Out, budget=ToolBudget(5), model="model_x",
+                timeout_seconds=_TIMEOUT_S)
+        assert ei.value.code == "timeout"
+        release.set()
+        return await asyncio.wait_for(inner[0], _BLOCK_MAX_S)
+
+    late = asyncio.run(go())
+    assert len(states) == 1
+    assert states[0].tool_calls == []                        # nothing recorded after the end
+    assert states[0].failure is None
+    assert late.is_error is True and "late placeholder" not in _text(late)
+
+
+def test_run_returns_a_copy_of_the_tool_calls(monkeypatch):
+    # The result must not share the run's live list: a late handler could not reach it.
+    states = []
+
+    class Recording(sta._CallState):
+        def __init__(self):
+            super().__init__()
+            states.append(self)
+    monkeypatch.setattr(sta, "_CallState", Recording)
+
+    async def fake_query(*, prompt, options):
+        await _call_tool(options, "get_metric", {"x": "a"})
+        yield _result({"text": "hello"})
+
+    res = _run(_adapter(query_fn=fake_query))
+    assert [c.name for c in res.tool_calls] == ["get_metric"] and res.tool_calls[0].ok
+    assert res.tool_calls is not states[0].tool_calls

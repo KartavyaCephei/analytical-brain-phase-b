@@ -25,6 +25,20 @@ stops the CLI child: it closes stdin, waits up to its exit grace (5 s in SDK 0.2
 terminates and, if needed, kills the process (another 5 s + 5 s at most). So with the real
 CLI, ``run()`` can return up to about 10-15 s after ``timeout_seconds``; the child is
 stopped before it returns. Callers that keep a wall-clock budget (B11) must allow for this.
+A tool handler does not extend this bound: each handler (sync, may block on the database or
+the embedder) runs in a worker thread (``asyncio.to_thread``), so the event loop stays free
+and the timeout fires on time also while a handler blocks.
+
+Late handlers: a Python thread cannot be stopped. A handler thread that is still running at
+the timeout runs to its end in the background: its database statements are bounded by the
+tool's own ``statement_timeout`` (B4 tools: ``LIMITS.per_query_timeout_seconds`` per
+statement, on a connection of its own that it closes). Its result is dropped: when ``run()``
+ends it marks the call state closed, and a handler that returns after that records nothing
+(no tool call, no failure) and gives the CLI only an error text. ``run()`` returns a copy
+of the tool-call list, so nothing can change a returned result. Tool calls of one run may
+run in parallel threads; ``ToolSpec.handler`` must therefore be thread-safe (the B4 tools
+open one connection per call). Note: ``asyncio.run`` waits for running worker threads at
+loop shutdown; a long-lived server loop does not.
 
 SDK errors: any ``ClaudeSDKError`` (ProcessError, CLINotFoundError, CLIConnectionError, ...)
 raised during ``run()`` becomes ``LLMError("adapter_error", <class name>)``. The SDK message
@@ -113,6 +127,10 @@ MAX_TURNS = LIMITS.lookup_max + LIMITS.llm_answer_turns
 
 QueryFn = Callable[..., AsyncIterator[Any]]
 
+# What the CLI gets from a tool call that ends after run() ended. Nothing is recorded.
+_CALL_ENDED = {"content": [{"type": "text", "text": "Refused: the call has ended."}],
+               "is_error": True}
+
 
 class _CallState:
     """Per-call record of tool calls and of the reasons the call must fail afterwards."""
@@ -123,6 +141,8 @@ class _CallState:
         # First refused tool, kept apart from ``failure``: a refusal recorded after another
         # failure (e.g. the tool budget) must still win over a later timeout / SDK error.
         self.refused: LLMError | None = None
+        # Set when run() ends. A handler thread that returns later must not touch this state.
+        self.closed = False
 
     def fail(self, err: LLMError) -> None:
         if err.code == "tool_refused" and self.refused is None:
@@ -199,6 +219,8 @@ class ClaudeAgentSdkTestAdapter:
     @staticmethod
     def _mcp_tool(spec: ToolSpec, budget: ToolBudget, state: _CallState):
         async def handler(args: dict) -> dict:
+            if state.closed:
+                return _CALL_ENDED
             try:
                 budget.take(spec.name)
             except LLMError as e:
@@ -209,14 +231,20 @@ class ClaudeAgentSdkTestAdapter:
                                      "text": "Refused: the tool call limit is reached."}],
                         "is_error": True}
             try:
-                result = spec.handler(args)
+                # Off the event loop: a blocking handler must not stop the run() timeout.
+                result = await asyncio.to_thread(spec.handler, args)
             except Exception as e:  # noqa: BLE001 - recorded and re-raised as LLMError after the call
+                if state.closed:
+                    return _CALL_ENDED
                 log.debug("llm tool %s failed: %s", spec.name, type(e).__name__)
                 state.tool_calls.append(ToolCall(name=spec.name, args=args, ok=False,
                                                  refused_reason="tool_error"))
                 state.fail(LLMError("adapter_error",
                                     f"tool {spec.name} failed: {type(e).__name__}"))
                 return {"content": [{"type": "text", "text": "Tool error."}], "is_error": True}
+            if state.closed:            # the run ended while the thread ran: drop the result
+                log.debug("llm tool %s returned after the call ended", spec.name)
+                return _CALL_ENDED
             state.tool_calls.append(ToolCall(name=spec.name, args=args, ok=True))
             return {"content": [{"type": "text", "text": quote_tool_output(result)}]}
 
@@ -257,7 +285,10 @@ class ClaudeAgentSdkTestAdapter:
                 if state.refused is not None:
                     raise state.refused from None
                 raise LLMError("adapter_error", name) from None
+            finally:
+                state.closed = True     # late handler threads record nothing from here on
         wall = time.monotonic() - start
+        tool_calls = list(state.tool_calls)
 
         if state.refused is not None:
             raise state.refused
@@ -277,7 +308,7 @@ class ClaudeAgentSdkTestAdapter:
         usage = result.usage or {}
         log.info("llm call: adapter=%s model=%s tool_calls=%d wall=%.2fs",
                  LLM_ADAPTER, model, len(state.tool_calls), wall)
-        return LLMResult(output=output, tool_calls=state.tool_calls,
+        return LLMResult(output=output, tool_calls=tool_calls,
                          input_tokens=usage.get("input_tokens"),
                          output_tokens=usage.get("output_tokens"), wall_seconds=wall,
                          llm_adapter=LLM_ADAPTER, llm_model=model)

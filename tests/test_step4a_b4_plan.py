@@ -442,8 +442,17 @@ def _ctx(world, role: str) -> LoadedContext:
                          session_turns=[])
 
 
+def _connect_fn(app_conn):
+    """A new phase_b_app connection to the test database per call (fix 5: one conn per tool
+    call, so a handler thread never shares a connection)."""
+    from phase_b.db import connect
+    dbname = app_conn.info.dbname
+    return lambda: connect.connect_app(dbname)
+
+
 def _tool_map(app_conn, world, role, live=None) -> dict:
-    tools = make_tools(app_conn, _ctx(world, role), live or StubLiveLookup(), fake_embed)
+    tools = make_tools(_connect_fn(app_conn), _ctx(world, role), live or StubLiveLookup(),
+                       fake_embed)
     return {t.name: t for t in tools}
 
 
@@ -601,3 +610,78 @@ def test_partial_recall_script_k_comes_from_limits():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.K == LIMITS.recall_measure_k == 5
+
+
+# ---------- fail-open fix 5: tool DB queries have a statement timeout, one conn per call ----------
+def _spy_db(monkeypatch, seen):
+    """Replace the DB helpers that the tools call with spies that read the session state of the
+    connection they get. They return no rows."""
+    from phase_b.index import cards, s2
+
+    def probe(conn):
+        timeout = conn.execute("SHOW statement_timeout").fetchone()[0]
+        tenant = conn.execute("SELECT current_setting('app.tenant_id', true)").fetchone()[0]
+        seen.append((conn, timeout, tenant))
+
+    def fake_exact(conn, *a, **k):
+        probe(conn)
+        return []
+
+    def fake_lookup(*a, conn, **k):
+        probe(conn)
+        return []
+    monkeypatch.setattr(cards, "exact_search", fake_exact)
+    monkeypatch.setattr(s2, "lookup_values", fake_lookup)
+
+
+def test_tool_queries_run_with_statement_timeout_and_own_connection(app_conn, fx, pb_db,
+                                                                   monkeypatch):
+    world = _world(fx, pb_db, "policy")
+    tools = _tool_map(app_conn, world, w4.ALL_ROWS_ROLE[fx.name])
+    before = app_conn.execute("SHOW statement_timeout").fetchone()[0]
+    app_conn.rollback()
+    seen: list = []
+    _spy_db(monkeypatch, seen)
+    tools["search_catalog"].handler({"text": "placeholder"})
+    tools["get_dimension_values"].handler({"dimension_id": w4.text_dim_id(fx),
+                                           "search_term": "a"})
+    tools["search_catalog"].handler({"text": "placeholder"})
+    assert len(seen) == 3
+    want = f"{LIMITS.per_query_timeout_seconds}s"
+    assert [t for _, t, _ in seen] == [want] * 3
+    assert [ten for _, _, ten in seen] == [world.tenant] * 3     # tenant scope still set
+    conns = [c for c, _, _ in seen]
+    assert len({id(c) for c in conns}) == 3 and app_conn not in conns
+    assert all(c.closed for c in conns)                          # closed after each call
+    # the caller's own connection is untouched (no session-level timeout leaked)
+    assert app_conn.execute("SHOW statement_timeout").fetchone()[0] == before
+    app_conn.rollback()
+
+
+def test_tool_statement_timeout_cancels_a_slow_query(app_conn, fx, pb_db, monkeypatch):
+    import dataclasses
+    import time
+
+    import psycopg
+    from phase_b.flow import b4_tools
+    from phase_b.index import cards
+    world = _world(fx, pb_db, "policy")
+    monkeypatch.setattr(b4_tools, "LIMITS",
+                        dataclasses.replace(LIMITS, per_query_timeout_seconds=1))
+    tools = _tool_map(app_conn, world, w4.ALL_ROWS_ROLE[fx.name])
+
+    def slow(conn, *a, **k):
+        conn.execute("SELECT pg_sleep(5)")
+        return []
+    monkeypatch.setattr(cards, "exact_search", slow)
+    t0 = time.monotonic()
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        tools["search_catalog"].handler({"text": "placeholder"})
+    assert time.monotonic() - t0 < 4
+
+
+def test_make_tools_refuses_a_shared_connection(app_conn, fx, pb_db):
+    world = _world(fx, pb_db, "policy")
+    with pytest.raises(TypeError):
+        make_tools(app_conn, _ctx(world, w4.ALL_ROWS_ROLE[fx.name]), StubLiveLookup(),
+                   fake_embed)

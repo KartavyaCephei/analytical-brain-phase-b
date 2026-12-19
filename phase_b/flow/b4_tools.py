@@ -5,10 +5,24 @@ LIMITS. Handlers return plain dicts; the LLM adapter quotes them as data (SEC-13
 
 Lookup limit: the per-sub-question limit (b4_plan.lookup_limit) is checked after the call, in
 b4_plan.plan. During the call only the hard cap LIMITS.lookup_max (5) applies, through the
-ToolBudget that the adapter takes before each tool call."""
+ToolBudget that the adapter takes before each tool call.
+
+Database use (fail-open fix 5): the adapter runs each handler in a worker thread, and a handler
+that outlives a timed-out call keeps running in the background. So a handler never uses a
+connection of the caller: each call that reads the database opens its own connection with
+`connect_fn`, runs all its statements in one tenant-scoped transaction with
+`SET LOCAL statement_timeout` = LIMITS.per_query_timeout_seconds, and closes it. A late
+thread therefore cannot touch the caller's connection, and each of its statements ends within
+the timeout."""
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import closing
+
+import psycopg
+
 from phase_b.config import LIMITS
+from phase_b.db import connect
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.index import cards, policy, s2
 from phase_b.llm.tools import ToolSpec
@@ -45,9 +59,22 @@ def _definition(info: policy.ModelInfo, member_id: str, user) -> dict:
 definition = _definition
 
 
-def make_tools(conn, ctx: LoadedContext, live: s2.LiveLookup, embed_fn) -> list[ToolSpec]:
+def make_tools(connect_fn: Callable[[], psycopg.Connection], ctx: LoadedContext,
+               live: s2.LiveLookup, embed_fn) -> list[ToolSpec]:
+    """`connect_fn` returns a NEW phase_b_app connection; the tool closes it after the call.
+    A shared connection is refused: a handler thread may outlive the LLM call."""
+    if isinstance(connect_fn, psycopg.Connection) or not callable(connect_fn):
+        raise TypeError("make_tools needs a connection factory, not a connection")
     user, tenant, version = ctx.user, ctx.tenant_id, ctx.model_version
     info = policy.get_model(ctx.manifest)
+
+    def with_conn(fn):
+        """Run fn(conn) on a new connection, in one tenant-scoped transaction with a
+        statement timeout; the connection is closed afterwards (also on error)."""
+        timeout_ms = int(LIMITS.per_query_timeout_seconds * 1000)
+        with closing(connect_fn()) as conn, connect.tenant_scope(conn, tenant):
+            conn.execute("SELECT set_config('statement_timeout', %s, true)", (f"{timeout_ms}ms",))
+            return fn(conn)
 
     def get_metric(args: dict) -> dict:
         member_id = _text(args, "member_id")
@@ -64,9 +91,9 @@ def make_tools(conn, ctx: LoadedContext, live: s2.LiveLookup, embed_fn) -> list[
         if dim is None or not isinstance(term, str):
             return {"error": "invalid_args"}
         try:
-            values = s2.lookup_values(dim, term[:LIMITS.tool_term_max_chars], info, user, live,
-                                      conn=conn, tenant_id=tenant, version=version,
-                                      limit=LIMITS.live_lookup_limit)
+            values = with_conn(lambda conn: s2.lookup_values(
+                dim, term[:LIMITS.tool_term_max_chars], info, user, live, conn=conn,
+                tenant_id=tenant, version=version, limit=LIMITS.live_lookup_limit))
         except s2.LookupRefused as e:
             return {"error": e.code}
         return {"values": list(values)}
@@ -78,9 +105,13 @@ def make_tools(conn, ctx: LoadedContext, live: s2.LiveLookup, embed_fn) -> list[
         text = text[:LIMITS.tool_term_max_chars]
         allowed = policy.allowed_members(info, user)
         k = LIMITS.catalog_search_k
-        vec = cards.vector_search(conn, tenant, version, embed_fn([text])[0], allowed, k)
-        fts = cards.fts_search(conn, tenant, version, text, allowed, k)
-        exact = cards.exact_search(conn, tenant, version, text, allowed)
+        qvec = embed_fn([text])[0]          # before the connection opens: no DB time spent
+
+        def search(conn):
+            return (cards.vector_search(conn, tenant, version, qvec, allowed, k),
+                    cards.fts_search(conn, tenant, version, text, allowed, k),
+                    cards.exact_search(conn, tenant, version, text, allowed))
+        vec, fts, exact = with_conn(search)
         scores: dict[str, float] = {}
         for items in ([m for m, _ in vec], [m for m, _ in fts], list(exact)):
             for rank, m in enumerate(items, start=1):

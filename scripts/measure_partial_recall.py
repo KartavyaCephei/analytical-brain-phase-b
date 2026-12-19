@@ -222,7 +222,8 @@ def _measure(embed, embed_name: str) -> int:
                         manifest=world.manifest, settings={}, session_turns=[],
                         allowed_views=policy.allowed_views(world.manifest, user))
                     tools = {t.name: t for t in
-                             make_tools(conn, ctx, StubLiveLookup(), embed)}
+                             make_tools(lambda: connect.connect_app(dbname), ctx,
+                                        StubLiveLookup(), embed)}
                     for dim, term, want, kind in VALUE_QUESTIONS[name]:
                         got = tools["get_dimension_values"].handler(
                             {"dimension_id": dim, "search_term": term}).get("values", [])
