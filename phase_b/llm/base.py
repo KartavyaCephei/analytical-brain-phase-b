@@ -33,6 +33,16 @@ class LLMResult:
     wall_seconds: float = 0.0
     llm_adapter: str = ""
     llm_model: str = ""
+    reported_cost_usd: float | None = None   # cost the provider reported (SDK total_cost_usd)
+
+    @property
+    def cost_usd(self) -> float:
+        """The provider-reported cost when set (includes cache tokens); else computed from the
+        fallback price table (config.MODEL_PRICES_USD_PER_MTOK); 0.0 only when no tokens."""
+        if self.reported_cost_usd is not None:
+            return self.reported_cost_usd
+        from phase_b.llm.cost import cost_usd
+        return cost_usd(self.llm_model, self.input_tokens or 0, self.output_tokens or 0)
 
 
 class LLM(Protocol):

@@ -10,6 +10,7 @@ from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
 from phase_b.contracts.s1_ext import LocaleConfig
 from phase_b.flow.b12_narrate import narrate_card
+from phase_b.llm.cost import CountingLLM
 from phase_b.flow.b10_shape import split_derived_key
 from phase_b.flow.b13_check import check_card
 from phase_b.flow.b1_load import LoadedContext
@@ -22,24 +23,6 @@ _KIND = {"acknowledge": "acknowledgment"}
 
 def _sources(runs: Iterable[QueryRun], shaped: Mapping[str, ShapedRun]) -> list[ShapedRun]:
     return [shaped[r.run_id] for r in runs if r.run_id in shaped]
-
-
-class _CountingLLM:
-    """Wraps an LLM and sums the token usage of every call that returned (retries included)."""
-    def __init__(self, llm: Any) -> None:
-        self._llm = llm
-        self.tokens_in = 0
-        self.tokens_out = 0
-
-    @property
-    def llm_adapter(self) -> str:
-        return getattr(self._llm, "llm_adapter", "")
-
-    async def run(self, **kw):
-        res = await self._llm.run(**kw)
-        self.tokens_in += res.input_tokens or 0
-        self.tokens_out += res.output_tokens or 0
-        return res
 
 
 _PCT_OPS = {"pct_diff", "ratio"}            # calc.py: pct_diff is "pct"; ratio of equal units is "pct"
@@ -90,8 +73,8 @@ class B12Narrate:
         kind = "empty" if card.status == "empty" else _KIND.get(card.route, card.route)
         like = SimpleNamespace(kind=kind, runs=_sources(runs, shaped),
                                visuals=list(card.kpi_cards) + list(card.charts), definitions={})
-        llm = _CountingLLM(self._llm)
+        llm = CountingLLM(self._llm)
         res = await narrate_card(like, ctx, llm, lambda text, srcs: SimpleNamespace(
             ok=_check_text(text, list(srcs), locale)), limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=llm.tokens_in,
-                         tokens_out=llm.tokens_out, cost_usd=0.0)
+                         tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)

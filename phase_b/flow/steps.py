@@ -35,7 +35,7 @@ class ShapedRun:
     """One run after B10 (4d): the run, its rows as dicts (column -> value) and the facts the visuals and B12
     need. Held in memory for one turn only; never stored in S4 or written to traces."""
     run: QueryRun
-    rows: list[dict]
+    rows: list[dict] = field(repr=False)        # never printed by an accidental log or traceback
     subtitle: str
     measure_label: str
     unit: str | None
@@ -47,6 +47,8 @@ class ShapedRun:
     narrate: bool = True
     notices: list[str] = field(default_factory=list)
     aux_runs: list[QueryRun] = field(default_factory=list)
+    # Q13: time buckets after data_as_of (or today): kept with value None, "no data yet"; never 0, never gap-filled
+    no_data_buckets: tuple[str, ...] = ()
 
 
 @runtime_checkable
@@ -87,10 +89,11 @@ class NumberCheckStep(Protocol):
 @runtime_checkable
 class AnswerStep(Protocol):
     """Implemented by 4f (B14). Async, non-blocking. It may make the 0-or-1 summary LLM call
-    and must add that usage to the metrics it returns. No warehouse access."""
+    and must add that usage to the metrics it returns. No warehouse access. `shaped` (run_id -> ShapedRun, all cards
+    of the turn) is in memory for this call only: used to check the summary; never stored or traced."""
     async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
                     runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
-                    metrics: TurnMetrics) -> TurnResponse: ...
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse: ...
 
 
 @runtime_checkable
@@ -143,7 +146,7 @@ class FakeNumberCheck:
 class FakeAnswer:
     async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
                     runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
-                    metrics: TurnMetrics) -> TurnResponse:
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse:
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=None, answers=cards,
                             overflow_clauses=overflow_clauses, metrics=metrics)
 

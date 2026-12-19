@@ -164,10 +164,11 @@ class Shaper:
                 err = run.model_copy(update={"status": "error", "error_code": code})
                 return ShapedRun(run=err, rows=rows, notices=notices, aux_runs=aux, **common)
         derived, labels = self._derived(ir, rows, kind)
-        rows, meta = self._time_fixes(run, resolved, ir, rows, meta)
+        rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
                                      "derived_labels": labels})
-        return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux, **common)
+        return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux,
+                         no_data_buckets=tuple(no_data), **common)
 
     def _passthrough(self, run: QueryRun, resolved: ResolvedIR, asked_for: bool) -> ShapedRun:
         """A run that is not ok or empty (policy_denied, error, schema_drift, not_covered) is
@@ -288,11 +289,16 @@ class Shaper:
     def _time_fixes(self, run, resolved, ir, rows, meta):
         rng = resolved.time
         if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
-            return rows, meta       # a share run is not a time series (rows may lack the bucket)
+            return rows, meta, []   # a share run is not a time series (rows may lack the bucket)
         calendar = self.info.tenant.calendar
         calendar_kwargs = dict(week_start=calendar.week_start,
                                fiscal_year_start_month=calendar.fiscal_year_start_month)
         # Gap fill runs per series (one per combination of dimension values) and per measure.
+        as_of = self._as_of_date(run, resolved)
+        # Q13: buckets that start after data_as_of (unknown: after today) are not real data: kept as None
+        # ("no data yet"), never zero-filled, never dropped. `as_of` is already data_as_of or resolved.today.
+        fill_until = as_of
+        no_data: list[str] = []
         series: dict[tuple, list] = {}
         for r in rows:
             series.setdefault(tuple(r.get(d) for d in ir.dimensions), []).append(
@@ -308,7 +314,7 @@ class Shaper:
                     [(key, r.get(m)) for key, r in keyed_rows], rng.start, rng.end,
                     ir.time_grain,
                     additivity=ext.additivity if ext is not None else "non_additive",
-                    **calendar_kwargs))
+                    fill_until=fill_until, **calendar_kwargs))
             originals = {key.date() if isinstance(key, datetime) else key: r
                          for key, r in keyed_rows}
             for i, (key, _) in enumerate(gfs[0].rows):
@@ -318,12 +324,12 @@ class Shaper:
                     row[m] = gf.rows[i][1]
                 out.append(row)
             filled += [f for f in gfs[0].filled if f not in filled]
+            no_data += [f for f in gfs[0].no_data if f not in no_data]
             grid = grid or [key for key, _ in gfs[0].rows]
-        as_of = self._as_of_date(run, resolved)
         partial = self.calc.partial_periods(grid, ir.time_grain, as_of, **calendar_kwargs)
         meta = meta.model_copy(update={"gap_filled_buckets": filled,
                                        "partial_period_buckets": list(partial)})
-        return out, meta
+        return out, meta, sorted(no_data)
 
     @staticmethod
     def _as_of_date(run: QueryRun, resolved: ResolvedIR) -> date:

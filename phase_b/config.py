@@ -30,6 +30,35 @@ LANGFUSE_ENABLED = bool(
 )
 MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
+
+@dataclass(frozen=True)
+class ModelPrice:
+    """USD per MILLION tokens (input and output are billed apart)."""
+    input: float
+    output: float
+
+
+# Q6 (owner 19 Dec 2026): one price table; cost_usd is always computed from it (phase_b/llm/cost.py).
+# Units: USD per million tokens. OWNER TO CONFIRM every value below (placeholders, not checked
+# against the provider price list).
+MODEL_PRICES_USD_PER_MTOK: dict[str, ModelPrice] = {
+    "claude-sonnet-5-5": ModelPrice(input=3.0, output=15.0),   # owner to confirm
+    "claude-haiku-5-5": ModelPrice(input=1.0, output=5.0),     # owner to confirm
+}
+
+
+def _check_prices() -> None:
+    """Fail closed at load: a configured model with no price would report a false cost of 0."""
+    for name, model in (("MODEL_B4_PLAN", MODEL_B4_PLAN), ("MODEL_B11_WHY", MODEL_B11_WHY),
+                        ("MODEL_B12_NARRATE", MODEL_B12_NARRATE),
+                        ("MODEL_TURN_SUMMARY", MODEL_TURN_SUMMARY),
+                        ("MODEL_ESCALATION", MODEL_ESCALATION)):
+        if model is not None and model not in MODEL_PRICES_USD_PER_MTOK:
+            raise RuntimeError(f"{name}={model}: no entry in MODEL_PRICES_USD_PER_MTOK (config.py)")
+
+
+_check_prices()
+
 # B0 token check (Step 4a): asymmetric algorithms only
 JWT_ALGORITHMS = ("RS256", "ES256")
 # Read by B0 at call time (never cached at import); unset or blank -> AuthConfigError (fail closed).

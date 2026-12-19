@@ -51,7 +51,8 @@ def test_shaped_run_moves_without_changing_its_frozen_thirteen_fields():
     assert cls.__module__ == "phase_b.flow.steps"
     assert [f.name for f in dataclasses.fields(cls)] == [
         "run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
-        "display_formats", "asked_for", "suggestions", "message", "narrate", "notices", "aux_runs"]
+        "display_formats", "asked_for", "suggestions", "message", "narrate", "notices", "aux_runs",
+        "no_data_buckets"]      # Q13: the first thirteen are unchanged; one defaulted field is appended
     first = cls(run_model(), [], "", "measure_b", None, None)
     second = cls(run_model(), [], "", "measure_b", None, None)
     assert (first.asked_for, first.message, first.narrate) == (False, None, True)

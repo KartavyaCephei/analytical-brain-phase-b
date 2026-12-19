@@ -1,0 +1,191 @@
+"""B14 answer envelope (spec 8.6, plan Step 4f). Implements flow.steps.AnswerStep.
+
+What it does:
+- puts the verdict id `<turn_id>:<sub_question_id>` on every card;
+- fills HowMade of each card that ran a query: definitions, filters, dates, RLS, data_as_of, model version, SQL only
+  for a user with a role that has `can_view_sql`, and the plain-words DISCLOSURES (owner decisions, brief 4f):
+    1 repeated grain rows (amendment 8), 2 a dropped filter value, 3 the remainder row, 4 the snapshot date,
+    5 a dropped duplicate chart, 6 a view that mixes governed and ungoverned tables (amendment 10),
+    7 a default time range / default filters;
+- enforces `max_charts_per_turn` (the demoted charts go to the card's `overflow_tables`, spec 10 priority order);
+- adds the turn summary only when 2 or more cards ran and the number check passes.
+
+Kinds 2-5 and 7 are facts of the pipeline, not of the model: the steps that know them write
+`QueryRun.derived_labels["note:<code>"] = <detail>`. The response contract has no field for these notes, so they
+are shown in `HowMade.definitions` under the key `disclosure:<code>` (open question to the manager, see report).
+Unknown and hidden values give the same text: the pipeline passes only the value, never the reason.
+No rows are handled here (4d's card-visuals step builds visuals and tables)."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Awaitable, Callable, Mapping
+
+from phase_b.config import LIMITS
+from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
+from phase_b.contracts.run import QueryRun, TableSpec
+from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow import fmt, notes
+from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
+from phase_b.index import policy
+
+from phase_b.flow.disclosures import DISCLOSURE, HIDDEN_DEFAULT_FILTER, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
+
+__all__ = ["AnswerBuilder", "disclosures", "NOTE"]
+
+
+# thin indirections (tests patch them)
+def _datasets_of(info, view: str) -> list[str]:
+    return list(info.views[view].datasets)
+
+
+def _governed(info, ds: str) -> bool:
+    return info.governed(ds)
+
+
+def _repeated_rows(info, ds: str) -> int | None:
+    e = info._m.ds_ext.get(ds)
+    return e.accepted_repeated_grain_rows if e is not None else None
+
+
+def _visible_in_view(ctx: LoadedContext, view: str, member: str) -> bool:
+    return view in policy.member_views(ctx.manifest, ctx.user).get(member, [])
+
+
+def _can_view_sql(info, ctx: LoadedContext) -> bool:
+    return any(r.can_view_sql for name, r in info.roles.items() if name in set(ctx.user.roles))
+
+
+def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
+    out: list[str] = []
+    for r in runs:
+        view = r.ir.view if r.ir is not None else None
+        for k, v in r.derived_labels.items():
+            if k.startswith(NOTE) and k[len(NOTE):] in _TEXTS:
+                if k == f"{NOTE}default_filters" and view and not all(
+                        _visible_in_view(ctx, view, m.strip()) for m in v.split(",")):
+                    v_text = None            # a default filter on a member the user cannot see: fixed words only
+                else:
+                    v_text = v
+                t = HIDDEN_DEFAULT_FILTER if v_text is None else _TEXTS[k[len(NOTE):]].format(v=v_text)
+                if t not in out:
+                    out.append(t)
+    return out
+
+
+def _filters_text(ctx: LoadedContext, irs: list) -> list[str]:
+    """The filters of the card. A filter on a member the user cannot see (a tenant default filter) is not named."""
+    out: list[str] = []
+    for i in irs:
+        for f in i.filters:
+            if not _visible_in_view(ctx, i.view, f.member):
+                t = HIDDEN_DEFAULT_FILTER
+            else:
+                t = f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{f.member} {f.op}"
+            if t not in out:
+                out.append(t)
+    return out
+
+
+def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime,
+              shaped: Mapping[str, ShapedRun] | None = None) -> HowMade | None:
+    own = [r for r in runs if r.ir is not None]
+    if not own:
+        return None
+    # every IR of the card: each run's own, plus the further sides of a combine card (carried on the cross run)
+    irs = [r.ir for r in own] + [i for r in own for i in notes.side_irs(r.derived_labels)]
+    info = policy.get_model(ctx.manifest)
+    views = list(dict.fromkeys(i.view for i in irs))
+    datasets = [ds for v in views if v in info.views for ds in _datasets_of(info, v)]
+    defs: dict[str, str] = {}
+    for i in irs:
+        for mid in i.measures:
+            f = info.field(mid) or {}
+            defs.setdefault(mid, f.get("description") or mid)
+    loc = info.tenant.locale
+    texts = _notes_of(runs, ctx)
+    if any(i.share is not None and i.share.remainder_row for i in irs) and any(
+            r.status in ("ok", "partial") for r in own):
+        if _TEXTS["remainder"].format(v="") not in texts:
+            texts.append(_TEXTS["remainder"].format(v=""))
+    for ds in dict.fromkeys(datasets):
+        n = _repeated_rows(info, ds)
+        if n:
+            texts.append(GRAIN_TEXT.format(n=fmt.number(n, loc)))
+    if card.status == "policy_denied":
+        gov = {_governed(info, ds) for ds in datasets}
+        if len(gov) == 2:
+            texts.append(MIXED_TEXT)
+    for k, t in enumerate(texts):
+        defs[f"{DISCLOSURE}{k + 1}"] = fmt.localize_dates(t, loc)
+    first = irs[0]
+    as_of = {r.ir.view: r.data_as_of for r in own}
+    as_of.update({i.view: None for i in irs if i.view not in as_of})          # a side with no own timestamp
+    stale_after = timedelta(hours=info.tenant.stale_after_hours)
+    stale = any(d is not None and now - d > stale_after for d in as_of.values())
+    ranges = [fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
+              else str(r.ir.time) for r in own if r.ir.time is not None]
+    ranges += [str(i.time) for i in irs[len(own):] if i.time is not None]
+    return HowMade(
+        definitions=defs,
+        filters_applied=_filters_text(ctx, irs),
+        date_ranges=ranges,
+        compare_mode=first.compare.compare_mode if first.compare else None,
+        null_handling=[f"Rows with no value are shown as '{info.tenant.locale.null_display_label}'."],
+        share_scope=first.share.share_scope if first.share else None,
+        rank_mode=first.rank.rank_mode if first.rank else None,
+        grain_rollup=None, missing_key_policy=None,
+        rls_applied=any(_governed(info, ds) for ds in datasets),
+        data_as_of=as_of, freshness_gap=None, stale=stale, model_version=ctx.model_version, engine="cube",
+        sql=[r.sql for r in own if r.sql] if _can_view_sql(info, ctx) else [])
+
+
+def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:
+    """Keep the `cap` best charts of the turn (lowest `priority` first, then card order, then chart order); the
+    others become tables in their card's `overflow_tables`."""
+    ranked = sorted(((c.priority, ci, ki) for ci, card in enumerate(cards) for ki, c in enumerate(card.charts)))
+    drop = {(ci, ki) for _, ci, ki in ranked[cap:]}
+    out = []
+    for ci, card in enumerate(cards):
+        if not any((ci, ki) in drop for ki in range(len(card.charts))):
+            out.append(card)
+            continue
+        kept = [c for ki, c in enumerate(card.charts) if (ci, ki) not in drop]
+        over = [TableSpec(run_id=rid, title=c.title,
+                          columns=[x for x in (c.dimension, *c.series, c.measure) if x], truncated=False,
+                          grand_total=None)
+                for ki, c in enumerate(card.charts) if (ci, ki) in drop for rid in (c.run_ids or [""])]
+        out.append(card.model_copy(update={"charts": kept, "overflow_tables": [*card.overflow_tables, *over]}))
+    return out
+
+
+class AnswerBuilder:
+    def __init__(self, *, summarize: Callable[[LoadedContext, list[AnswerCard]], Awaitable[tuple[str | None, Narration]]] | None = None,
+                 number_check: NumberCheckStep | None = None,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 max_charts: int | None = None):
+        self._summarize, self._check, self._now = summarize, number_check, now
+        self._max = max_charts if max_charts is not None else LIMITS.max_charts_per_turn
+
+    async def build(self, *, ctx: LoadedContext, turn_id: str, trace_id: str, cards: list[AnswerCard],
+                    runs_by_card: dict[str, list[QueryRun]], overflow_clauses: list[str],
+                    metrics: TurnMetrics, shaped: Mapping[str, ShapedRun] | None = None) -> TurnResponse:
+        now = self._now()
+        out = []
+        for c in cards:
+            runs = runs_by_card.get(c.sub_question_id, [])
+            how = _how_made(ctx, c, runs, now, shaped) if ctx is not None else None
+            out.append(c.model_copy(update={"verdict_target_id": f"{turn_id}:{c.sub_question_id}",
+                                            "how_made": how if how is not None else c.how_made}))
+        out = _cap_charts(out, self._max)
+        summary = None
+        ran = [c for c in out if any(r.status in ("ok", "empty") for r in runs_by_card.get(c.sub_question_id, []))]
+        if self._summarize is not None and len(ran) >= 2 and ctx is not None:
+            text, usage = await self._summarize(ctx, out)
+            metrics = metrics.model_copy(update={          # the summary call is counted even if its text is withheld
+                "llm_calls": metrics.llm_calls + usage.llm_calls, "tokens_in": metrics.tokens_in + usage.tokens_in,
+                "tokens_out": metrics.tokens_out + usage.tokens_out, "cost_usd": metrics.cost_usd + usage.cost_usd})
+            all_runs = [r for rs in runs_by_card.values() for r in rs]
+            if text and (self._check is None or self._check.check(ctx, text, all_runs, shaped or {})):
+                summary = text
+        return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
+                            overflow_clauses=overflow_clauses, metrics=metrics)
