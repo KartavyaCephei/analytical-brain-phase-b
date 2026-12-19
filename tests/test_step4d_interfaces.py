@@ -547,3 +547,21 @@ def test_r6_an_empty_card_shows_the_shape_message_as_its_notice(harness):
     card = asyncio.run(h.run()).answers[0]
     assert card.status == "empty"
     assert card.narrative_notice == "No data in this time range."
+
+
+# ---- spec 16 amendment 12: the values channel reaches the live response only, never S4 or traces
+def test_a12_values_reach_the_response_but_s4_and_traces_get_none(harness, monkeypatch):
+    from phase_b.flow import step_visuals
+    h = harness
+    monkeypatch.setattr(step_visuals, "visible_members", lambda ctx, members: set(members))
+    h.deps.card_visuals = step_visuals.DefaultCardVisualsStep()
+    response = asyncio.run(h.run())
+    card = response.answers[0]
+    assert card.kpi_cards and card.kpi_cards[0].data.rows == [[SENTINELS[1]]]
+    (args, kwargs), = h.rec.saved
+    stored = kwargs["response"]
+    assert all(v.data is None for c in stored.answers for v in (*c.kpi_cards, *c.charts))
+    assert all(t.data is None for c in stored.answers for t in (*c.tables, *c.overflow_tables))
+    recorded = repr((h.rec.saved, h.rec.spans))
+    for value in SENTINELS:
+        assert str(value) not in recorded

@@ -585,6 +585,15 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
     return card, runs
 
 
+def _without_values(response: TurnResponse) -> TurnResponse:
+    """The response with every visual and table `data` removed (spec 16 amendment 12): row values go only to the
+    user who asked, never to S4."""
+    def card(c: AnswerCard) -> AnswerCard:
+        return c.model_copy(update={f: [v.model_copy(update={"data": None}) for v in getattr(c, f)]
+                                    for f in _VISUAL_FIELDS})
+    return response.model_copy(update={"answers": [card(c) for c in response.answers]})
+
+
 async def _visuals(t: _Turn, card: AnswerCard, shaped: dict[str, ShapedRun]) -> AnswerCard:
     """Card visuals (4d). The verdict fields are always taken back from the input card, so the step can never change
     the status, the narrative or the ids. A failure keeps the card, its status and its runs, with no visuals (like
@@ -693,7 +702,7 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
         await t.span("answer", cards=len(cards), statements=statements)
         await asyncio.to_thread(deps.session.save_turn, ctx, session_id=session_id, turn_id=turn_id,
                                 plan=b4.plan if b4 is not None else None, runs_by_card=runs_by_card,
-                                response=response)
+                                response=_without_values(response))
         await t.span("session", saved=True)
     return response
 
