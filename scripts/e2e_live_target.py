@@ -1,11 +1,11 @@
 """E2E target for the live question flow (v1 lane).
 
-    PHASE_B_E2E_TARGET=scripts.e2e_rr_target:external_worlds
+    PHASE_B_E2E_TARGET=scripts.e2e_live_target:external_worlds
 
 The target builds the live Fabric worlds that Developer 4's e2e hook hands to the
 :mod:`tests.test_e2e_live_flow` harness, exactly as the live UI demo launcher does:
 
-  Fabric reader DSN (RR_FABRIC_* env vars) -> Fabric runner -> Gateway
+  Fabric reader DSN (<PHASE_B_FABRIC_PREFIX>_FABRIC_* env vars, phase_b.s1.fabric_runner.fabric_settings) -> Fabric runner -> Gateway
   -> CubeEngine (mssql/Fabric dialect) with the published model registered
 
 The returned worlds carry the attributes the 4c worlds have (name, tenant, role, eng);
@@ -79,30 +79,30 @@ class FabricRunner:
 
 
 def _fabric_dsn() -> str:
-    """Build the Fabric reader DSN from RR_FABRIC_* environment variables.
-
-    Reads only names; prints nothing. All four variables are required (no silent default,
-    fail closed like B0).
-    """
-    host = os.environ["RR_FABRIC_HOST"]
-    database = os.environ["RR_FABRIC_DATABASE"]
-    user = os.environ["RR_FABRIC_USER"]
-    password = os.environ["RR_FABRIC_PASSWORD"]
+    """The Fabric reader DSN from `<PHASE_B_FABRIC_PREFIX>_FABRIC_*` (the shared, client-neutral reader of
+    phase_b.s1.fabric_runner). Reads names only; prints nothing; fails closed when a variable is missing."""
+    s = fabric_settings(os.environ["PHASE_B_FABRIC_PREFIX"])
     return (
         f"Driver={{ODBC Driver 18 for SQL Server}};"
-        f"Server=tcp:{host},1433;Database={database};Uid={user};Pwd={password};"
+        f"Server=tcp:{s.host},1433;Database={s.database};Uid={s.user};Pwd={s.password};"
         f"Encrypt=yes;TrustServerCertificate=yes;Connection Timeout=30"
     )
 
 
 def _current_model_version(pb_db: str, tenant_id: str) -> int:
-    """The latest published model version for the tenant (B1 serves the gated current one)."""
+    """The gated current model version for the tenant (the one B1 serves)."""
     conn = connect.connect_app(pb_db)
     try:
         with connect.tenant_scope(conn, tenant_id):
+            # the same rule as B1 (b1_load.load): the latest version that passed the publish gate, or the
+            # tenant's first version; never a loaded version that did not pass
             row = conn.execute(
-                "SELECT MAX(version) FROM phase_b.model_versions WHERE tenant_id = %s",
-                (tenant_id,)).fetchone()
+                "SELECT mv.version FROM phase_b.model_versions mv "
+                "WHERE mv.tenant_id = %s AND (mv.version = (SELECT min(version) FROM "
+                "phase_b.model_versions WHERE tenant_id = mv.tenant_id) OR EXISTS (SELECT 1 FROM "
+                "phase_b.publish_log pl WHERE pl.tenant_id = mv.tenant_id AND pl.to_version = "
+                "mv.version AND pl.outcome IN ('published', 'overridden'))) "
+                "ORDER BY mv.version DESC LIMIT 1", (tenant_id,)).fetchone()
     finally:
         conn.close()
     version = row[0] if row else None
