@@ -577,6 +577,9 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     from phase_b.s1.lineage import Lineage
 
     lineage = Lineage(m)
+    for mid in sorted(lineage.invalid):
+        items.append(LoadItem(f"column_parse:{mid}", "ok",
+                              f"warning: could not parse SQL for {mid}. Blocked for all roles."))
     for role in m.tenant.roles:
         for mid in sorted(lineage.sums.intersection(role.column_blocks)):
             parts = lineage.inputs[mid]

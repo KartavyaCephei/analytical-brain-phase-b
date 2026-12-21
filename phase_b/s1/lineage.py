@@ -1,4 +1,4 @@
-"""Dataset-local SQL lineage for column policy and loader diagnostics."""
+"""SQL lineage for column policy and loader diagnostics."""
 from collections import defaultdict
 
 import sqlglot
@@ -13,6 +13,7 @@ class Lineage:
         self.invalid = set()
         self.sums = set()
         members = model.fields | model.metrics
+        datasets = {name.casefold(): name for name in model.ds}
         names = {mid.casefold(): mid for mid in members}
         for mid, member in members.items():
             dataset = mid.split(".", 1)[0]
@@ -28,7 +29,8 @@ class Lineage:
             tree = trees[0]
             inputs = set()
             for col in tree.find_all(exp.Column):
-                key = f"{dataset}.{col.name}".casefold()
+                source = datasets.get(col.table.casefold(), dataset)
+                key = f"{source}.{col.name}".casefold()
                 inputs.add(names.get(key, key))
             ext = model.metric_ext.get(mid)
             if ext and ext.ratio:

@@ -100,15 +100,36 @@ def test_hash(ctx):
     assert before != policy_hash("t", 1, ctx.manifest, ctx.user)
 
 
-def test_loader_warning(ctx, monkeypatch):
+def test_qualified_column(ctx, control):
+    data = ctx.manifest["nonportable_extensions"][0]["data"]
+    data["tenant"]["roles"][-1]["column_blocks"] = [A]
+    items = next(d for d in ctx.manifest["datasets"] if d["name"] == "event_items_a")
+    items["metrics"][0]["expression"]["sql"] = "SUM(events_a.amount_a)"
+    mid = "event_items_a.measure_c"
+    assert mid in policy.member_views(control.manifest, control.user)
+    assert mid in policy.resolve(ctx.manifest, ctx.user, "view_a", "event_items_a").blocked
+
+
+@pytest.fixture
+def report_loader(monkeypatch):
     from phase_b.s1 import loader
 
     # Isolate the report from warehouse probes.
     for name in ("members", "grain", "joins", "measures", "shared_dimensions"):
         monkeypatch.setattr(loader, "_check_" + name, Mock())
+    return lambda doc: loader.load(doc, NS(dialect="postgres", close=Mock()))
+
+
+def test_invalid_warning(ctx, report_loader):
+    report = report_loader(ctx.manifest)
+    assert any("warning" in item.evidence and "events_a.broken" in item.evidence
+               for item in report.items)
+
+
+def test_loader_warning(ctx, report_loader):
     metrics = ctx.manifest["datasets"][0]["metrics"]
     metrics[0]["expression"]["sql"] = "SUM(amount_a) + SUM(qty_a)"
     metrics[-1]["expression"]["sql"] = "SUM(amount_a)"
-    report = loader.load(ctx.manifest, NS(dialect="postgres", close=Mock()))
+    report = report_loader(ctx.manifest)
     assert any("warning" in item.evidence and "measure_a" in item.evidence
                and "role_blk4c" in item.evidence for item in report.items)
