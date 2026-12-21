@@ -29,20 +29,12 @@ def _draw_chart(spec, locale) -> None:
         return
     st.caption(spec.title)
     df, x, y = plan.frame, plan.x, plan.y
-    if plan.kind == "line":
-        st.line_chart(df, x=x, y=y)
-    elif plan.kind == "bar_h":
-        st.bar_chart(df, x=x, y=y, horizontal=True)
-    elif plan.kind == "bar_grouped":
-        st.bar_chart(df, x=x, y=y, stack=False)
-    elif plan.kind == "stacked_bar":
-        st.bar_chart(df, x=x, y=y, stack=True)
-    elif plan.kind == "donut":
+    if plan.kind == "donut":
         import altair as alt
         st.altair_chart(alt.Chart(df).mark_arc(innerRadius=50).encode(
             theta=alt.Theta(y[0], type="quantitative"), color=alt.Color(x or y[0])))
-    else:                                      # bar_diverging: bars on both sides of zero
-        st.bar_chart(df, x=x, y=y, stack=False)
+    else:                  # line, bars: ticks and tooltips in the tenant's number style (render.altair_chart)
+        st.altair_chart(render.altair_chart(plan), use_container_width=True)
     if plan.caption:
         st.caption(plan.caption)
 
