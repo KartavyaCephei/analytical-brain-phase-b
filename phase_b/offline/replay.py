@@ -117,17 +117,30 @@ def _log(conn, tenant_id, from_v, to_v, run_id, outcome, actor=None, reason=None
 def publish(conn, tenant_id: str, from_version: int, to_version: int,
             override: Override | None = None) -> str:
     """F5. Returns 'published' or 'overridden'. Raises PublishBlocked when the latest replay of
-    this exact pair is missing or has a regression and no valid override is given."""
+    this exact pair is missing or has a regression and no valid override is given.
+    Step 7 (owner decision, 19 Dec 2026): the gate is bound to the STORED versions. Both versions
+    must be loaded, and only a replay made after `to_version` was loaded counts. So a publish
+    logged before a version exists can never make a later load current. An override cannot skip
+    these checks; it only accepts a regression."""
     if override is not None and (not override.actor.strip() or not override.reason.strip()):
         raise ValueError("an override needs an actor and a reason")
     with scoped(conn, tenant_id):
-        row = conn.execute(
-            "SELECT run_id, status FROM phase_b.replay_runs WHERE tenant_id = %s AND "
-            "from_version = %s AND to_version = %s ORDER BY created_at DESC, run_id DESC LIMIT 1",
-            (tenant_id, from_version, to_version)).fetchone()
+        loaded = dict(conn.execute(
+            "SELECT version, created_at FROM phase_b.model_versions WHERE tenant_id = %s AND "
+            "version IN (%s, %s)", (tenant_id, from_version, to_version)).fetchall())
+        row = None
+        if from_version in loaded and to_version in loaded:
+            row = conn.execute(
+                "SELECT run_id, status FROM phase_b.replay_runs WHERE tenant_id = %s AND "
+                "from_version = %s AND to_version = %s AND created_at >= %s "
+                "ORDER BY created_at DESC, run_id DESC LIMIT 1",
+                (tenant_id, from_version, to_version, loaded[to_version])).fetchone()
+    if from_version not in loaded or to_version not in loaded:
+        _log(conn, tenant_id, from_version, to_version, None, "blocked")
+        raise PublishBlocked("a version of this pair is not loaded")
     if row is None:
         _log(conn, tenant_id, from_version, to_version, None, "blocked")
-        raise PublishBlocked("no replay for this pair of versions")
+        raise PublishBlocked("no replay of this pair since the new version was loaded")
     run_id, status = row
     if status == "passed":
         _log(conn, tenant_id, from_version, to_version, run_id, "published")

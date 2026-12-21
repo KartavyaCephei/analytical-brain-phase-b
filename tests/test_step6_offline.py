@@ -42,6 +42,15 @@ def _seed(conn, tenant, qid, as_of=AS_OF, view="view_x"):
     candidate.approve(conn, tenant, qid)
 
 
+def _stage_versions(conn, tenant, *versions):
+    """Store synthetic model versions (admin connection). Since step 7 the publish gate needs
+    both versions of a pair to be loaded before the replay."""
+    with connect.tenant_scope(conn, tenant):
+        for v in versions:
+            conn.execute("INSERT INTO phase_b.model_versions (tenant_id, version, manifest) "
+                         "VALUES (%s, %s, '{}'::jsonb)", (tenant, v))
+
+
 def _count(conn, tenant, table):
     with connect.tenant_scope(conn, tenant):
         return conn.execute(f"SELECT count(*) FROM phase_b.{table} WHERE tenant_id = %s",
@@ -143,6 +152,7 @@ def test_retired_and_unapproved_entries_are_skipped(admin_conn):
 
 # ---------- F5 publish gate ----------
 def _blocked_run(conn, t):
+    _stage_versions(conn, t, 1, 2)
     _seed(conn, t, "q1")
     return replay.replay(conn, t, 1, 2, FakeRunner(lambda v, p, d: {"value": v}),
                          default_as_of=AS_OF, profile="p")
@@ -169,6 +179,7 @@ def test_a_regression_blocks_publish_and_an_override_is_logged(admin_conn):
 
 def test_publish_needs_a_passed_replay_of_the_same_pair(admin_conn):
     t = _tenant()
+    _stage_versions(admin_conn, t, 1, 2, 3)
     with pytest.raises(replay.PublishBlocked):                 # no replay yet
         replay.publish(admin_conn, t, 1, 2)
     _seed(admin_conn, t, "q1")
@@ -192,6 +203,7 @@ def test_app_role_cannot_write_the_publish_gate_tables(app_conn):
 
 def test_a_failing_runner_records_a_blocked_run(admin_conn):
     t = _tenant()
+    _stage_versions(admin_conn, t, 1, 2)
     _seed(admin_conn, t, "q1")
     replay.replay(admin_conn, t, 1, 2, FakeRunner(lambda v, p, d: 1), default_as_of=AS_OF, profile="p")
 
