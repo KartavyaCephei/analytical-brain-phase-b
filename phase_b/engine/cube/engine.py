@@ -111,7 +111,8 @@ class CubeEngine:
         """`slice_filters=False` drops the IR's own filters only (SEC-9 unfiltered share denominator): the RLS
         predicate, the time range and the view's default filters stay."""
         manifest = self._manifest(ctx, user)
-        code = deferred.deferred_code(ir, manifest)            # not built: refused before any Cube request
+        # not built: refused before any Cube request (single_view_code: what this single-view path would drop)
+        code = deferred.deferred_code(ir, manifest) or deferred.single_view_code(ir, manifest)
         if code is not None:
             raise EngineRefusal("not_covered", code)
         try:
