@@ -6,6 +6,7 @@ Records are written with phase_b.run_log (the format of scripts/run_report.py), 
 Report: uv run python scripts/run_report.py --records logs/e2e/<run>.jsonl --out logs/e2e/<run>_report"""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -66,3 +67,21 @@ def write_record(path, *, question_id: str, question: str, resp: TurnResponse, t
                  llm_adapter: str, llm_model: str) -> None:
     run_log.write_run_record(path, question_id=question_id, question=question, llm_adapter=llm_adapter,
                              llm_model=llm_model, response=resp, tenant_id=tenant_id)
+
+
+def form_of(resp: TurnResponse, echoed: str) -> str:
+    """The form of a turn, as text: per card the status, route, reason, wording and options, with the word the
+    user typed replaced by <M> and the options sorted. Two turns with the same form look the same to the user."""
+    def clean(t):
+        return (t or "").replace(echoed, "<M>")
+    cards = [{"status": c.status, "route": c.route, "reason": c.not_covered_reason,
+              "detail": clean(c.not_covered_detail), "alternative": clean(c.offered_alternative),
+              "question": clean(c.clarify_question), "options": sorted(clean(o.label) for o in c.clarify_options),
+              "narrative_notice": clean(c.narrative_notice)} for c in resp.answers]
+    return json.dumps(cards, sort_keys=True, ensure_ascii=False)
+
+
+def form_differences(hidden: list[str], unknown: list[str]) -> list[str]:
+    """Forms seen for one kind of request and never for the other (empty = same in form)."""
+    h, u = set(hidden), set(unknown)
+    return [f"only hidden: {f}" for f in sorted(h - u)] + [f"only unknown: {f}" for f in sorted(u - h)]

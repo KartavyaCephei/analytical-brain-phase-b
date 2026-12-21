@@ -65,3 +65,48 @@ def test_the_chart_json_has_the_tick_labels_and_the_tooltip_text():
 def test_chart_without_data_has_no_plan():
     spec = _spec(ROWS).model_copy(update={"data": None})
     assert render.chart_plan(spec, LAKH) is None
+
+
+# ---- labels from the reply, when it carries them (field names agreed with Builder 1) ----
+class _LabelledSpec(VisualSpec):
+    dimension_label: str | None = None
+
+
+class _LabelledData(VisualData):
+    column_labels: dict[str, str] | None = None
+
+
+def _labelled(dim_label="Region", col_labels=None):
+    data = _LabelledData(columns=[DIM, MEAS], rows=[["north", 1.0]], column_labels=col_labels)
+    return _LabelledSpec(kind="bar_h", run_ids=["r1"], title="Measure A (units)", subtitle="", measure=MEAS,
+                         dimension=DIM, priority=1, data=data, dimension_label=dim_label)
+
+
+def _axis_titles(chart):
+    enc = chart.to_dict()["layer"][0]["encoding"] if "layer" in chart.to_dict() else chart.to_dict()["encoding"]
+    return {k: v.get("axis", {}).get("title") for k, v in enc.items() if isinstance(v, dict) and "axis" in v}
+
+
+def test_the_category_axis_shows_the_dimension_label_when_the_reply_has_one():
+    chart = render.altair_chart(render.chart_plan(_labelled("Region"), LAKH))
+    assert "Region" in _axis_titles(chart).values()
+
+
+def test_without_a_dimension_label_the_category_axis_has_no_title_and_never_the_column_id():
+    chart = render.altair_chart(render.chart_plan(_spec(ROWS), LAKH))
+    assert DIM not in json.dumps(chart.to_dict())
+
+
+def test_series_names_use_column_labels_when_present():
+    data = _LabelledData(columns=[DIM, "view_a.m1", "view_a.m2"], rows=[["north", 1.0, 2.0]],
+                         column_labels={"view_a.m1": "Measure One", "view_a.m2": "Measure Two"})
+    spec = _LabelledSpec(kind="bar_grouped", run_ids=["r1"], title="T", subtitle="", measure="view_a.m1",
+                         dimension=DIM, priority=1, data=data, dimension_label="Region")
+    blob = json.dumps(render.altair_chart(render.chart_plan(spec, LAKH)).to_dict())
+    assert "Measure One" in blob and "Measure Two" in blob and "view_a.m1" not in blob
+
+
+def test_the_data_frame_headers_in_tables_use_column_labels_when_present():
+    data = _LabelledData(columns=[DIM, MEAS], rows=[["north", 1.0]], column_labels={MEAS: "Measure A"})
+    frame, _ = render.table_frame(data, LAKH)
+    assert list(frame.columns)[1] == "Measure A"

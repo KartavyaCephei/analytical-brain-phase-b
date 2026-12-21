@@ -71,3 +71,36 @@ def test_rows_in_a_stored_blob_are_found():
     assert ck.check_no_rows(r, ['{"rows": [[1]]}'])
     assert ck.check_no_rows(r, ['{"x": "1234567.5"}'])
     assert ck.check_no_rows(r, ['{"x": "no data here"}']) == []
+
+
+# ---- hidden vs unknown: the two outcomes must be the same in form (apart from the echoed word) ----
+from phase_b.contracts.plan import ClarifyOption  # noqa: E402
+
+
+def _clarify(q, opts):
+    return card(status="clarify", route="clarify", narrative=None, how=None, clarify_question=q,
+                clarify_options=[ClarifyOption(label=o, ir_patch={}) for o in opts])
+
+
+def test_form_of_hides_the_echoed_word_and_the_option_order():
+    a = resp(_clarify("There is no measure called measure_a. Which one?", ["y", "x"]), warehouse_statements=0)
+    b = resp(_clarify("There is no measure called measure_zzz. Which one?", ["x", "y"]), warehouse_statements=0)
+    assert ck.form_of(a, "measure_a") == ck.form_of(b, "measure_zzz")
+
+
+def test_form_of_sees_a_different_status_wording_or_option():
+    base = resp(_clarify("There is no measure called measure_a. Which one?", ["x"]), warehouse_statements=0)
+    other_status = resp(card(status="not_covered", route="not_covered", narrative=None, how=None),
+                        warehouse_statements=0)
+    other_words = resp(_clarify("That measure is hidden. Which one?", ["x"]), warehouse_statements=0)
+    other_option = resp(_clarify("There is no measure called measure_a. Which one?", ["x", "z"]),
+                        warehouse_statements=0)
+    for r in (other_status, other_words, other_option):
+        assert ck.form_of(r, "measure_a") != ck.form_of(base, "measure_a")
+
+
+def test_differences_between_the_two_run_sets_are_listed():
+    f1 = ck.form_of(resp(_clarify("q", ["x"]), warehouse_statements=0), "m")
+    f2 = ck.form_of(resp(_clarify("other", ["x"]), warehouse_statements=0), "m")
+    assert ck.form_differences([f1, f1], [f1]) == []
+    assert ck.form_differences([f1], [f2])

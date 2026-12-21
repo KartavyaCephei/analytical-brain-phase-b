@@ -34,7 +34,8 @@ def table_frame(data: VisualData | None, locale: LocaleConfig | None) -> tuple[p
     if data is None:
         return None
     rows = [[value_text(v, locale) for v in r] for r in data.rows]
-    return pd.DataFrame(rows, columns=data.columns), _caption(data)
+    labels = getattr(data, "column_labels", None) or {}          # VisualData.column_labels, when the reply has it
+    return pd.DataFrame(rows, columns=[labels.get(c, c) for c in data.columns]), _caption(data)
 
 
 @dataclass
@@ -47,6 +48,8 @@ class ChartPlan:
     title: str = ""                                          # the reply's measure label (never a column id)
     axis_ticks: list[tuple[float, str]] | None = None        # value-axis ticks in the tenant's number style
     tooltip: dict[str, list[str]] | None = None              # per value column: one formatted text per row
+    dimension_label: str | None = None                       # VisualSpec.dimension_label, when the reply has it
+    column_labels: dict[str, str] | None = None              # VisualData.column_labels, when the reply has it
 
 
 def chart_plan(spec: VisualSpec, locale: LocaleConfig | None) -> ChartPlan | None:
@@ -66,7 +69,9 @@ def chart_plan(spec: VisualSpec, locale: LocaleConfig | None) -> ChartPlan | Non
     tooltip = {c: [value_text(v, locale) for v in frame[c].astype(object).where(frame[c].notna(), None)]
                for c in y}
     return ChartPlan(spec.kind, frame, x, y, _caption(d), title=spec.title,
-                     axis_ticks=axis_ticks(frame, y, locale), tooltip=tooltip)
+                     axis_ticks=axis_ticks(frame, y, locale), tooltip=tooltip,
+                     dimension_label=getattr(spec, "dimension_label", None),
+                     column_labels=getattr(d, "column_labels", None))
 
 
 def axis_ticks(frame: pd.DataFrame, y: list[str], locale: LocaleConfig | None) -> list[tuple[float, str]] | None:
@@ -93,10 +98,11 @@ def axis_ticks(frame: pd.DataFrame, y: list[str], locale: LocaleConfig | None) -
 
 def altair_chart(plan: ChartPlan):
     """An Altair chart from a plan: value-axis ticks and tooltips in the tenant's style. No guessed label: the
-    category axis has no title (the reply carries none); the value axis shows the reply's measure label."""
+    category axis shows the reply's dimension_label, or no title when the reply has none; the value axis shows the reply's measure label."""
     import altair as alt
     n = len(plan.frame)
-    long = pd.DataFrame([{"category": (plan.frame[plan.x].iloc[i] if plan.x else i), "series": c,
+    names = plan.column_labels or {}
+    long = pd.DataFrame([{"category": (plan.frame[plan.x].iloc[i] if plan.x else i), "series": names.get(c, c),
                           "value": plan.frame[c].iloc[i], "shown": (plan.tooltip or {}).get(c, [None] * n)[i]}
                          for c in plan.y for i in range(n)])
     horizontal = plan.kind == "bar_h"
@@ -107,7 +113,7 @@ def altair_chart(plan: ChartPlan):
                         labelExpr=f"{json.dumps(lookup)}[format(datum.value, 'g')]")
     value = alt.Y("value:Q", axis=axis) if not horizontal else alt.X("value:Q", axis=axis)
     cat_type = "T" if plan.kind == "line" and plan.x and "time" in plan.x.lower() else "N"
-    cat = (alt.X if not horizontal else alt.Y)(f"category:{cat_type}", axis=alt.Axis(title=None),
+    cat = (alt.X if not horizontal else alt.Y)(f"category:{cat_type}", axis=alt.Axis(title=plan.dimension_label),
                                                 sort=None)
     tip = [alt.Tooltip("category:N", title=""), alt.Tooltip("series:N", title=""),
            alt.Tooltip("shown:N", title="")]
