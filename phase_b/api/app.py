@@ -7,6 +7,7 @@ fixed body that gives no reason. Internal errors give a fixed body too (no DSN, 
 `fake_turn.py` has the same signature."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import UTC, datetime
@@ -43,6 +44,7 @@ class ClarifyBody(Contract):
     option_index: int | None = None
     option_label: str | None = None
     free_text: str | None = None
+    session_id: str | None = None          # used by the real resume_turn (4c) to load the session
 
     @model_validator(mode="after")
     def _one(self):
@@ -63,7 +65,10 @@ class VerdictBody(Contract):
 def create_app(*, dbname: str, public_key: str,
                run_turn: Callable[[str, str, str | None], TurnResponse] = fake_run_turn,
                continue_clarify: Callable = fake_continue_clarify,
-               span_exporter: Callable[[dict], None] | None = None) -> FastAPI:
+               span_exporter: Callable[[dict], None] | None = None,
+               turn_deps=None) -> FastAPI:
+    """With `turn_deps` (a phase_b.flow.turn.TurnDeps) /ask and /clarify call the real 4c
+    run_turn / resume_turn. Without it the stand-ins run_turn / continue_clarify are used (tests, UI demo)."""
     app = FastAPI(title="Phase B test API", docs_url=None, redoc_url=None, openapi_url=None)
     export = span_exporter or spans.jsonl_exporter()
 
@@ -114,13 +119,31 @@ def create_app(*, dbname: str, public_key: str,
                 "tokens_in": resp.metrics.tokens_in, "tokens_out": resp.metrics.tokens_out,
                 "cost_usd": resp.metrics.cost_usd, "tags": [tenant_tag(user.tenant_id)]}
 
+    def _real_clarify(token: str, user: UserContext, body: ClarifyBody):
+        """4c resume_turn does the whole resume (it audits a mismatch itself). Its refusal card
+        (policy_denied) is the same for a wrong user, an unknown id, an expired or a used state, so the
+        caller gets one fixed 403 and learns nothing about which."""
+        from phase_b.flow import turn as flow_turn
+        answer = b5.ClarifyAnswer(option_index=body.option_index, option_label=body.option_label,
+                                  free_text=body.free_text)
+        resp = asyncio.run(flow_turn.resume_turn(token, body.clarify_state_id, answer,
+                                                 deps=turn_deps, session_id=body.session_id))
+        if [a.status for a in resp.answers] == ["policy_denied"]:
+            raise _Http(403, "invalid_clarify_state")
+        return resp.model_dump(mode="json"), turn_span(resp, user)
+
     @app.post("/ask")
     async def ask(request: Request):
         raw = await request.body()
 
         def work(token, user):
             body = parse(AskBody, raw)
-            resp = run_turn(token, body.question, body.session_id)
+            if turn_deps is not None:
+                from phase_b.flow import turn as flow_turn          # heavy import: only when wired
+                resp = asyncio.run(flow_turn.run_turn(token, body.question, body.session_id,
+                                                      deps=turn_deps))
+            else:
+                resp = run_turn(token, body.question, body.session_id)
             return resp.model_dump(mode="json"), turn_span(resp, user)
         return await run_in_threadpool(handle, "api.ask", request, work)
 
@@ -130,6 +153,8 @@ def create_app(*, dbname: str, public_key: str,
 
         def work(token, user):
             body = parse(ClarifyBody, raw)
+            if turn_deps is not None:
+                return _real_clarify(token, user, body)
             conn = connect.connect_app(dbname)
             try:
                 try:
