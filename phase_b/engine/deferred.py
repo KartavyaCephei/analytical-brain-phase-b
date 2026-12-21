@@ -4,6 +4,9 @@
 - fiscal quarter / year buckets: Cube groups quarters and years by the calendar year, so on a tenant whose fiscal year
   does not start in January the buckets would be wrong -> deferred_feature:fiscal_buckets. A fiscal time RANGE
   (filter) is resolved by translate.resolve_range and is not affected.
+- a time filter with more than one value (other than `between`): Cube turns a time filter into ONE date range of its
+  first value, so the other values would be lost -> deferred_feature:time_filter_multi_value. A single-value
+  gt / gte / lt / lte / eq / in is exact (`> day 23:59:59.999`, `>= day 00:00`, ...) and is kept.
 Used by the single-view engine (CubeEngine.compile) and by the cross-view dispatch, before any Cube request.
 
 `single_view_code` adds what only the single-view engine cannot do (the cross-view path builds these itself from the
@@ -18,6 +21,7 @@ from phase_b.index import policy
 
 HAVING = "deferred_feature:having"
 FISCAL_BUCKETS = "deferred_feature:fiscal_buckets"
+TIME_FILTER_MULTI_VALUE = "deferred_feature:time_filter_multi_value"
 SINGLE_VIEW_COMPARE = "deferred_feature:single_view_compare"
 RANK_PARTITION = "deferred_feature:rank_partition"
 RANK_BY_DERIVED = "deferred_feature:rank_by_derived"
@@ -30,9 +34,13 @@ def deferred_code(ir: IRv1, manifest: dict) -> str | None:
     """The refusal code for a feature of `ir` that is not built, or None."""
     if ir.having:
         return HAVING
-    if ir.time_grain in ("quarter", "year") and \
-            policy.get_model(manifest).tenant.calendar.fiscal_year_start_month != 1:
+    info = policy.get_model(manifest)
+    if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
         return FISCAL_BUCKETS
+    for f in ir.filters:
+        if info.kinds.get(f.member) == "time_dimension" and f.op != "between" and \
+                len([v for v in f.values if v is not None]) > 1:
+            return TIME_FILTER_MULTI_VALUE
     return None
 
 

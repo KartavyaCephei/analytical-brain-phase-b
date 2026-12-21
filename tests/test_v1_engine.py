@@ -261,3 +261,38 @@ def test_b3_a_top_n_larger_than_the_rows_the_engine_could_return_stays_disclosed
     out = _rank_shape(name, _rows(name, [9, 8, 7]), Rank(by=w4.measure(name), n=5), truncated=True)
     assert len(out.rows) == 3 and out.run.rows_meta.truncated is True
     assert out.run.derived_labels.get(f"{NOTE}rows_truncated") == "3"
+
+
+# ================================================================ B5: time filters that would lose values
+from phase_b.contracts.ir import Filter                              # noqa: E402
+
+
+# Evidence (Cube SQL on F-alpha, 21 Dec 2026): a time filter turns into ONE date range of its FIRST value: `in` with
+# two dates kept only the first (engine 114 vs reference 234 on F-alpha); `gt` with two values dropped the second. A
+# single-value gt / gte is correct (`> day 23:59:59.999`, `>= day 00:00`, equal to the reference): not refused.
+@pytest.mark.parametrize("op,values,code", [
+    ("in", [date(2026, 1, 5), date(2026, 1, 9)], "deferred_feature:time_filter_multi_value"),
+    ("eq", [date(2026, 1, 5), date(2026, 1, 9)], "deferred_feature:time_filter_multi_value"),
+    ("gt", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
+    ("gte", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
+    ("lt", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
+])
+def test_b5_a_time_filter_that_would_lose_values_is_refused_loudly(name, op, values, code):
+    f = Filter(member=W[name].time, op=op, values=values)
+    res = run(name, ir(name, filters=[f]))
+    assert (res.status, res.error_code) == ("not_covered", code)
+    assert deferred.deferred_code(ir(name, filters=[f]), doc(name)) == code      # cross-view sides too
+
+
+@pytest.mark.parametrize("op,values", [("in", [date(2026, 1, 5)]), ("eq", [date(2026, 1, 5)]),
+                                       ("gt", [date(2026, 1, 5)]), ("gte", [date(2026, 1, 5)]),
+                                       ("lt", [date(2026, 1, 5)]), ("lte", [date(2026, 1, 5)]),
+                                       ("between", [date(2026, 1, 5), date(2026, 1, 9)])])
+def test_b5_time_filters_that_keep_their_values_are_not_refused(name, op, values):
+    f = Filter(member=W[name].time, op=op, values=values)
+    assert deferred.deferred_code(ir(name, filters=[f]), doc(name)) is None
+
+
+def test_b5_a_multi_value_filter_on_a_plain_dimension_is_not_refused(name):
+    f = Filter(member=W[name].dim, op="in", values=["x1", "x2"])
+    assert deferred.deferred_code(ir(name, filters=[f]), doc(name)) is None

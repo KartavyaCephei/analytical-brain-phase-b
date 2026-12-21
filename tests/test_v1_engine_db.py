@@ -123,3 +123,48 @@ def test_b3_an_unsupported_rank_is_refused_before_any_statement(world):
     name, eng, tenant, dsn, d, f = world
     res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by=f["measure"], n=2, partition_by=[f["dim"]])))
     assert (res.status, res.error_code) == ("not_covered", "deferred_feature:rank_partition")
+
+
+# ================================================================ B5: time filters that lost values
+TIME = {"alpha": ("events_a.date_a", "date_a"), "beta": ("flows_b.date_b", "date_b")}
+
+
+def _dates(dsn, d, f, name):
+    col = TIME[name][1]
+    rows = ref(dsn, f"SELECT {col}, COUNT(*) FROM {tables(d)[f['ds']]} {f['where']} GROUP BY 1 ORDER BY 2 DESC, 1")
+    return [r[0] for r in rows]
+
+
+def _total(dsn, d, f, extra_where):
+    where = f"{f['where']} AND {extra_where}" if f["where"] else f"WHERE {extra_where}"
+    return ref(dsn, f"SELECT SUM({f['col']}) FROM {tables(d)[f['ds']]} {where}")[0][0]
+
+
+def _time_run(world, flt):
+    name, eng, tenant, dsn, d, f = world
+    return _run(eng, tenant, f, IRv1(view=f["view"], measures=[f["measure"]], filters=[flt],
+                                     time=TimeRange(kind="all_time")))
+
+
+def test_b5_a_multi_value_time_filter_that_lost_values_is_refused(world):
+    from phase_b.contracts.ir import Filter
+    name, eng, tenant, dsn, d, f = world
+    member, col = TIME[name]
+    days = _dates(dsn, d, f, name)
+    res = _time_run(world, Filter(member=member, op="in", values=days[:2]))
+    engine_total = res.rows[0][0] if res.rows else None
+    # the message shows the value the engine gave and the reference (evidence of a lost value before the fix)
+    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:time_filter_multi_value"), (
+        res.status, engine_total, _total(dsn, d, f, f"{col} IN ('{days[0]}', '{days[1]}')"))
+
+
+@pytest.mark.parametrize("op", ["gt", "gte"])
+def test_b5_a_single_value_gt_gte_time_filter_equals_the_reference(world, op):
+    """Evidence for NOT refusing these: one value gives the right total (`> day 23:59:59.999`, `>= day 00:00`)."""
+    from phase_b.contracts.ir import Filter
+    name, eng, tenant, dsn, d, f = world
+    member, col = TIME[name]
+    pivot = sorted(_dates(dsn, d, f, name))[len(_dates(dsn, d, f, name)) // 2]
+    res = _time_run(world, Filter(member=member, op=op, values=[pivot]))
+    assert res.status == "ok"
+    assert res.rows[0][0] == _total(dsn, d, f, f"{col} {'>' if op == 'gt' else '>='} '{pivot}'")
