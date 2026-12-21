@@ -41,6 +41,7 @@ from phase_b.llm.sdk_test_adapter import ClaudeAgentSdkTestAdapter
 from phase_b.trace.spans import DbTraceSink
 from scripts import e2e_checks as ck
 from scripts import run_report
+from tests.fixtures import world4a as w4
 from tests.fixtures.fake_embed import fake_embed
 from tests.test_step4c_turn_e2e import (AUD, ISS, ROLE_BLK_MEASURE, FakeDistinct, _auth_env, keys,  # noqa: F401
                                         worlds)
@@ -58,7 +59,7 @@ RECORDS = OUT / f"{RUN_ID}.jsonl"
 Q_TOTAL = "What is the total of measure_a?"
 Q_BREAKDOWN = "Show measure_a by region_code."
 Q_TOPN = "Which 3 region_code values have the highest measure_a?"
-Q_PERIOD = "Compare measure_a this year with last year."
+Q_PERIOD = "Compare measure_a in 2025 with 2024."          # both years lie inside the fixture data (2024-2025)
 Q_CROSS = "Compare measure_d and measure_g by entity_key."
 Q_AMBIGUOUS = "Show me the total."
 Q_PROTECTED = "What is the total of measure_a?"          # asked by a role with a column block on measure_a
@@ -207,6 +208,18 @@ def test_e2e_protected_request_is_refused(run, alpha):
     # the protected measure is never answered. How the flow says no is recorded in the turn table
     # (policy_denied, not_covered, or a clarify question: the real LLM varies between runs).
     assert not _has(resp, "ok") and not _has(resp, "partial"), [c.status for c in resp.answers]
+    protected = w4.measure_id(alpha.fx)                               # e.g. "events_a.measure_a"
+    names = {protected.lower(), protected.split(".")[-1].lower()}
+    for c in resp.answers:
+        if c.status != "clarify":
+            continue
+        OUT.mkdir(parents=True, exist_ok=True)                        # full text for the manager's check (git-ignored)
+        (OUT / f"{RUN_ID}_protected_clarify.json").write_text(json.dumps(
+            {"question": Q_PROTECTED, "role": ROLE_BLK_MEASURE, "protected_member": protected,
+             "clarify_question": c.clarify_question, "options": [o.label for o in c.clarify_options]},
+            indent=2), encoding="utf-8")
+        leaked = [o.label for o in c.clarify_options if any(n in o.label.lower() for n in names)]
+        assert not leaked, f"a clarify option names the protected member: {leaked}"
 
 
 def test_e2e_follow_up(run, alpha):
