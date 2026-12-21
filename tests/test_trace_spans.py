@@ -1,13 +1,14 @@
-"""Item 8: trace span field validation.
+"""Items 4 and 8: trace span field validation.
 
-b12/b13 spans lose fields in the store: llm_calls is not in the allowlist,
-"llm_error:<code>" and exception class names do not match the error_code format.
-After the fix: error_code is a lower-case code (e.g. "llm_error"), the specific
-code goes in a separate allowed field (reason), and exception class names go in
-the `error` field. Do not loosen the allowlist rules.
+Item 4 (turn.py proposal — manager's file, not edited here): failures are never mapped
+to status "ok"; status "error" is used for failures, and pass/fail/skipped/no_text go
+in the "outcome" field (an allowed code field). Statuses stay in the status enum
+(ok, partial, empty, error, ...).
 
-turn.py (manager's file) still sends invalid values and needs the change
-documented below.
+Item 8: b12/b13 spans lose fields in the store: "llm_error:<code>" and exception
+class names do not match the error_code format. After the fix: error_code is a lower-case
+code (e.g. "llm_error"), the specific code goes in a separate allowed field (reason),
+and exception class names go in the `error` field. Do not loosen the allowlist rules.
 """
 from phase_b.trace.spans import DbTraceSink, ALLOWED_FIELDS, clean_fields
 
@@ -68,3 +69,42 @@ def test_non_enum_status_is_dropped():
 def test_valid_statuses_are_kept():
     for st in ("ok", "partial", "empty", "error", "policy_denied"):
         assert clean_fields({"status": st}) == {"status": st}
+
+
+# ---------- item 4: turn.py span proposal ----------
+def test_outcome_holds_pass_fail_skipped_no_text():
+    """Item 4: pass/fail/skipped/no_text go in the 'outcome' field (an allowed code field),
+    never in status."""
+    for outcome in ("pass", "fail", "skipped", "no_text"):
+        assert clean_fields({"outcome": outcome}) == {"outcome": outcome}
+
+
+def test_b12_failure_uses_status_error_not_ok():
+    """Item 4: a b12 narration failure is status 'error' (never 'ok'); the reason goes
+    in 'outcome' and error_code/reason carry the detail."""
+    assert clean_fields({"status": "error", "outcome": "fail", "error_code": "llm_error",
+                         "reason": "check_failed_narrative"}) == {
+        "status": "error", "outcome": "fail", "error_code": "llm_error",
+        "reason": "check_failed_narrative"}
+
+
+def test_b12_ok_uses_status_ok_with_llm_calls():
+    """Item 4: a successful b12 narration is status 'ok' with llm_calls counted."""
+    assert clean_fields({"status": "ok", "llm_calls": 2}) == {"status": "ok", "llm_calls": 2}
+
+
+def test_b13_check_outcome_pass_fail_skipped_no_text():
+    """Item 4: b13 check results are status 'ok' (the check ran) with the outcome in
+    'outcome'; only an exception is status 'error'."""
+    assert clean_fields({"status": "ok", "outcome": "pass"}) == {"status": "ok", "outcome": "pass"}
+    assert clean_fields({"status": "ok", "outcome": "fail"}) == {"status": "ok", "outcome": "fail"}
+    assert clean_fields({"status": "ok", "outcome": "skipped"}) == {"status": "ok", "outcome": "skipped"}
+    assert clean_fields({"status": "ok", "outcome": "no_text"}) == {"status": "ok", "outcome": "no_text"}
+
+
+def test_b13_exception_is_status_error():
+    """Item 4: a b13 exception is status 'error'; error_code is a lower-case code and
+    the class name goes in 'error' (item 8)."""
+    assert clean_fields({"status": "error", "error_code": "number_check",
+                         "error": "RuntimeError"}) == {
+        "status": "error", "error_code": "number_check", "error": "RuntimeError"}
