@@ -42,7 +42,7 @@ import psycopg
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption, NotCoveredReason, PlannedSubQuestion
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
-from phase_b.contracts.run import QueryRun
+from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.db import connect
 from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.engine import CubeEngine
@@ -242,6 +242,9 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
     engine_notes += res.notes
     if res.status not in _OK_RUN:
         return run, None
+    # B2: the engine's cut flag reaches B10, which discloses it (owner, 21 Dec 2026)
+    run = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(res.rows), truncated=res.truncated,
+                                                       grand_total=None)})
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
     return shaped.run, shaped
 

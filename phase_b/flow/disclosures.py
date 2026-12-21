@@ -18,6 +18,7 @@ TEXTS = {
     "default_time_range": "Default time range applied: {v}",
     "all_time_default": "No date was given, so all time was used",
     "default_filters": "Default filters applied: {v}",
+    "rows_truncated": "Only the first {v} rows are shown; the data has more",
 }
 HIDDEN_DEFAULT_FILTER = "A default filter set by your administrator was applied"
 GRAIN_TEXT = "includes {n} rows that share a grain key with another row, kept as stored"
