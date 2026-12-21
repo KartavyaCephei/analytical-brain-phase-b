@@ -16,6 +16,9 @@ Measures (CEPHEI additivity):
 - a non-additive expression with aggregates inside (a ratio) becomes `type: number` over hidden helper
   measures. Cube never re-sums a `number` measure: it is computed after the grouping, so a ratio is always
   the ratio of the totals;
+- an additive SUM scaled by a numeric constant (`SUM(col) / 1000`, `SUM(col) * 0.001`: a unit conversion) becomes
+  `type: number` over one hidden SUM helper, so the constant is applied after the grouping exactly as in the model's
+  SQL (also its integer division, per dialect). Any other additive expression that mixes aggregates is skipped;
 - semi_additive measures (`last`, `latest_snapshot`; first / avg are refused by the loader) are translated as the
   plain SUM they are made of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
   asks Cube for the SUM at the native (day) grain and picks the snapshot rows in a hand-built outer query
@@ -41,6 +44,7 @@ from sqlglot import exp
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.index import policy
+from phase_b.s1 import measure_shapes
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
@@ -128,30 +132,29 @@ class _Build:
         self.kind: dict[str, str] = {}                   # member id -> measure | dimension | time
 
     def measure(self, ds: str, met: dict, mid: str) -> list[dict]:
+        """One shape of the shared list (phase_b.s1.measure_shapes); anything else is skipped with its reason
+        (the loader already refuses it at publish)."""
         ext = self.m.metric_ext[mid]
         name = met["name"]
-        if ext.additivity == "semi_additive" and ext.semi_additive_rule not in ("last", "latest_snapshot"):
-            self.skipped.append((mid, "semi_additive_rule_not_supported"))
-            return []
-        try:
-            tree = sqlglot.parse_one(met["expression"]["sql"], read=_sqlglot_dialect(self.dialect))
-        except Exception:
-            self.skipped.append((mid, "expression_not_parsed"))
+        shape = measure_shapes.classify(met["expression"]["sql"], ext.additivity, ext.semi_additive_rule,
+                                        self.dialect)
+        if shape.kind is None:
+            self.skipped.append((mid, shape.reason))
             return []
         meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {}),
                 **({"semi_additive_rule": ext.semi_additive_rule} if ext.additivity == "semi_additive" else {})}
-        direct = self._aggregate(tree, name, meta)
-        if ext.additivity == "semi_additive" and (direct is None or direct["type"] != "sum"):
-            self.skipped.append((mid, "semi_additive_not_a_sum"))
-            return []
-        if direct is not None:
+        tree = shape.tree
+        if shape.kind in ("aggregate", "semi_additive_sum"):
+            top = tree
+            while isinstance(top, exp.Paren):
+                top = top.this
             self.kind[mid] = "measure"
-            return [direct]
-        aggs = list(tree.find_all(exp.AggFunc))
-        if not aggs or ext.additivity == "additive":
-            self.skipped.append((mid, "not_an_aggregate" if not aggs else "compound_additive_expression"))
-            return []
-        # a ratio or other non-additive expression: number measure over hidden helper measures
+            return [self._aggregate(top, name, meta)]
+        # scaled_sum / composite: a number measure over hidden helper measures (never re-summed)
+        return self._number(tree, list(tree.find_all(exp.AggFunc)), name, mid, meta)
+
+    def _number(self, tree, aggs: list, name: str, mid: str, meta: dict) -> list[dict]:
+        """A `number` measure over one hidden helper per aggregate (computed after the grouping, never re-summed)."""
         helpers: list[dict] = []
         for i, agg in enumerate(aggs):
             h = self._aggregate(agg, f"agg__{name}__{i}", {}, hidden=True)
@@ -165,9 +168,10 @@ class _Build:
         return [*helpers, {"name": name, "type": "number", "sql": sql, "meta": meta}]
 
     def _aggregate(self, node, name: str, meta: dict, hidden: bool = False) -> dict | None:
-        kind = next((v for k, v in _AGG.items() if type(node) is k), None)
-        if kind is None:
+        """The Cube measure of one aggregate; its type comes from the shared rule (measure_shapes.aggregate_type)."""
+        if measure_shapes.aggregate_type(node) is None:
             return None
+        kind = next(v for k, v in _AGG.items() if type(node) is k)
         arg = node.this
         out: dict[str, Any] = {"name": name, "type": kind}
         if hidden:
@@ -273,7 +277,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
     for r in m.doc.get("relationships", []):
         on = " AND ".join(f"{{CUBE}}.{_qcol(a, dialect)} = {{{r['to']}}}.{_qcol(c, dialect)}"
                           for a, c in zip(r["from_columns"], r["to_columns"]))
-        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[r["cardinality"]], "sql": on})
+        # OSSIE: an absent cardinality means ManyToOne (the loader validates the join the same way)
+        card = r.get("cardinality", "ManyToOne")
+        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[card], "sql": on})
         edges.setdefault(r["from"], []).append(r["to"])
 
     def paths(root: str) -> dict[str, list[str]]:
