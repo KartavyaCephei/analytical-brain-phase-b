@@ -538,16 +538,17 @@ def test_two_cards_compact_scale_narratives_pass_real_b13_and_give_live_summary(
 
 
 def test_two_cards_word_form_scale_fails_real_b13_no_summary(w):
-    """Item 5: word-form scale words ('million') are client words, not declared in
-    compact_scales. Real B13 rejects the narrative; no live turn summary appears."""
-    narrate_text = "Total is 1,2 million." if _is_de_de(w) else "Total is 1.2 million."
+    """Item 5: word-form scale word whose magnitude is NOT declared (trillion = 1e12) fails
+    as unknown_scale; no live turn summary appears."""
+    narrate_text = ("Total is 1,2 Billion." if _is_de_de(w) else "Total is 1.2 trillion.")
+    card_value = 1200000000000
     llm = f.SeqLLM([
         f.out(narrate_text, narrate_text),   # card 1 attempt 1
         f.out(narrate_text, narrate_text),   # card 2 attempt 1
         f.sum_out("Both measures are up."),  # summarize attempt 1 (never reached)
     ])
-    card1 = f.card("data", [f.scalar_run(w, value=1200000.0)], [f.kpi(w)])
-    card2 = f.card("data", [f.scalar_run(w, value=1200000.0)], [f.kpi(w)])
+    card1 = f.card("data", [f.scalar_run(w, value=card_value)], [f.kpi(w)])
+    card2 = f.card("data", [f.scalar_run(w, value=card_value)], [f.kpi(w)])
     check = _real_check(w)
 
     r1 = f.narrate(card1, w, llm, check)
