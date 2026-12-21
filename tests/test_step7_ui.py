@@ -100,8 +100,8 @@ def _configured_page(pair, tmp_path, monkeypatch):
 def test_clarify_screen_sends_the_chosen_option(pair, tmp_path, monkeypatch):
     seen = {}
 
-    def fake_clarify(self, state_id, *, option_index=None, free_text=None):
-        seen.update(state_id=state_id, option_index=option_index, free_text=free_text)
+    def fake_clarify(self, state_id, *, option_index=None, free_text=None, session_id=None):
+        seen.update(state_id=state_id, option_index=option_index, free_text=free_text, session_id=session_id)
         from phase_b.api.fake_turn import fake_run_turn
         return fake_run_turn("t", "q", None)
     monkeypatch.setattr(uc.ApiClient, "clarify", fake_clarify)
@@ -110,20 +110,22 @@ def test_clarify_screen_sends_the_chosen_option(pair, tmp_path, monkeypatch):
     at.radio(key="clr_state_abc").set_value("opt_b")
     at.button(key="clrb_state_abc").click().run(timeout=30)
     assert not at.exception
+    assert seen.pop("session_id", "").startswith("ui_")          # the page's session goes with the reply
     assert seen == {"state_id": "state_abc", "option_index": 1, "free_text": None}
 
 
 def test_clarify_screen_sends_free_text(pair, tmp_path, monkeypatch):
     seen = {}
 
-    def fake_clarify(self, state_id, *, option_index=None, free_text=None):
-        seen.update(option_index=option_index, free_text=free_text)
+    def fake_clarify(self, state_id, *, option_index=None, free_text=None, session_id=None):
+        seen.update(option_index=option_index, free_text=free_text, session_id=session_id)
         from phase_b.api.fake_turn import fake_run_turn
         return fake_run_turn("t", "q", None)
     monkeypatch.setattr(uc.ApiClient, "clarify", fake_clarify)
     at = _configured_page(pair, tmp_path, monkeypatch).run(timeout=30)
     at.text_input(key="clrt_state_abc").set_value("last quarter")
     at.button(key="clrb_state_abc").click().run(timeout=30)
+    assert seen.pop("session_id", "").startswith("ui_")
     assert seen == {"option_index": None, "free_text": "last quarter"}
 
 

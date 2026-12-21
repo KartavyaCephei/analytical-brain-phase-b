@@ -43,8 +43,11 @@ class ApiClient:
             "/ask", {"question": question, "session_id": session_id}))
 
     def clarify(self, clarify_state_id: str, *, option_index: int | None = None,
-                free_text: str | None = None) -> TurnResponse:
+                free_text: str | None = None, session_id: str | None = None) -> TurnResponse:
+        """A clarify reply. `session_id` is the session of the ask (the API hands it to resume_turn)."""
         body = {"clarify_state_id": clarify_state_id}
+        if session_id is not None:
+            body["session_id"] = session_id
         if option_index is not None:
             body["option_index"] = option_index
         if free_text is not None:
