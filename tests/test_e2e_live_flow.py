@@ -236,6 +236,16 @@ def test_e2e_follow_up(run, alpha):
     run.ask(alpha, "follow_up:second", Q_FOLLOW_2, session_id=sid)
 
 
+def test_e2e_extra_questions(run, alpha):
+    """Every extra_* question from the questions file is asked once (admin role, one fresh
+    session each). No pass/fail on the answer: run.ask records it and the owner judges it."""
+    for qid, question in sorted(tgt.questions().items()):
+        if not qid.startswith("extra_"):
+            continue
+        sid = f"e2e_extra_{RUN_ID}_{qid}"
+        run.ask(alpha, f"extra:{qid}", question, session_id=sid)
+
+
 @LIMITED
 @pytest.mark.xfail(strict=False, reason="hidden-vs-unknown reply form: v1.1 backlog, fixed template")
 def test_e2e_hidden_and_unknown_measure_look_the_same(run, alpha):
