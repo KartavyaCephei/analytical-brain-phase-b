@@ -153,7 +153,9 @@ class Shaper:
         if run.rows_meta is None:
             run = run.model_copy(update={"rows_meta": RowsMeta(
                 row_count=len(rows), truncated=False, grand_total=None)})
-        if ir.rank is not None and ir.share is None:          # B3: Top N (a share cuts N in calc.share_top_n)
+        # B3: a single-view Top N (a share cuts N in calc.share_top_n). A cross-view run also reaches B10 with its side's
+        # rank (partitioned, by a derived op, or by a measure that is no stitched column): crossview ranked it; no cut
+        if ir.rank is not None and ir.share is None and self._single_view_rank(ir.rank, rows):
             try:
                 rows, meta = self._rank_cut(ir.rank, rows, run.rows_meta)
             except _ShareUnsupported as e:
@@ -267,6 +269,12 @@ class Shaper:
         missing = [r for r in rows if r.get(rank.by) is None]
         return sorted(present, key=lambda r: r[rank.by], reverse=rank.direction == "desc") + missing
 
+    @staticmethod
+    def _single_view_rank(rank, rows: list[dict]) -> bool:
+        """The single-view engine builds only a Top N by one selected measure (deferred.single_view_code refuses the
+        rest), so it is exactly: no partition, a member id, and a column of the rows."""
+        return not rank.partition_by and "." in rank.by and any(rank.by in r for r in rows)
+
     @classmethod
     def _rank_cut(cls, rank, rows: list[dict], meta: RowsMeta) -> tuple[list[dict], RowsMeta]:
         """Top N of a single-view ranking (B3). The rows are ordered by rank.by and rank.direction (None last; the
@@ -281,15 +289,20 @@ class Shaper:
         elif rank.rank_mode == "rank":
             edge = ordered[n - 1].get(by)
             kept = ordered[:n] + [r for r in ordered[n:] if edge is not None and r.get(by) == edge]
-        else:                                                           # dense_rank
+        else:                                                           # dense_rank: N distinct non-NULL values
             values: list = []
             for r in ordered:
                 v = r.get(by)
-                if v not in values:
+                if v is not None and v not in values:
                     values.append(v)
             top = values[:n]
-            kept = [r for r in ordered if r.get(by) in top]
-        fits = len(kept) < len(ordered)            # rows left over: the returned rows covered the whole top N
+            kept = [r for r in ordered if r.get(by) is not None and r.get(by) in top]
+            if len(top) < n:                                            # fewer values than N: NULL rows last
+                kept += [r for r in ordered if r.get(by) is None][:n - len(top)]
+        # rows left over AND N real values kept: the returned rows covered the whole top N. A result cut in SQL may
+        # have NULLs first (Postgres DESC, T-SQL ASC), so fewer than N real values keeps it disclosed as cut.
+        real = sum(1 for r in kept if r.get(by) is not None)
+        fits = len(kept) < len(ordered) and real >= n
         update = {"ties_extend_beyond_n": len(kept) > n, "row_count": len(kept)}
         if fits:
             update["truncated"] = False

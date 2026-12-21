@@ -525,7 +525,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
         if probe.status not in ("ok", "empty"):
             return _fail(res, i, probe.status, probe.error_code)
         res.statements += 1
-        if len(probe.rows) > ir.limit:
+        if probe.truncated or len(probe.rows) > ir.limit:      # the engine caps a probe at the row limit
             res.truncated_sides.append(i)
     if res.truncated_sides:
         res.status, res.error_code = "not_covered", "cross_fact_truncated_v1_1"

@@ -168,3 +168,33 @@ def test_b5_a_single_value_gt_gte_time_filter_equals_the_reference(world, op):
     res = _time_run(world, Filter(member=member, op=op, values=[pivot]))
     assert res.status == "ok"
     assert res.rows[0][0] == _total(dsn, d, f, f"{col} {'>' if op == 'gt' else '>='} '{pivot}'")
+
+
+# ================================================================ review fix r2: a semi-additive Top N orders by rank.by
+def test_r2_a_semi_additive_top_n_survives_a_cut_at_the_row_cap(proc, pb_db, fixture_beta, monkeypatch):
+    from datetime import date
+    from decimal import Decimal
+    d = doc("beta")
+    eng, runner = engine_for(proc, fixture_beta, pb_db)
+    tenant = new_tenant()
+    eng.register(tenant, 1, d)
+    try:
+        expected = ref(fixture_beta, "SELECT entity_key, SUM(balance_b) FROM wh_b.snap_b WHERE snap_date = (SELECT "
+                       "MAX(snap_date) FROM wh_b.snap_b WHERE snap_date >= '2024-01-01' AND snap_date < '2025-01-01') "
+                       "GROUP BY 1")
+        assert len(expected) >= 4
+        small = dataclasses.replace(LIMITS, gateway_row_limit=3)
+        from phase_b.engine.cube import engine as engine_mod
+        from phase_b.gateway import gateway as gateway_mod
+        monkeypatch.setattr(engine_mod, "LIMITS", small)
+        monkeypatch.setattr(gateway_mod, "LIMITS", small)
+        for direction in ("asc", "desc"):
+            ir = IRv1(view="view_d", measures=["snap_b.measure_h"], dimensions=["snap_b.entity_key"],
+                      time=TimeRange(kind="absolute", start=date(2024, 1, 1), end=date(2025, 1, 1)),
+                      rank=Rank(by="snap_b.measure_h", n=2, direction=direction))
+            res = RUN(eng.run(ir, user(tenant, "role_b2"), ctx(tenant)))
+            assert res.status == "ok" and res.truncated is True, (direction, res.status, res.error_code)
+            want = sorted((Decimal(str(v)) for _, v in expected), reverse=direction == "desc")[:2]
+            assert [Decimal(str(r[-1])) for r in res.rows] == want, direction
+    finally:
+        runner.close()

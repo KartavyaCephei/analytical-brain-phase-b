@@ -378,3 +378,90 @@ def test_b4_b6_refusals_keep_their_code_in_translate(name):
         translate.ir_to_cube_query(ir(name, time=_tr(unit="month", n=1, anchor="completed")), d,
                                    today=date(2026, 3, 15))
     assert e.value.code == "deferred_feature:retail_calendar"
+
+
+# ================================================================ final-review fixes (opus, 21 Dec 2026)
+def test_r1_b10_never_cuts_a_cross_view_rank(name):
+    """Cross-view runs reach B10 with the side IR's rank (turn._cross): a partitioned rank, a rank by a derived op and a
+    rank by a measure that is no row column (case 2 stitched columns) are left to crossview: no cut, no error."""
+    from tests.fixtures import world4d_shape as w4
+    m, d = w4.measure(name), w4.dim_of(name)
+    rows = _rows(name, [5, 9, 7, 9, 1])
+    for rank in (Rank(by=m, n=2, partition_by=[d]), Rank(by="pct_diff", n=2)):
+        out = _rank_shape(name, rows, rank)
+        assert out.run.status == "ok" and len(out.rows) == 5, rank
+    stitched = [{d: f"c{i}", f"a:{m}": float(i), f"b:{m}": float(i)} for i in range(5)]
+    out = _rank_shape(name, stitched, Rank(by=m, n=2))
+    assert out.run.status == "ok" and len(out.rows) == 5
+
+
+def test_r4_nulls_at_the_cut_never_clear_truncated(name):
+    """Postgres sorts NULL first in DESC: a cut result may hold fewer than N real values; it stays disclosed."""
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, [None, None, 9]), Rank(by=w4.measure(name), n=2, rank_mode="row_number"),
+                      truncated=True)
+    assert out.run.rows_meta.truncated is True
+
+
+def test_r8_dense_rank_does_not_count_null_as_a_value(name):
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, [9, None, 7, None, 5]), Rank(by=w4.measure(name), n=2, rank_mode="dense_rank"))
+    assert [r[w4.measure(name)] for r in out.rows] == [9, 7]
+
+
+def test_r5_a_ranked_run_asks_the_row_cap_not_the_ir_limit(name):
+    """B10 cuts N with the rank mode: the engine must not cut first at an IR limit (ties past it would be lost and the
+    run marked truncated)."""
+    w = W[name]
+    res, seen = run_rows(name, ir(name, dimensions=[w.dim], rank=Rank(by=w.measure, n=5), limit=5), 30)
+    assert [s.limit for s in seen] == [CAP] and res.truncated is False and len(res.rows) == 30
+
+
+def test_r2_compile_puts_the_rank_order_first_for_every_path(name, monkeypatch):
+    """The semi-additive path builds its outer ORDER BY from ir.order_by only: the rank order must be in it."""
+    from phase_b.engine.cube import engine as engine_mod
+    w = W[name]
+    seen = []
+    monkeypatch.setattr(engine_mod.semi_additive, "prepare", lambda ir, *a, **k: seen.append(ir) or (_ for _ in ()).throw(
+        AssertionError("stop")))
+    eng = engine_for(name)
+    q = ir(name, dimensions=[w.dim], rank=Rank(by=w.measure, n=5, direction="asc"), order_by=[(w.dim, "desc")])
+    user = UserContext(tenant_id="tenant_unit", user_id="u1", roles=[w.role], attributes={})
+    ctx = GatewayContext(tenant_id="tenant_unit", user_id="u1", turn_id="t1", model_version=1, policy_hash="p",
+                         data_freshness=None, warehouse_policy=WarehousePolicy())
+    with pytest.raises(AssertionError):
+        eng.compile(q, user, ctx, today=date(2026, 3, 15))
+    assert seen[0].order_by == [(w.measure, "asc"), (w.dim, "desc")]
+
+
+def test_r6_the_cross_view_probe_honours_truncated():
+    """A side limit at or over the row cap: the probe is capped, so `len > limit` alone can never see the cut."""
+    from phase_b.engine import crossview
+    from phase_b.engine.base import EngineResult
+    from tests.test_step3c_crossview import EK_B, EK_C, SHARED, combine, ir_b, ir_c
+    d = doc("beta")
+
+    class Eng:
+        dialect = "postgres"
+
+        def _manifest(self, ctx, user):
+            return d
+
+        async def run(self, ir, user, ctx, **kw):
+            n = min(ir.limit, CAP - 1)
+            return EngineResult([("k", 1.0)] * n, [EK_B, "m"], "ok", truncated=True)
+
+    sides = [ir_b(dims=[EK_B], limit=CAP - 1), ir_c(dims=[EK_C], limit=CAP - 1)]
+    user = UserContext(tenant_id="tenant_unit", user_id="u1", roles=["role_b2"], attributes={})
+    ctx = GatewayContext(tenant_id="tenant_unit", user_id="u1", turn_id="t1", model_version=1, policy_hash="p",
+                         data_freshness=None, warehouse_policy=WarehousePolicy())
+    res = RUN(crossview.run_crossview(Eng(), sides, combine(shared=SHARED), user, ctx))
+    assert (res.status, res.error_code) == ("not_covered", "cross_fact_truncated_v1_1")
+
+
+def test_r7_a_multi_value_time_default_filter_is_refused_too(name):
+    d = doc(name)
+    v = next(x for x in h.views(d) if x["name"] == W[name].view)
+    v.setdefault("ext", {}).setdefault("default_filters", []).append(
+        {"filter": {"member": W[name].time, "op": "in", "values": ["2026-01-05", "2026-01-09"]}, "overridable": False})
+    assert deferred.deferred_code(ir(name), d) == "deferred_feature:time_filter_multi_value"

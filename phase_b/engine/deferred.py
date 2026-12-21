@@ -37,7 +37,8 @@ def deferred_code(ir: IRv1, manifest: dict) -> str | None:
     info = policy.get_model(manifest)
     if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
         return FISCAL_BUCKETS
-    for f in ir.filters:
+    defaults = [df.filter for df in info.views[ir.view].ext.default_filters] if ir.view in info.views else []
+    for f in [*ir.filters, *defaults]:                       # the view's default filters go through the same filter
         if info.kinds.get(f.member) == "time_dimension" and f.op != "between" and \
                 len([v for v in f.values if v is not None]) > 1:
             return TIME_FILTER_MULTI_VALUE
