@@ -9,7 +9,9 @@ from datetime import date
 import pytest
 
 from phase_b import cli
+from phase_b import config
 from phase_b.db import connect
+from tests.conftest import admin_conn_to
 from phase_b.flow import b1_load
 from phase_b.offline import candidate, replay
 from tests.fixtures import world4a as w4
@@ -51,8 +53,9 @@ def _approve(admin_conn, tenant, qid="q1"):
     candidate.approve(admin_conn, tenant, qid)
 
 
-def _replay(admin_conn, tenant, fn=lambda v, p, d: 1):
-    return replay.replay(admin_conn, tenant, 1, 2, FakeRunner(fn), default_as_of=AS_OF, profile="p")
+def _replay(admin_conn, tenant, fn=lambda v, p, d: 1, allow_empty=False):
+    return replay.replay(admin_conn, tenant, 1, 2, FakeRunner(fn), default_as_of=AS_OF,
+                         profile="p", allow_empty=allow_empty)
 
 
 # ---------- already true on main (step 6 follow-up); kept here as the step 7 contract ----------
@@ -104,16 +107,39 @@ def test_override_with_a_reason_makes_v2_current_and_is_logged(fx, pb_db, admin_
     assert row == ("someone", "known change")
 
 
-def test_replay_with_zero_approved_questions_passes(fx, pb_db, admin_conn):
+def test_replay_with_zero_approved_questions_is_refused_by_default(fx, pb_db, admin_conn):
+    """Item 7: a replay with no approved questions is refused by default (stable code)."""
     t = _tenant()
     _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
 
     def never(v, p, d):
         raise AssertionError("no question to run")
-    run = _replay(admin_conn, t, never)
+    run = replay.replay(admin_conn, t, 1, 2, never, default_as_of=AS_OF, profile="p")
+    assert (run.status, run.compared, run.skipped) == ("blocked", 0, 0)
+    with pytest.raises(replay.PublishBlocked):
+        replay.publish(admin_conn, t, 1, 2)
+    assert _current(fx, pb_db, t) == 1
+
+
+def test_replay_with_zero_approved_questions_allowed_with_owner_flag(fx, pb_db, admin_conn):
+    """Item 7: an explicit owner flag plus a reason allows an empty replay; the flag, reason
+    and user are written to the publish log."""
+    t = _tenant()
+    _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
+
+    def never(v, p, d):
+        raise AssertionError("no question to run")
+    run = replay.replay(admin_conn, t, 1, 2, never, default_as_of=AS_OF, profile="p",
+                        allow_empty=True, reason="role-only model change", actor="ops_user")
     assert (run.status, run.compared, run.skipped) == ("passed", 0, 0)
     assert replay.publish(admin_conn, t, 1, 2) == "published"
     assert _current(fx, pb_db, t) == 2
+    with connect.tenant_scope(admin_conn, t):
+        row = admin_conn.execute(
+            "SELECT actor, reason FROM phase_b.publish_log WHERE tenant_id=%s "
+            "AND outcome='published' AND reason LIKE 'empty_replay_allowed%%'",
+            (t,)).fetchone()
+    assert row == ("ops_user", "empty_replay_allowed: role-only model change")
 
 
 # ---------- new in step 7: the gate is bound to the STORED version ----------
@@ -121,7 +147,7 @@ def test_publish_before_v2_is_loaded_is_blocked_and_a_later_load_is_not_current(
         fx, pb_db, admin_conn):
     t = _tenant()
     _load_version(fx, pb_db, t)
-    assert _replay(admin_conn, t).status == "passed"         # nothing to compare: passes
+    assert _replay(admin_conn, t, allow_empty=True).status == "passed"         # nothing to compare: passes
     with pytest.raises(replay.PublishBlocked):
         replay.publish(admin_conn, t, 1, 2)                   # v2 does not exist yet
     with pytest.raises(replay.PublishBlocked):                # an override cannot skip this
@@ -134,12 +160,12 @@ def test_publish_before_v2_is_loaded_is_blocked_and_a_later_load_is_not_current(
 def test_a_replay_older_than_the_loaded_v2_does_not_count(fx, pb_db, admin_conn):
     t = _tenant()
     _load_version(fx, pb_db, t)
-    _replay(admin_conn, t)                                    # before v2 exists
+    _replay(admin_conn, t, allow_empty=True)                                    # before v2 exists
     _load_version(fx, pb_db, t)
     with pytest.raises(replay.PublishBlocked):
         replay.publish(admin_conn, t, 1, 2)
     assert _current(fx, pb_db, t) == 1
-    _replay(admin_conn, t)                                    # a fresh replay of the stored v2
+    _replay(admin_conn, t, allow_empty=True)                                    # a fresh replay of the stored v2
     assert replay.publish(admin_conn, t, 1, 2) == "published"
     assert _current(fx, pb_db, t) == 2
 
@@ -162,15 +188,14 @@ def test_refusing_runner_raises_if_called():
         RUNNER.run(tenant_id="t", model_version=1, payload={}, as_of_date=date(2026, 1, 1))
 
 
-def test_cli_replay_with_the_refusing_runner_and_zero_questions_passes(fx, pb_db, admin_conn):
+def test_cli_replay_with_the_refusing_runner_and_zero_questions_is_refused(fx, pb_db, admin_conn):
+    """Item 7: the CLI replay with no approved questions is refused by default."""
     t = _tenant()
     _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
     argv = ["replay", "--tenant", t, "--from", "1", "--to", "2", "--profile", "p",
             "--as-of", "2026-12-19", "--runner", "phase_b.offline.refusing_runner:RUNNER"]
-    assert cli.main(argv, dbname=pb_db) == 0
-    assert _current(fx, pb_db, t) == 1                        # replay alone changes nothing
-    assert cli.main(["publish", "--tenant", t, "--from", "1", "--to", "2"], dbname=pb_db) == 0
-    assert _current(fx, pb_db, t) == 2
+    assert cli.main(argv, dbname=pb_db) == 3                        # blocked by the gate
+    assert _current(fx, pb_db, t) == 1
 
 
 def test_cli_replay_with_the_refusing_runner_and_one_question_is_blocked(fx, pb_db, admin_conn):
@@ -183,3 +208,48 @@ def test_cli_replay_with_the_refusing_runner_and_one_question_is_blocked(fx, pb_
         cli.main(argv, dbname=pb_db)
     assert cli.main(["publish", "--tenant", t, "--from", "1", "--to", "2"], dbname=pb_db) == 3
     assert _current(fx, pb_db, t) == 1
+
+
+# ---------- item 6: publish gate race ----------
+def test_two_concurrent_publishes_only_one_wins(fx, pb_db, admin_conn):
+    """Two concurrent publishes of the same pair: the row lock serializes them, so only
+    one valid publish wins. The other is blocked because the replay is no longer the
+    latest after the stored version check, or because the version is already current."""
+    import threading
+
+    t = _tenant()
+    _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
+    _approve(admin_conn, t)
+    _replay(admin_conn, t)  # passed replay
+
+    conn_a = admin_conn_to(pb_db)
+    conn_b = admin_conn_to(pb_db)
+    try:
+        results: list = []
+        errors: list = []
+
+        def publish_one(c):
+            try:
+                results.append(replay.publish(c, t, 1, 2))
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+
+        th_a = threading.Thread(target=publish_one, args=(conn_a,))
+        th_b = threading.Thread(target=publish_one, args=(conn_b,))
+        th_a.start()
+        th_b.start()
+        th_a.join()
+        th_b.join()
+    finally:
+        conn_a.close()
+        conn_b.close()
+
+    published = [r for r in results if r == "published"]
+    assert len(published) == 1, f"expected exactly one published, got results={results} errors={errors}"
+    assert _current(fx, pb_db, t) == 2
+
+    with connect.tenant_scope(admin_conn, t):
+        outcomes = [r[0] for r in admin_conn.execute(
+            "SELECT outcome FROM phase_b.publish_log WHERE tenant_id=%s AND outcome='published'",
+            (t,)).fetchall()]
+    assert len(outcomes) == 1, f"expected exactly one published log entry, got {outcomes}"
