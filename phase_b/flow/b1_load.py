@@ -57,13 +57,13 @@ def policy_hash(tenant_id: str, model_version: int, manifest: dict, user: UserCo
         "grants": sorted(json.dumps(_grant(g), sort_keys=True)
                          for g in info.tenant.row_grants if g.role == r.name),
         "deny_rules": sorted(json.dumps(_grant(g), sort_keys=True) for g in r.deny_rules),
-        "column_blocks": sorted(r.column_blocks),
+        "column_blocks": sorted(info.blocks[r.name]),
     } for r in roles}
     doc = {
         "tenant_id": tenant_id, "model_version": model_version, "roles": names,
         "attributes": {k: sorted(v) for k, v in sorted(user.attributes.items())},
         "allowed_views": views, "resolved": resolved, "role_defs": role_defs,
-        "column_blocks": sorted({b for r in roles for b in r.column_blocks}),
+        "column_blocks": sorted({b for r in roles for b in info.blocks[r.name]}),
     }
     blob = json.dumps(doc, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()

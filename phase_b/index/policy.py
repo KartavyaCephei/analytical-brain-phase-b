@@ -6,12 +6,14 @@ scoring (spec 5.2 step 1).
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal
 
 from phase_b.contracts.s1_ext import DimensionExt
 from phase_b.contracts.user import UserContext
 from phase_b.s1 import loader
+from phase_b.s1.lineage import Lineage
 
 NON_EQUALITY_OPS = frozenset({"neq", "not_in", "gte", "lte", "between"})
 
@@ -31,6 +33,8 @@ class ModelInfo:
         self.tenant = m.tenant
         self.views = {v.name: v for v in m.views}
         self.roles = {r.name: r for r in m.tenant.roles}
+        lineage = Lineage(m)
+        self.blocks = {r.name: lineage.expand(r.column_blocks) for r in m.tenant.roles}
         self.datasets = list(m.ds)
         self.dataset_of_ident = {tuple(e.ident.parts): name for name, e in m.ds_ext.items()}
         self.kinds: dict[str, str] = {}
@@ -109,10 +113,12 @@ def get_model(model) -> ModelInfo:
     if isinstance(model, ModelInfo):
         return model
     for doc, info in _CACHE:
-        if doc is model:
+        if doc == model:
             return info
-    info = ModelInfo(model)
-    _CACHE.append((model, info))
+    # Keep a snapshot so an in-place change cannot reuse stale policy.
+    snapshot = deepcopy(model)
+    info = ModelInfo(snapshot)
+    _CACHE.append((snapshot, info))
     del _CACHE[:-8]
     return info
 
@@ -193,7 +199,7 @@ def resolve(model, user: UserContext, view: str, dataset: str) -> Access:
     info = get_model(model)
     roles = _user_roles(info, user)
     names = {r.name for r in roles}
-    blocked = frozenset(b for r in roles for b in r.column_blocks)
+    blocked = frozenset(b for r in roles for b in info.blocks[r.name])
     denies = tuple(g for g in info.deny_by_ds.get(dataset, []) if g.role in names)
     eligible = _eligible(info, user, view)
     if not eligible or view not in info.views:
