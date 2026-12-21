@@ -11,7 +11,7 @@ from phase_b import cli
 from phase_b.db import connect
 from phase_b.offline import candidate
 from tests.fixtures.fake_embed import fake_embed
-from tests.test_step6_offline import AS_OF, FakeRunner, _payload
+from tests.test_step6_offline import AS_OF, FakeRunner, _payload, _stage_versions
 
 HMAC = "test-only-audit-hmac-key-placeholder"
 
@@ -47,7 +47,8 @@ def test_approve_then_retire(pb_db, app_conn, t):
     assert run(pb_db, "approve", "--tenant", t, "--question", "nope") == 2
 
 
-def test_replay_then_publish_passes(pb_db, app_conn, t):
+def test_replay_then_publish_passes(pb_db, app_conn, admin_conn, t):
+    _stage_versions(admin_conn, t, 1, 2)
     run(pb_db, "approve", "--tenant", t, "--question", "q1")
     r = FakeRunner(lambda v, p, d: 1)
     assert run(pb_db, "replay", "--tenant", t, "--from", "1", "--to", "2", "--profile", "p",
@@ -56,6 +57,7 @@ def test_replay_then_publish_passes(pb_db, app_conn, t):
 
 
 def test_publish_blocked_then_override_logged(pb_db, admin_conn, t):
+    _stage_versions(admin_conn, t, 1, 2)
     run(pb_db, "approve", "--tenant", t, "--question", "q1")
     r = FakeRunner(lambda v, p, d: v)
     assert run(pb_db, "replay", "--tenant", t, "--from", "1", "--to", "2", "--profile", "p",

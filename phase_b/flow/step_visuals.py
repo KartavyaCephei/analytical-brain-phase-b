@@ -75,13 +75,30 @@ class _Values:
     def _runs(self, run_ids: list[str]) -> list[ShapedRun]:
         return [self.shaped[r] for r in run_ids if r in self.shaped]
 
+    def _column_labels(self, columns: list[str], runs: list[ShapedRun]) -> dict[str, str]:
+        """Map column ids to display labels. Hidden members never get a label."""
+        labels: dict[str, str] = {}
+        for sr in runs:
+            ir = sr.run.ir
+            if ir is None:
+                continue
+            for d in ir.dimensions:
+                if d in columns and d in self.visible:
+                    labels[d] = sr.dimension_label
+            for m in ir.measures:
+                if m in columns and m in self.visible:
+                    labels[m] = sr.measure_label
+        return labels
+
     def _table(self, runs: list[ShapedRun], columns: list[str]) -> VisualData:
         cols = self._keep(columns)
         rows = [r for sr in runs for r in sr.rows]
         cut = len(rows) > self.limit
         truncated = cut or any(sr.run.rows_meta is not None and sr.run.rows_meta.truncated for sr in runs)
-        return VisualData(columns=cols, rows=[[_raw(r.get(c)) for c in cols] for r in rows[:self.limit]],
-                          truncated=truncated)
+        return VisualData(columns=cols,
+                          rows=[[_raw(r.get(c)) for c in cols] for r in rows[:self.limit]],
+                          truncated=truncated,
+                          column_labels=self._column_labels(cols, runs))
 
     def kpi(self, spec: VisualSpec) -> VisualData:
         col = spec.series[0] if spec.series else spec.measure
@@ -94,7 +111,9 @@ class _Values:
             if col in sr.run.derived_metrics:
                 value = sr.run.derived_metrics[col]
                 break
-        return VisualData(columns=cols, rows=[[_raw(value)]] if cols else [])
+        return VisualData(columns=cols,
+                          rows=[[_raw(value)]] if cols else [],
+                          column_labels=self._column_labels(cols, self._runs(spec.run_ids)))
 
     def chart(self, spec: VisualSpec) -> VisualData:
         runs = self._runs(spec.run_ids)

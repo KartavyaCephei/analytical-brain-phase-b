@@ -22,6 +22,12 @@ from phase_b.flow.steps import ShapedRun
 
 _GENERIC_SCALE_WORDS = frozenset({'thousand', 'million', 'billion', 'trillion', 'k', 'm', 'mn', 'mio', 'mrd',
                                   'bn', 'b', 't', 'tn'})
+_GENERIC_SCALE_MAGNITUDES = {
+    'k': Decimal(1000), 'm': Decimal(1000000), 'mn': Decimal(1000000), 'mio': Decimal(1000000),
+    'b': Decimal(1000000000), 'bn': Decimal(1000000000), 't': Decimal(1000000000000),
+    'tn': Decimal(1000000000000), 'thousand': Decimal(1000), 'million': Decimal(1000000),
+    'billion': Decimal(1000000000), 'trillion': Decimal(1000000000000), 'mrd': Decimal(1000000000),
+}
 
 
 @lru_cache(maxsize=None)
@@ -37,6 +43,34 @@ def _locale_scale_words(babel_locale: str) -> frozenset[str]:
             for pattern in plurals.values():
                 words.update(w.lower() for w in re.findall(r'[^\W\d_]+', re.sub(r"'[^']*'", '', getattr(pattern, 'pattern', str(pattern)))))
     return frozenset(words)
+
+
+@lru_cache(maxsize=None)
+def _locale_scale_word_magnitudes(babel_locale: str) -> dict[str, Decimal]:
+    """Map each compact scale word/suffix to its magnitude from Babel's compact decimal patterns
+    (the exponent key is the magnitude), plus generic English words. A word's magnitude is only
+    meaningful when that magnitude is declared in LocaleConfig.compact_scales.
+    When a word appears under several exponent keys, its magnitude is the smallest key
+    (the base unit of that word)."""
+    mags: dict[str, Decimal] = dict(_GENERIC_SCALE_MAGNITUDES)
+    try:
+        formats = Locale.parse(babel_locale).compact_decimal_formats
+    except Exception:  # unknown locale: generic words only
+        return mags
+    pending: dict[str, list[Decimal]] = {}
+    for style_dict in formats.values():
+        for plurals in style_dict.values():
+            for exponent_key, pattern in plurals.items():
+                try:
+                    magnitude = Decimal(str(exponent_key))
+                except Exception:
+                    continue
+                pat = re.sub(r"'[^']*'", '', getattr(pattern, 'pattern', str(pattern)))
+                for w in re.findall(r'[^\W\d_]+', pat):
+                    pending.setdefault(w.lower(), []).append(magnitude)
+    for w, ms in pending.items():
+        mags[w] = min(ms)
+    return mags
 
 
 # Direction words per language (Q4). English only: v1 is English-only (owner decision, 19 Dec 2026). Absolute value is used only when one sits directly before the number.
@@ -359,6 +393,12 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
     symbols = unit_symbols | set(scales) | {'%', 'pp', 'bps'}
     symbols.discard('')
     suffix_pattern = re.compile(r'\s*(' + '|'.join(re.escape(s) for s in sorted(symbols, key=len, reverse=True)) + r')(?!\w)')
+    # Declared magnitudes and symbol -> magnitude, plus Babel/generic word -> magnitude.
+    # A word suffix is a valid scale only when its magnitude is declared in compact_scales;
+    # a known scale word whose magnitude is not declared fails as unknown_scale (safety deny-list).
+    declared_magnitudes = {Decimal(str(scale)) for scale, _symbol in locale.compact_scales}
+    symbol_to_scale = {symbol.lower(): Decimal(str(scale)) for scale, symbol in locale.compact_scales}
+    babel_word_magnitudes = _locale_scale_word_magnitudes(locale.babel_locale)
     scale_words = _locale_scale_words(locale.babel_locale)
     word_pattern = re.compile(r'\s*([^\W\d_]+)(?!\w)')
     questions: set[Decimal] = set()
@@ -379,11 +419,18 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
         token = match.group('number')
         suffix_match = suffix_pattern.match(work, match.end())
         suffix = suffix_match.group(1) if suffix_match else None
+        word_scale = None
         if suffix is None:
             word_match = word_pattern.match(work, match.end())
-            if word_match and word_match.group(1).lower() in scale_words:
-                failures.append(CheckFailure(match.group() + word_match.group(), 'unknown_scale'))
-                continue
+            if word_match:
+                w = word_match.group(1).lower()
+                magnitude = symbol_to_scale.get(w) or babel_word_magnitudes.get(w)
+                if magnitude is not None:
+                    if magnitude in declared_magnitudes:
+                        word_scale = magnitude   # valid scale suffix: apply below
+                    else:
+                        failures.append(CheckFailure(match.group() + word_match.group(), 'unknown_scale'))
+                        continue
         attached = ((match.start() > 0 and work[match.start() - 1].isalnum()) or
                     (match.end() < len(work) and work[match.end()].isalnum()))
         bare = suffix is None and not attached and not match.group('exponent') and match.group() == token
@@ -420,6 +467,8 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
             required_unit = suffix
         elif suffix in scales:
             factor *= scales[suffix]
+        elif word_scale is not None:
+            factor *= word_scale
         places = len(token.rsplit(decimal, 1)[1]) if decimal in token else 0
         step = Decimal(1).scaleb(-places)
 

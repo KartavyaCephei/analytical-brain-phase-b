@@ -480,3 +480,83 @@ def test_narrative_prompt_rows_override_changes_the_cut(w, n):
     prompt = llm.calls[0]["user_prompt"]
     for i, (label, _) in enumerate(f.ROWS):
         assert (label in prompt) == (i < n), label
+
+
+# ---------- item 5: 2-card question with real B13 check_card ----------
+def _real_check(w):
+    """B13 seam wired to the real check_card with the turn's tenant locale."""
+    from phase_b.flow.b13_check import check_card
+    from phase_b.index import policy
+
+    def check(text, sources):
+        locale = policy.get_model(w.ctx.manifest).tenant.locale
+        return check_card(text, list(sources), locale=locale)
+
+    return check
+
+
+def _is_de_de(w):
+    from phase_b.index import policy
+    return policy.get_model(w.ctx.manifest).tenant.locale.babel_locale == "de_DE"
+
+
+def _scale_symbol(w):
+    """The compact scale symbol for 'million' in this tenant's LocaleConfig.compact_scales."""
+    from phase_b.index import policy
+    locale = policy.get_model(w.ctx.manifest).tenant.locale
+    for scale, symbol in locale.compact_scales:
+        if scale == 1000000:
+            return symbol
+    return 'M'
+
+
+def test_two_cards_compact_scale_narratives_pass_real_b13_and_give_live_summary(w):
+    """Item 5: a 2-card question whose narratives use compact scales declared in
+    LocaleConfig.compact_scales (the symbols 'K', 'M', 'B'). Real B13 passes each
+    narrative; the turn summary appears (live). No client words in code or tests."""
+    sym = _scale_symbol(w)
+    narrate_text = f"Total is 1,2 {sym}." if _is_de_de(w) else f"Total is 1.2 {sym}."
+    llm = f.SeqLLM([
+        f.out(narrate_text, narrate_text),   # card 1 attempt 1
+        f.out(narrate_text, narrate_text),   # card 2 attempt 1
+        f.sum_out("Both measures are up."),  # summarize attempt 1
+    ])
+    card1 = f.card("data", [f.scalar_run(w, value=1200000.0)], [f.kpi(w)])
+    card2 = f.card("data", [f.scalar_run(w, value=1200000.0)], [f.kpi(w)])
+    check = _real_check(w)
+
+    r1 = f.narrate(card1, w, llm, check)
+    r2 = f.narrate(card2, w, llm, check)
+    assert r1.narrative == narrate_text
+    assert r2.narrative == narrate_text
+
+    heads = [f.headline(r1.headline, [f.scalar_run(w, "r1")], verified=True),
+             f.headline(r2.headline, [f.scalar_run(w, "r2")], verified=True)]
+    r = f.summarize(heads, w, llm, check)
+    assert r.text == "Both measures are up."          # live turn summary appears
+    assert r.llm_calls == 1
+
+
+def test_two_cards_word_form_scale_fails_real_b13_no_summary(w):
+    """Item 5: word-form scale word whose magnitude is NOT declared (trillion = 1e12) fails
+    as unknown_scale; no live turn summary appears."""
+    narrate_text = ("Total is 1,2 Billion." if _is_de_de(w) else "Total is 1.2 trillion.")
+    card_value = 1200000000000
+    llm = f.SeqLLM([
+        f.out(narrate_text, narrate_text),   # card 1 attempt 1
+        f.out(narrate_text, narrate_text),   # card 2 attempt 1
+        f.sum_out("Both measures are up."),  # summarize attempt 1 (never reached)
+    ])
+    card1 = f.card("data", [f.scalar_run(w, value=card_value)], [f.kpi(w)])
+    card2 = f.card("data", [f.scalar_run(w, value=card_value)], [f.kpi(w)])
+    check = _real_check(w)
+
+    r1 = f.narrate(card1, w, llm, check)
+    r2 = f.narrate(card2, w, llm, check)
+    assert r1.narrative is None and r1.narrative_notice is not None
+    assert r2.narrative is None and r2.narrative_notice is not None
+
+    heads = [f.headline(r1.headline, [f.scalar_run(w, "r1")], verified=False),
+             f.headline(r2.headline, [f.scalar_run(w, "r2")], verified=False)]
+    r = f.summarize(heads, w, llm, check)
+    assert r.text is None                            # no live turn summary

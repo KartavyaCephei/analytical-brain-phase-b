@@ -819,3 +819,112 @@ def test_fast_tool_call_through_adapter_leaves_connection_count_unchanged(
     assert code is None
     assert rec["done"].wait(10.0) and rec["exc"] is None and "members" in rec["result"]
     assert _wait_count(admin_conn, before) == before
+
+
+# ---------- item 1 (4b blocker): TimeRange.end is exclusive ----------
+from datetime import date, timedelta            # noqa: E402  (test-local import)
+from phase_b.contracts.ir import IRv1, TimeRange
+
+
+def _plan_with_time(time) -> B4Result:
+    out = {"sub_questions": [{
+        "sub_question_id": "sq_1", "question_span": "span", "route": "data",
+        "query_plans": [{"view": "view_a", "measures": ["view_a.measure_a"], "time": time}],
+        "purposes": ["headline_kpi"]}],
+        "overflow_clauses": []}
+    return asyncio.run(b4_plan.plan("q", ContextPack(), _dummy_ctx(),
+                                    RecordedLLM(_script([], out)),
+                                    _dummy_tools()))
+
+
+def test_b4_prompt_documents_exclusive_end():
+    """Root cause: B4's system prompt never states that TimeRange.end is exclusive (spec 8.3),
+    so the LLM writes inclusive ends (last day of the period). translate.resolve_range then does
+    `end - 1 day` (phase_b/engine/cube/translate.py:363), dropping the last day of the period."""
+    spy = _SpyLLM(_out(1))
+    _plan(spy, ctx=_dummy_ctx())
+    p = spy.kwargs["system_prompt"]
+    assert "exclusive" in p.lower(), p
+    assert "1 Nov" in p or "nov 1" in p.lower() or "11-01" in p
+
+
+def test_normalize_absolute_month_end_to_exclusive():
+    """\"October 2026\" must run as [1 Oct, 1 Nov): inclusive end 2026-10-31 -> exclusive 2026-11-01."""
+    tr = TimeRange(kind="absolute", unit="month",
+                   start=date(2026, 10, 1), end=date(2026, 10, 31))
+    r = _plan_with_time(tr.model_dump(mode="json"))
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 11, 1), got
+
+
+def test_normalize_absolute_year_end_to_exclusive():
+    """\"2025\" must run as [1 Jan 2025, 1 Jan 2026): inclusive end 2025-12-31 -> exclusive 2026-01-01."""
+    tr = TimeRange(kind="absolute", unit="year",
+                   start=date(2025, 1, 1), end=date(2025, 12, 31))
+    r = _plan_with_time(tr.model_dump(mode="json"))
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 1, 1), got
+
+
+def test_normalize_absolute_quarter_end_to_exclusive():
+    tr = TimeRange(kind="absolute", unit="quarter",
+                   start=date(2026, 1, 1), end=date(2026, 3, 31))
+    r = _plan_with_time(tr.model_dump(mode="json"))
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 4, 1), got
+
+
+def test_already_exclusive_end_is_not_converted():
+    """end=2026-11-01 is already exclusive (not October's last day): pass through unchanged."""
+    tr = TimeRange(kind="absolute", unit="month",
+                   start=date(2026, 10, 1), end=date(2026, 11, 1))
+    r = _plan_with_time(tr.model_dump(mode="json"))
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 11, 1), got
+
+
+def _fiscal_ctx() -> LoadedContext:
+    """Context with a fiscal-year tenant (F-beta: fiscal from April, end_year label)."""
+    from dataclasses import replace
+    ctx = _dummy_ctx()
+    ctx.settings = {"calendar": {"type": "fiscal_month", "fiscal_year_start_month": 4,
+                                 "fiscal_year_label": "end_year", "week_start": "sun",
+                                 "timezone": "UTC"}, "timezone": "UTC", "locale": {}}
+    return ctx
+
+
+def _plan_with_time_ctx(time, ctx) -> B4Result:
+    out = {"sub_questions": [{
+        "sub_question_id": "sq_1", "question_span": "span", "route": "data",
+        "query_plans": [{"view": "view_a", "measures": ["view_a.measure_a"], "time": time}],
+        "purposes": ["headline_kpi"]}],
+        "overflow_clauses": []}
+    return asyncio.run(b4_plan.plan("q", ContextPack(), ctx,
+                                    RecordedLLM(_script([], out)),
+                                    _dummy_tools()))
+
+
+def test_normalize_fiscal_year_end_to_exclusive():
+    """Fiscal year (tenant fiscal from April, end_year): FY2026 = [1 Apr 2025, 1 Apr 2026);
+    inclusive end 2026-03-31 -> exclusive 2026-04-01."""
+    tr = TimeRange(kind="absolute", unit="year", calendar="fiscal",
+                   start=date(2025, 4, 1), end=date(2026, 3, 31))
+    r = _plan_with_time_ctx(tr.model_dump(mode="json"), _fiscal_ctx())
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 4, 1), got
+
+
+def test_day_range_end_is_exclusive_passthrough():
+    """\"1 to 31 October\" as a day range: end is exclusive (1 Nov), passed through unchanged.
+    The prompt (not code) fixes day ranges; code only normalizes month/quarter/year."""
+    tr = TimeRange(kind="absolute", unit="day",
+                   start=date(2026, 10, 1), end=date(2026, 11, 1))
+    r = _plan_with_time(tr.model_dump(mode="json"))
+    assert r.status == "ok", r.error_code
+    got = r.plan.sub_questions[0].query_plans[0].time
+    assert got.end == date(2026, 11, 1), got

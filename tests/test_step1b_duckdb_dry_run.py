@@ -259,6 +259,18 @@ def test_a_missing_file_is_a_connect_refusal(tmp_path):
     assert exc.value.code == "warehouse_connect_failed"
 
 
+# ---------- item 5: DuckDB runner has run_described ----------
+def test_duckdb_runner_has_run_described(tmp_path):
+    """Item 5: the DuckDB runner (scratch launcher's runner) must expose run_described so
+    scripts/run_proofs.py can use it without an AttributeError."""
+    db = make_db(tmp_path / "d.duckdb")
+    runner = runner_for(db)
+    assert hasattr(runner, "run_described")
+    rows, columns = runner.run_described("SELECT 1 AS a, 2 AS b")
+    assert rows == [(1, 2)]
+    assert columns == ["a", "b"]
+
+
 # ---------- (h) accepted_repeated_grain_rows on DuckDB ----------
 def test_a_matching_surplus_passes_on_duckdb(tmp_path):
     db = make_db(tmp_path / "d.duckdb", dup_events=True)

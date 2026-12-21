@@ -17,7 +17,7 @@ from phase_b.offline import candidate, replay
 from tests.fixtures import helpers as h
 from tests.fixtures import world4a as w4
 from tests.fixtures.fake_embed import fake_embed
-from tests.test_step6_offline import AS_OF, FakeRunner, _payload
+from tests.test_step6_offline import AS_OF, FakeRunner, _payload, _stage_versions
 
 KEY = "test-only-audit-hmac-key-placeholder"
 
@@ -85,7 +85,8 @@ def test_b1_serves_the_first_version_and_ignores_an_ungated_newer_one(fx, pb_db)
 def test_b1_moves_to_the_new_version_after_a_passed_gate(fx, pb_db, admin_conn):
     tenant = _two_versions(fx, pb_db)
     replay.replay(admin_conn, tenant, 1, 2, FakeRunner(lambda v, p, d: 1), default_as_of=AS_OF,
-                  profile="p")
+                  profile="p", allow_empty=True, reason="two versions, no questions yet",
+                  actor="ops_user")
     assert replay.publish(admin_conn, tenant, 1, 2) == "published"
     assert _loaded_version(pb_db, fx, tenant) == 2
 
@@ -119,6 +120,7 @@ def test_app_role_can_read_but_not_write_the_publish_log(app_conn):
 def test_cli_override_takes_the_os_user_and_needs_a_reason(pb_db, admin_conn):
     from tests.test_step6_cli import run
     tenant = f"t6a_{uuid.uuid4().hex[:10]}"
+    _stage_versions(admin_conn, tenant, 1, 2)
     candidate.create_candidate(admin_conn, tenant, "q1", "q", _payload(), fake_embed, as_of_date=AS_OF)
     candidate.approve(admin_conn, tenant, "q1")
     r = FakeRunner(lambda v, p, d: v)

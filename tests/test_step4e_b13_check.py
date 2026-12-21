@@ -1,4 +1,5 @@
 import pytest
+from phase_b.flow.b13_check import check_card  # noqa: E402  (module-level import for item 2 tests)
 from tests.fixtures.world4e_check import source, world
 
 
@@ -183,13 +184,65 @@ def test_shaped_defaults(locale):
 
 
 # ---- review fixes (opus review of B13) ----
-@pytest.mark.parametrize('text,value', [('revenue reached 3 billion', 3), ('revenue 1.2bn', 1.2),
-                                        ('about 42 thousand orders', 42), ('3 Mio', 3), ('1.2 Mrd', 1.2)])
-def test_unknown_scale_fails(locale, text, value):
+# Scale words are a safety deny-list: a scale word whose magnitude is declared in
+# LocaleConfig.compact_scales is a valid scale; a known scale word whose magnitude is
+# not declared fails as unknown_scale.
+@pytest.mark.parametrize('text,value,reason', [('revenue reached 3 billion', 3, 'unknown_scale'),
+                                               ('revenue 1.2bn', 1.2, 'unknown_scale'),
+                                               ('1.2 Mrd', 1.2, 'unknown_scale')])
+def test_non_declared_scale_word_is_unknown_scale(locale, text, value, reason):
     from phase_b.flow.b13_check import check_card
-    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(), units={'measure': 'm'})
+    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(),
+                   units={'measure': 'm'})
+    assert not r.ok
+    assert any(f.reason == reason for f in r.failures)
+
+
+@pytest.mark.parametrize('text,value', [('about 42 thousand orders', 42000), ('3 Mio', 3000000)])
+def test_declared_scale_word_matches_card_value(locale, text, value):
+    from phase_b.flow.b13_check import check_card
+    # thousand (1e3) and Mio (1e6) are declared magnitudes: valid scales, value matches.
+    assert check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(),
+                      units={'measure': 'm'}).ok
+
+
+@pytest.mark.parametrize('text,value', [('about 42 thousand orders', 42), ('3 Mio', 3)])
+def test_declared_scale_word_mismatch_is_number_not_in_card(locale, text, value):
+    from phase_b.flow.b13_check import check_card
+    # thousand (1e3) and Mio (1e6) are declared magnitudes: valid scales, value does not match.
+    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(),
+                   units={'measure': 'm'})
+    assert not r.ok
+    assert any(f.reason == 'number_not_in_card' for f in r.failures)
+    assert not any(f.reason == 'unknown_scale' for f in r.failures)
+
+
+# ---------- item 2: long-form scale words map only when magnitude is declared ----------
+from phase_b.contracts.s1_ext import LocaleConfig  # noqa: E402
+
+
+def _locale(babel_locale: str, compact_scales) -> LocaleConfig:
+    return LocaleConfig(babel_locale=babel_locale, compact_scales=compact_scales)
+
+
+def test_crore_scale_declared_magnitude_passes():
+    """en_IN long compact pattern: crore = 1e7. Declared magnitude -> valid scale, value matches."""
+    loc = _locale('en_IN', [(10000000, 'M')])   # 1e7 declared under symbol 'M'; 'crore' comes from Babel
+    assert check_card('5 crore', [source(50000000)], locale=loc, question_numbers=set()).ok
+
+
+def test_crore_scale_undeclared_magnitude_is_unknown_scale():
+    """en_IN: crore = 1e7 from Babel, but 1e7 not declared -> unknown_scale, must not pass."""
+    loc = _locale('en_IN', [(1000, 'K'), (1000000, 'M'), (10000, 'Q')])
+    r = check_card('5 crore', [source(5)], locale=loc, question_numbers=set())
     assert not r.ok
     assert any(f.reason == 'unknown_scale' for f in r.failures)
+
+
+def test_million_scale_declared_magnitude_passes():
+    """million = 1e6 from Babel en_US; declared magnitude -> valid scale, value matches."""
+    loc = _locale('en_US', [(1000000, 'M')])
+    assert check_card('1.2 million', [source(1200000)], locale=loc, question_numbers=set()).ok
 
 
 def test_configured_scale_still_works_after_scale_words(locale):

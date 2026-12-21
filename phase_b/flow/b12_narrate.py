@@ -231,14 +231,16 @@ async def narrate_card(card: Any, ctx: Any, llm: Any, check: Callable, *,
         last_ids = list(out.follow_up_member_ids)
         if estimate_tokens(out.narrative) > max_tokens:
             reason = "too_long"
-        elif not check(out.narrative, card.runs).ok:
+        elif not (chk := check(out.narrative, card.runs)).ok:
             reason = "check_failed_narrative"
-        elif out.headline.strip() and not check(out.headline, card.runs).ok:
+        elif out.headline.strip() and not (chk := check(out.headline, card.runs)).ok:
             reason = "check_failed_headline"
         else:
             return NarrateResult(out.narrative, None, out.headline, _follow_ups(last_ids, ctx), calls,
                       tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
-        log.warning("b12 narrate attempt %d rejected: %s", calls, reason)
+        # B13 failure codes only (fixed words from b13_check); never the text or a number
+        codes = sorted({str(f.reason) for f in getattr(chk, "failures", None) or []}) if reason != "too_long" else []
+        log.warning("b12 narrate attempt %d rejected: %s%s", calls, reason, f" {codes}" if codes else "")
     return NarrateResult(None, NARRATIVE_NOTICE, None, _follow_ups(last_ids, ctx), calls,
                          tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,
                          reason=reason)

@@ -18,13 +18,13 @@ from phase_b.trace import export
 ALLOWED_FIELDS = frozenset({
     "latency_ms", "ms", "status", "route", "member_ids", "tokens_in", "tokens_out", "cost_usd", "error_code",
     "error", "model_version", "cards", "statements", "saved", "index", "outcome", "code", "reason",
-    "not_covered", "run_count"})        # each key has its own validator below (value shape, not only the name)
+    "not_covered", "run_count", "llm_calls"})        # each key has its own validator below (value shape, not only the name)
 _TEXT = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")             # an id (turn, sub-question, run, step)
 _CODE = re.compile(r"^[a-z][a-z_]{0,47}$")                  # a stable lower-case code: no digits, colons or capitals
 _MEMBER = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")      # "<dataset>.<name>"
 _MAX_LIST = 50
 _NUMERIC = frozenset({"latency_ms", "ms", "tokens_in", "tokens_out", "cost_usd", "cards", "statements", "index",
-                      "run_count", "model_version"})
+                      "run_count", "model_version", "llm_calls"})
 _FLAGS = frozenset({"saved", "not_covered"})
 _ENUMS = {"status": frozenset({"ok", "partial", "empty", "clarify", "policy_denied", "schema_drift", "not_covered",
                                "error"}),
