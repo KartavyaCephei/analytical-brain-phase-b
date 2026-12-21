@@ -10,6 +10,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from phase_b.index import policy
+from tests.fixtures import helpers as h
+
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption
@@ -396,9 +399,15 @@ def _blocked_setup(fx, pb_db, *, n: int, primary: int | None, blocked: int, filt
     ids = wc.role_ids(fx, n)
     doc = wc.role_pair_doc(fx, n=n, primary=None if primary is None else ids[primary],
                            blocked=ids[blocked])
+    value = w4.distinct_values(fx)[0]
+    # Independent constant dimensions isolate the role-selection policy.
+    # Copies of one physical column are all blocked by lineage.
+    literal = "'" + value.replace("'", "''") + "'"
+    for mid in ids:
+        ds, name = mid.split(".", 1)
+        h.field(doc, ds, name)["expression"]["sql"] = literal
     pub = w4.publish_doc(fx, pb_db, doc)
     u = wc.user(pub.tenant, fx, extra_roles=(wc.ROLE_BLOCK,))
-    value = w4.distinct_values(fx)[0]
     matches = {d: [value] for d in ids}
     ir = IRv1(view=fx.meta["view"], measures=[w4.measure_id(fx)],
               filters=[Filter(member=ids[filter_on], op="eq", values=[value])])
@@ -553,3 +562,16 @@ def test_which_card():
     two = b5.which_card([("sq_1", "label_1"), ("sq_2", "label_2")])
     assert two.kind == "clarify" and two.card_ids == ["sq_1", "sq_2"]
     assert [o.label for o in two.options] == ["label_1", "label_2"]
+
+
+
+def test_role_tie_shared_physical_column_blocks_all_roles(fx, pb_db):
+    ids = wc.role_ids(fx, 2)
+    doc = wc.role_pair_doc(fx, blocked=ids[1])
+    pub = w4.publish_doc(fx, pb_db, doc)
+    user = wc.user(pub.tenant, fx, extra_roles=(wc.ROLE_BLOCK,))
+    value = w4.distinct_values(fx)[0]
+    ir = IRv1(view=fx.meta["view"], measures=[w4.measure_id(fx)],
+              filters=[Filter(member=ids[0], op="eq", values=[value])])
+    assert b5.role_playing_tie(pub.manifest, ir, {d: [value] for d in ids}, user).kind == "none"
+    assert not set(ids).intersection(policy.member_views(pub.manifest, user))
