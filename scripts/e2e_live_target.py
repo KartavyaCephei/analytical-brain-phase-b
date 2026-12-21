@@ -23,6 +23,7 @@ from __future__ import annotations
 import os
 from types import SimpleNamespace
 
+from phase_b.s1.fabric_runner import fabric_settings
 from phase_b import config
 from phase_b.db import connect
 from phase_b.engine.cube.engine import CubeEngine
