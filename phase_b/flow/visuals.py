@@ -104,12 +104,13 @@ def has_visual(sr) -> bool:
 
 
 # ---------- spec builders ----------
-def _spec(kind, sr, priority, *, dimension=None, series=(), partial=(), run_ids=None,
-          title=None, subtitle=None, measure=None) -> VisualSpec:
+def _spec(kind, sr, priority, *, dimension=None, dimension_label=None, series=(), partial=(),
+          run_ids=None, title=None, subtitle=None, measure=None) -> VisualSpec:
     return VisualSpec(kind=kind, run_ids=run_ids or [sr.run.run_id], title=title or _title(sr),
                       subtitle=sr.subtitle if subtitle is None else subtitle,
-                      measure=measure or _measure(sr), dimension=dimension, series=list(series),
-                      partial_buckets=list(partial), priority=priority)
+                      measure=measure or _measure(sr), dimension=dimension,
+                      dimension_label=dimension_label or sr.dimension_label,
+                      series=list(series), partial_buckets=list(partial), priority=priority)
 
 
 def _table(sr, title: str | None = None) -> TableSpec:

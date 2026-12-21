@@ -28,6 +28,7 @@ class VisualData(Contract):
     columns: list[str]
     rows: list[list[str | int | float | bool | None]]
     truncated: bool = False
+    column_labels: dict[str, str] | None = None       # column id -> display label; hidden members are omitted
 
 
 class VisualSpec(Contract):
@@ -38,6 +39,7 @@ class VisualSpec(Contract):
     subtitle: str
     measure: str
     dimension: str | None = None
+    dimension_label: str | None = None      # display label of the dimension (from the model)
     series: list[str] = []
     partial_buckets: list[str] = []
     priority: int
