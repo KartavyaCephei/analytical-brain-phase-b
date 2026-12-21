@@ -296,3 +296,85 @@ def test_b5_time_filters_that_keep_their_values_are_not_refused(name, op, values
 def test_b5_a_multi_value_filter_on_a_plain_dimension_is_not_refused(name):
     f = Filter(member=W[name].dim, op="in", values=["x1", "x2"])
     assert deferred.deferred_code(ir(name, filters=[f]), doc(name)) is None
+
+
+# ================================================================ B4: one time resolver (B6), used by translate
+from datetime import datetime, timedelta, timezone as _tz                # noqa: E402
+
+from phase_b.flow import b1_load, b6_resolve                             # noqa: E402
+
+
+def b6_ctx(d: dict, user_tz: str | None = None):
+    user = UserContext(tenant_id="tenant_unit", user_id="u1", roles=["r"], attributes={}, timezone=user_tz)
+    return b1_load.LoadedContext(user=user, tenant_id="tenant_unit", model_version=1, manifest=d,
+                                 settings=b1_load._explicit_settings(d), allowed_views=set(), session_turns=[])
+
+
+def _tr(**kw):
+    return TimeRange(kind="relative", **kw)
+
+
+B4_CASES = [
+    (date(2026, 3, 30), _tr(unit="month", n=1, anchor="rolling")),       # month-end rolling: the old rule differed
+    (date(2026, 3, 31), _tr(unit="month", n=1, anchor="rolling")),
+    (date(2024, 2, 29), _tr(unit="year", n=1, anchor="rolling")),        # leap day
+    (date(2026, 5, 31), _tr(unit="month", n=3, anchor="rolling", offset=1)),
+    (date(2026, 3, 15), _tr(unit="quarter", n=1, anchor="completed")),
+    (date(2026, 3, 15), _tr(unit="quarter", n=1, anchor="completed", calendar="fiscal")),
+    (date(2026, 3, 15), _tr(unit="year", n=1, anchor="to_date", calendar="fiscal")),
+    (date(2026, 3, 15), _tr(unit="month", n=2, anchor="to_date", offset=1)),
+    (date(2026, 3, 18), _tr(unit="week", n=2, anchor="completed")),
+    (date(2026, 3, 18), _tr(unit="day", n=7, anchor="rolling")),
+]
+
+
+@pytest.mark.parametrize("today,tr", B4_CASES)
+def test_b4_translate_uses_exactly_the_range_b6_resolved(name, today, tr):
+    d = doc(name)
+    query = ir(name, time=tr)
+    now = datetime(today.year, today.month, today.day, 12, tzinfo=_tz.utc)
+    r = b6_resolve.resolve_ir(query, b6_ctx(d), now=now)
+    q = translate.ir_to_cube_query(r.ir, d, today=r.today)
+    assert q["timeDimensions"][0]["dateRange"] == [r.time.start.isoformat(),
+                                                   (r.time.end - timedelta(days=1)).isoformat()]
+
+
+def _timestamp_doc(name: str) -> dict:
+    """The fixture with its time column typed as a timestamp (zone conversion applies) and a view time zone."""
+    d = doc(name)
+    ds, col = W[name].time.split(".")
+    h.field(d, ds, col)["datatype"] = "Timestamp"
+    next(v for v in h.views(d) if v["name"] == W[name].view).setdefault("ext", {})["timezone"] = "Asia/Tokyo"
+    return d
+
+
+def test_b4_the_query_time_zone_follows_b6_view_before_user(name):
+    d = _timestamp_doc(name)
+    q = translate.ir_to_cube_query(ir(name), d, today=date(2026, 3, 15), timezone="America/New_York")
+    assert q.get("timezone") == "Asia/Tokyo"
+    assert b6_resolve.effective_timezone("Asia/Tokyo", "America/New_York", "UTC") == "Asia/Tokyo"
+
+
+def test_b4_without_a_given_today_translate_takes_it_in_b6_time_zone_order(name, monkeypatch):
+    """Near midnight the zone decides the day: 23:30 UTC on 31 Mar is already 1 Apr in the view zone (Tokyo)."""
+    d = _timestamp_doc(name)
+    fixed = datetime(2026, 3, 31, 23, 30, tzinfo=_tz.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed if tz is None else fixed.astimezone(tz)
+
+    monkeypatch.setattr(translate, "datetime", Clock)
+    q = translate.ir_to_cube_query(ir(name, time=_tr(unit="day", n=1, anchor="to_date")), d,
+                                   timezone="America/New_York")
+    assert q["timeDimensions"][0]["dateRange"] == ["2026-04-01", "2026-04-01"]
+
+
+def test_b4_b6_refusals_keep_their_code_in_translate(name):
+    d = doc(name)
+    h.tenant(d)["calendar"]["type"] = "4-4-5"
+    with pytest.raises(translate.UnsupportedIR) as e:
+        translate.ir_to_cube_query(ir(name, time=_tr(unit="month", n=1, anchor="completed")), d,
+                                   today=date(2026, 3, 15))
+    assert e.value.code == "deferred_feature:retail_calendar"
