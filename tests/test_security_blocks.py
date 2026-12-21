@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from phase_b.s1.errors import LoaderRefusal
+
 from phase_b.contracts.ir import IRv1, Filter
 from phase_b.contracts.user import UserContext
 from phase_b.flow import b7_validate as b7, routes, b4_tools, b4_extras
@@ -32,7 +34,11 @@ def ctx():
     metrics = doc["datasets"][0]["metrics"]
     for name, sql in [("avg_a", "AVG(amount_a)"), ("chain", "ratio_a * 2"),
                       ("rows_a", "COUNT(*)"), ("broken", "SUM(")]:
-        metrics.append(dict(metrics[1], name=name, expression=dict(sql=sql)))
+        m = dict(metrics[1], name=name, expression=dict(sql=sql))
+        if name == "avg_a":     # AVG cannot be summed across groups: the loader's shape gate needs non_additive
+            m["nonportable_extensions"] = [{"vendor_name": "CEPHEI", "data": {"unit": "unit_a",
+                                                                              "additivity": "non_additive"}}]
+        metrics.append(m)
         view["measures"].append("events_a." + name)
     user = UserContext(tenant_id="t", user_id="u", roles=["role_blk4c"])
     return NS(manifest=doc, user=user, tenant_id="t", model_version=1, allowed_views={"view_a"})
@@ -120,15 +126,30 @@ def report_loader(monkeypatch):
     return lambda doc: loader.load(doc, NS(dialect="postgres", close=Mock()))
 
 
-def test_invalid_warning(ctx, report_loader):
-    report = report_loader(ctx.manifest)
-    assert any("warning" in item.evidence and "events_a.broken" in item.evidence
-               for item in report.items)
+def _drop(manifest, *names):
+    """Loader tests only: drop test metrics the merged shape gate refuses for another reason (no aggregate)."""
+    ds = manifest["datasets"][0]
+    ds["metrics"] = [m for m in ds["metrics"] if m["name"] not in names]
+    view = manifest["nonportable_extensions"][0]["data"]["views"][0]
+    view["measures"] = [m for m in view["measures"] if m.split(".")[-1] not in names]
+
+
+def test_invalid_member_is_refused_or_named(ctx, report_loader):
+    """An unparseable member never loads silently: the shape gate refuses it, or the lineage warning names it."""
+    _drop(ctx.manifest, "chain")
+    try:
+        report = report_loader(ctx.manifest)
+    except LoaderRefusal as e:
+        assert "events_a.broken" in str(e)
+        return
+    assert any("warning" in item.evidence and "events_a.broken" in item.evidence for item in report.items)
 
 
 def test_loader_warning(ctx, report_loader):
+    _drop(ctx.manifest, "chain", "broken")
     metrics = ctx.manifest["datasets"][0]["metrics"]
     metrics[0]["expression"]["sql"] = "SUM(amount_a) + SUM(qty_a)"
+    metrics[0]["nonportable_extensions"][0]["data"]["additivity"] = "non_additive"   # shape gate: compound
     metrics[-1]["expression"]["sql"] = "SUM(amount_a)"
     report = report_loader(ctx.manifest)
     assert any("warning" in item.evidence and "measure_a" in item.evidence
