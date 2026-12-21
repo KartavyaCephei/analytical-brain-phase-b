@@ -574,5 +574,15 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     for v in m.views:
         items.append(LoadItem(f"default_kpis:{v.name}", "ok",
                               f"{len(v.ext.default_kpis)} KPI(s) are measures of the view"))
+    from phase_b.s1.lineage import Lineage
+
+    lineage = Lineage(m)
+    for role in m.tenant.roles:
+        for mid in sorted(lineage.sums.intersection(role.column_blocks)):
+            parts = lineage.inputs[mid]
+            if len(parts) >= 2 and parts.isdisjoint(role.column_blocks):
+                items.append(LoadItem(f"column_sum:{role.name}:{mid}", "ok",
+                                      f"warning: {role.name} could reconstruct {mid} "
+                                      f"by adding {', '.join(sorted(parts))}"))
     _derive_row_policy(m)
     return LoadReport(model=doc, items=items)
