@@ -750,7 +750,8 @@ def test_join_keys_of_different_types_are_refused(fx):
 def test_measure_with_a_syntax_error_is_a_coded_refusal(fx):
     doc = _doc(fx)
     h.metric(doc, fx.meta["fact"], fx.meta["measure"])["expression"]["sql"] = "SUM("
-    _refusal(fx, doc, "measure_check_failed")
+    err = _refusal(fx, doc, "measure_shape_not_supported")
+    assert err.detail["reason"] == "expression_not_parsed"
 
 
 def test_a_trailing_sql_comment_cannot_hide_the_rest(fx):

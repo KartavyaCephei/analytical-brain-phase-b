@@ -117,5 +117,6 @@ def release_version(pb_db: str, tenant: str, from_version: int, to_version: int)
 
     with admin_conn_to(pb_db) as conn:
         replay.replay(conn, tenant, from_version, to_version, _NoRunner(),
-                      default_as_of=date(2026, 1, 1), profile="test")
+                      default_as_of=date(2026, 1, 1), profile="test", allow_empty=True,
+                      reason="Synthetic fixture has no approved questions", actor="test-owner")
         replay.publish(conn, tenant, from_version, to_version)

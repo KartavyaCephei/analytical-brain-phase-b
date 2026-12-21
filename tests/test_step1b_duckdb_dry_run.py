@@ -406,6 +406,11 @@ def test_duckdb_the_grain_check_itself_passes_before_the_join_refuses(tmp_path):
     h.ext_data(doc["datasets"][1])["grain_keys"] = ["group_id"]
     h.ext_data(doc["datasets"][1])["accepted_repeated_grain_rows"] = 1
     doc["relationships"] = []
+    # Keep the view on its root dataset. The grain checks still cover
+    # both datasets, without a view that promises an unavailable join.
+    view = h.ext_data(doc)["views"][0]
+    view["datasets"] = ["events"]
+    view["dimensions"] = ["events.label"]
     report = load(doc, runner_for(db))
     assert any(i.name == "grain:groups" and i.status == "ok" for i in report.items)
 
@@ -415,6 +420,9 @@ def _one_relationship_doc(accepted: int) -> dict:
     surplus declared on both sides."""
     doc = alpha_doc()
     doc["relationships"] = [r for r in doc["relationships"] if r["name"] == "events_to_items"]
+    view = h.ext_data(doc)["views"][0]
+    view["datasets"] = ["events_a", "event_items_a"]
+    view["dimensions"] = []
     for d in doc["datasets"]:
         if h.ext_data(d).get("grain_keys"):
             h.ext_data(d)["accepted_repeated_grain_rows"] = accepted
