@@ -20,23 +20,7 @@ from phase_b.flow.b10_shape import CardResult
 from phase_b.flow.steps import ShapedRun
 
 
-_GENERIC_SCALE_WORDS = frozenset({'thousand', 'million', 'billion', 'trillion', 'k', 'm', 'mn', 'mio', 'mrd',
-                                  'bn', 'b', 't', 'tn'})
-
-
-@lru_cache(maxsize=None)
-def _locale_scale_words(babel_locale: str) -> frozenset[str]:
-    """Scale words and suffixes from Babel's compact decimal patterns (short and long) plus generic words."""
-    words = set(_GENERIC_SCALE_WORDS)
-    try:
-        formats = Locale.parse(babel_locale).compact_decimal_formats
-    except Exception:  # unknown locale: generic words only
-        return frozenset(words)
-    for style in ('short', 'long'):
-        for plurals in formats.get(style, {}).values():
-            for pattern in plurals.values():
-                words.update(w.lower() for w in re.findall(r'[^\W\d_]+', re.sub(r"'[^']*'", '', getattr(pattern, 'pattern', str(pattern)))))
-    return frozenset(words)
+# Scale words come only from the tenant's LocaleConfig.compact_scales symbols (generic: no client words).
 
 
 # Direction words per language (Q4). English only: v1 is English-only (owner decision, 19 Dec 2026). Absolute value is used only when one sits directly before the number.
@@ -359,7 +343,7 @@ def check_card(text: str, sources: Iterable[ShapedRun], *, locale: LocaleConfig,
     symbols = unit_symbols | set(scales) | {'%', 'pp', 'bps'}
     symbols.discard('')
     suffix_pattern = re.compile(r'\s*(' + '|'.join(re.escape(s) for s in sorted(symbols, key=len, reverse=True)) + r')(?!\w)')
-    scale_words = _locale_scale_words(locale.babel_locale)
+    scale_words = frozenset(s.lower() for s in scales)
     word_pattern = re.compile(r'\s*([^\W\d_]+)(?!\w)')
     questions: set[Decimal] = set()
     for n in question_numbers:

@@ -183,13 +183,21 @@ def test_shaped_defaults(locale):
 
 
 # ---- review fixes (opus review of B13) ----
-@pytest.mark.parametrize('text,value', [('revenue reached 3 billion', 3), ('revenue 1.2bn', 1.2),
-                                        ('about 42 thousand orders', 42), ('3 Mio', 3), ('1.2 Mrd', 1.2)])
-def test_unknown_scale_fails(locale, text, value):
+@pytest.mark.parametrize('text,value', [('revenue reached 3 billion', 3000000000),
+                                        ('revenue 1.2bn', 1200000000),
+                                        ('about 42 thousand orders', 42000),
+                                        ('3 Mio', 3000000),
+                                        ('1.2 Mrd', 1200000000)])
+def test_word_scale_not_unknown_scale(locale, text, value):
+    """Word-form scale words ('billion', 'thousand', 'Mio', 'Mrd') are client words: they are not
+    declared in compact_scales, so they must not produce 'unknown_scale'. The bare number is checked
+    against card values and fails as number_not_in_card instead."""
     from phase_b.flow.b13_check import check_card
-    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(), units={'measure': 'm'})
+    r = check_card(local(text, locale), [source(value)], locale=locale, question_numbers=set(),
+                   units={'measure': 'm'})
     assert not r.ok
-    assert any(f.reason == 'unknown_scale' for f in r.failures)
+    assert not any(f.reason == 'unknown_scale' for f in r.failures)
+    assert any(f.reason == 'number_not_in_card' for f in r.failures)
 
 
 def test_configured_scale_still_works_after_scale_words(locale):
