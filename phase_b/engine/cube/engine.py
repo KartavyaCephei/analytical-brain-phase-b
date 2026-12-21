@@ -12,6 +12,7 @@ per loop. The map is per engine (not process-global): two engines on two warehou
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 import threading
 import weakref
@@ -19,6 +20,7 @@ from collections.abc import Callable
 
 import sqlglot
 
+from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
 from phase_b.engine import deferred, rls, semi_additive
@@ -174,11 +176,19 @@ class CubeEngine:
     # ---- run
     async def run(self, ir: IRv1, user: UserContext, ctx: GatewayContext, *, slice_filters: bool = True,
                   today=None) -> EngineResult:
+        """Run one IR. A result is never cut silently (B2): the statement asks for ONE row more than may be returned
+        (n = the IR limit, held to gateway_row_limit - 1, or gateway_row_limit - 1 without one); when that row comes
+        back the result is cut to n rows and marked `truncated`."""
+        n = _row_cap(ir.limit)
         try:
-            cq = await asyncio.to_thread(self.compile, ir, user, ctx, slice_filters=slice_filters, today=today)
+            cq = await asyncio.to_thread(self.compile, ir.model_copy(update={"limit": n + 1}), user, ctx,
+                                         slice_filters=slice_filters, today=today)
         except EngineRefusal as e:
             return EngineResult([], [], e.status, e.code)
-        return await self.execute(cq, ctx)
+        res = await self.execute(cq, ctx)
+        if res.status == "ok" and len(res.rows) > n:
+            res = dataclasses.replace(res, rows=list(res.rows[:n]), truncated=True)
+        return res
 
     async def execute(self, cq: CompiledQuery, ctx: GatewayContext) -> EngineResult:
         try:
@@ -196,6 +206,13 @@ class CubeEngine:
             rows = [tuple(r[:-k]) for r in rows]
         status: Status = "ok" if rows else "empty"
         return EngineResult(rows, list(cq.columns), status, None, res.executed_sql, cq.params, res.from_cache, notes)
+
+
+def _row_cap(limit: int | None) -> int:
+    """The most rows a single-view run returns: the IR limit, held below the gateway row limit so that the one
+    extra row asked for (truncation check) still fits under the gateway's own cap."""
+    cap = LIMITS.gateway_row_limit - 1
+    return cap if limit is None else min(limit, cap)
 
 
 def _iso(d) -> str:

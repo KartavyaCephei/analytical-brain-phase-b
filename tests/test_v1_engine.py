@@ -102,3 +102,77 @@ def test_b1_cross_view_sides_keep_their_compare(name):
 
 def test_b1_a_plain_single_view_query_is_not_refused(name):
     assert deferred.single_view_code(ir(name), doc(name)) is None
+
+
+# ================================================================ B2: single-view results cut at the row limit
+from phase_b.config import LIMITS                                   # noqa: E402
+from phase_b.engine.base import CompiledQuery                       # noqa: E402
+
+CAP = LIMITS.gateway_row_limit
+
+
+def engine_with_rows(name: str, n_rows: int):
+    """An engine whose compile is a stub (records the IR) and whose gateway returns `n_rows` rows."""
+    seen: list[IRv1] = []
+
+    class Gw:
+        async def run(self, sql, params, ctx, **kw):
+            return SimpleNamespace(rows=[(f"v{i}", float(i)) for i in range(n_rows)], from_cache=False,
+                                   executed_sql=sql, columns=["d", "m"])
+
+    eng = CubeEngine(FakeProcess(), lambda: Gw())
+    eng.register("tenant_unit", 1, doc(name))
+
+    def compile_(ir, user, ctx, *, slice_filters=True, today=None):
+        seen.append(ir)
+        return CompiledQuery("SELECT 1", [], "postgres", [ir.view], (W[name].dim, W[name].measure))
+
+    eng.compile = compile_
+    return eng, seen
+
+
+def run_rows(name: str, ir: IRv1, n_rows: int):
+    eng, seen = engine_with_rows(name, n_rows)
+    user = UserContext(tenant_id="tenant_unit", user_id="u1", roles=[W[name].role], attributes={})
+    ctx = GatewayContext(tenant_id="tenant_unit", user_id="u1", turn_id="t1", model_version=1, policy_hash="p",
+                         data_freshness=None, warehouse_policy=WarehousePolicy())
+    return RUN(eng.run(ir, user, ctx, today=date(2026, 3, 15))), seen
+
+
+@pytest.mark.parametrize("asked,limit_sent,returned,kept,truncated", [
+    (None, CAP, CAP, CAP - 1, True),          # no IR limit: ask the gateway cap, keep cap-1, one more row = cut
+    (None, CAP, CAP - 1, CAP - 1, False),
+    (5, 6, 6, 5, True),                       # IR limit n: ask n + 1
+    (5, 6, 5, 5, False),
+    (CAP + 50, CAP, CAP, CAP - 1, True),      # an IR limit over the cap is held to the cap
+])
+def test_b2_the_engine_asks_one_row_more_and_marks_a_cut_result_truncated(name, asked, limit_sent, returned, kept,
+                                                                        truncated):
+    res, seen = run_rows(name, ir(name, dimensions=[W[name].dim], limit=asked), returned)
+    assert [s.limit for s in seen] == [limit_sent]
+    assert len(res.rows) == kept and res.truncated is truncated and res.status == "ok"
+
+
+def test_b2_a_truncated_run_gets_the_grand_total_and_a_disclosure_note(name):
+    from phase_b.flow.disclosures import NOTE
+    from tests.fixtures import world4d_shape as w4
+    from tests.test_step4d_b10_shape import make_shaper
+    d, m = w4.dim_of(name), w4.measure(name)
+    rows = [{d: f"c{i}", m: float(10 - i)} for i in range(3)]
+    shaper, source, _, _ = make_shaper(name, rows=rows, grand_total={m: 99.0})
+    query = w4.make_ir(name, dimensions=[d])
+    out = shaper.shape(w4.run_for(query, rows, truncated=True), w4.resolved_of(query))
+    assert out.run.rows_meta.truncated is True and out.run.rows_meta.grand_total == {m: 99.0}
+    assert out.run.derived_labels.get(f"{NOTE}rows_truncated") == "3"
+
+
+def test_b2_an_untruncated_run_has_no_note(name):
+    from phase_b.flow.disclosures import NOTE
+    from tests.fixtures import world4d_shape as w4
+    from tests.test_step4d_b10_shape import make_shaper
+    d, m = w4.dim_of(name), w4.measure(name)
+    rows = [{d: "c0", m: 1.0}]
+    shaper, _, _, _ = make_shaper(name, rows=rows)
+    query = w4.make_ir(name, dimensions=[d])
+    out = shaper.shape(w4.run_for(query, rows), w4.resolved_of(query))
+    assert f"{NOTE}rows_truncated" not in out.run.derived_labels

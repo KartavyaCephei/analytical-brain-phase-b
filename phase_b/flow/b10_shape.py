@@ -21,6 +21,7 @@ from phase_b.engine import calc as real_calc
 from phase_b.engine.crossview import _op_kwargs
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
+from phase_b.flow.disclosures import NOTE
 from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
@@ -30,6 +31,7 @@ TIME_KEY = "bucket"                 # row key of the time bucket (engine output;
 SHARE_DENOMINATOR_MISSING = "share_denominator_missing"     # owner: name (provisional)
 RANK_PARTITION_UNSUPPORTED = "rank_partition_not_supported"  # owner: name (provisional)
 RANK_BY_NOT_IN_ROWS = "rank_by_not_in_rows"                  # owner: name (provisional)
+ROWS_TRUNCATED = "rows_truncated"                             # note code (B14 sentence: disclosures)
 # empty-result messages (code-built, no LLM; owner decision 19 Dec 2026)
 FILTERS_REMOVED_ALL_ROWS = "The filters removed all rows."
 NO_DATA_IN_TIME_RANGE = "No data in this time range."
@@ -165,6 +167,8 @@ class Shaper:
                 return ShapedRun(run=err, rows=rows, notices=notices, aux_runs=aux, **common)
         derived, labels = self._derived(ir, rows, kind)
         rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
+        if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
+            labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
                                      "derived_labels": labels})
         return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux,
