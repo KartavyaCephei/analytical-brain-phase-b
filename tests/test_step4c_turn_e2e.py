@@ -1104,3 +1104,53 @@ def test_real_cross_view_turn_shows_the_derived_kpi_cards(bx):
     for op, ref_value in (("diff", ta - tb), ("pct_diff", (ta - tb) / tb), ("ratio", ta / tb)):
         kpi = by_series[(derived_key(op, m),)]
         assert kpi.data.rows[0][0] == pytest.approx(ref_value)
+
+
+def test_large_catalog_follow_up_after_data_reaches_b4(hx, monkeypatch):
+    from copy import deepcopy
+    from phase_b.flow.s4_session import SessionStoreImpl
+    from phase_b.index import cards
+
+    real_load = turn._load
+
+    async def large_load(*args, **kwargs):
+        ctx = await real_load(*args, **kwargs)
+        ctx.manifest = deepcopy(ctx.manifest)
+        ds_name, name = hx.w.measure.split(".", 1)
+        dataset = h.dataset(ctx.manifest, ds_name)
+        metric = h.metric(ctx.manifest, ds_name, name)
+        view = next(v for v in h.views(ctx.manifest) if v["name"] == hx.w.view)
+        for i in range(121):
+            item = deepcopy(metric)
+            item["name"] = f"extra_{i}"
+            dataset["metrics"].append(item)
+            view["measures"].append(f"{ds_name}.extra_{i}")
+        from phase_b.index import policy
+        allowed = policy.allowed_members(ctx.manifest, ctx.user)
+        assert sum(not m.startswith("view:") for m in allowed) > 120
+        return ctx
+
+    monkeypatch.setattr(turn, "_load", large_load)
+    cosine = [0.9]
+    monkeypatch.setattr(cards, "vector_search", lambda *a: [(hx.w.measure, cosine[0])])
+    monkeypatch.setattr(cards, "fts_search", lambda *a: [])
+    monkeypatch.setattr(cards, "exact_search", lambda *a: [])
+    hx.session = SessionStoreImpl(lambda: connect.connect_app(hx.pb_db), now=lambda: NOW)
+    sid = f"session_{secrets.token_hex(4)}"
+    first = hx.run(sq(1, plans=[hx.ir()]), session_id=sid)
+    assert first.answers[0].status == "ok"
+    cosine[0] = 0.1
+    follow = hx.run(sq(1, plans=[hx.ir(dims=[hx.text_dim()])]), session_id=sid,
+                    question="Now group that by the dimension.")
+    assert follow.metrics.llm_calls > 0
+    assert follow.answers[0].status == "ok"
+
+    fresh = hx.run(sq(1, plans=[hx.ir()]), session_id=f"new_{secrets.token_hex(4)}",
+                   question="Now group that by the dimension.")
+    assert fresh.metrics.llm_calls == 0
+    assert fresh.answers[0].status == "not_covered"
+    expired = hx.run(sq(1, plans=[hx.ir()]), session_id=sid,
+                     now=NOW + timedelta(minutes=LIMITS.session_ttl_minutes + 1),
+                     question="Now group that by the dimension.")
+    assert expired.metrics.llm_calls == 0
+    assert expired.answers[0].status == "not_covered"

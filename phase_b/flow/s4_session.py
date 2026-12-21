@@ -84,6 +84,12 @@ class SessionStoreImpl:
                 return turn
         return None
 
+    def has_active_ir(self, ctx: LoadedContext) -> bool:
+        """Whether the current session has a data IR within its TTL."""
+        turn = self._active_turn(ctx)
+        return any(c["route"] == "data" and c.get("irs")
+                   for c in (turn or {}).get("cards", []))
+
     def active_cards(self, ctx: LoadedContext) -> list[tuple[str, str]]:
         turn = self._active_turn(ctx)
         if turn is None:
