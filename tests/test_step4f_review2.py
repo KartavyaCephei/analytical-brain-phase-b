@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from phase_b.api.app import create_app
+from phase_b.api.app import create_test_app
 from phase_b.api.fake_turn import fake_run_turn
 from phase_b.contracts.response import HowMade
 from phase_b.flow import b14_answer, b4_extras, disclosures as D, notes
@@ -97,7 +97,7 @@ def test_api_spans_list_members_not_disclosure_keys(pb_db):
                       freshness_gap=None, stale=False, model_version=1, engine="cube")
         return r.model_copy(update={"answers": [r.answers[0].model_copy(update={"how_made": how})]})
     got = []
-    c = TestClient(create_app(dbname=pb_db, public_key=pub, run_turn=rt, span_exporter=got.append))
+    c = TestClient(create_test_app(dbname=pb_db, public_key=pub, run_turn=rt, span_exporter=got.append))
     tok = mint_test_token(private_key=priv, tenant_id="t4f_api", user_id="u", roles=["r"],
                           audience="aud_placeholder", issuer="iss_placeholder")
     assert c.post("/ask", json={"question": "q"}, headers={"Authorization": f"Bearer {tok}"}).status_code == 200

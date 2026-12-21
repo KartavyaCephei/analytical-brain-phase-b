@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from phase_b.api.app import create_app
+from phase_b.api.app import create_test_app
 from phase_b.api.fake_turn import fake_run_turn
 from ui_b import client as uc
 from ui_b import roles
@@ -38,7 +38,7 @@ def test_role_table_is_client_neutral_and_has_users():
 
 def test_ui_client_asks_and_gives_a_verdict_through_the_api(pb_db, pair):
     priv, pub = pair
-    api = TestClient(create_app(dbname=pb_db, public_key=pub, run_turn=fake_run_turn,
+    api = TestClient(create_test_app(dbname=pb_db, public_key=pub, run_turn=fake_run_turn,
                                 span_exporter=lambda s: None))
     role = roles.load_roles()[0]
     token = uc.mint(priv, role, audience=AUD, issuer=ISS)
@@ -50,7 +50,7 @@ def test_ui_client_asks_and_gives_a_verdict_through_the_api(pb_db, pair):
 
 def test_ui_client_shows_a_refusal_without_a_token(pb_db, pair):
     _, pub = pair
-    api = TestClient(create_app(dbname=pb_db, public_key=pub, run_turn=fake_run_turn,
+    api = TestClient(create_test_app(dbname=pb_db, public_key=pub, run_turn=fake_run_turn,
                                 span_exporter=lambda s: None))
     c = uc.ApiClient("http://testserver", "bad", http=api)
     with pytest.raises(uc.ApiRefused):
