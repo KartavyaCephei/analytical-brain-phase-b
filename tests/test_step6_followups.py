@@ -85,7 +85,8 @@ def test_b1_serves_the_first_version_and_ignores_an_ungated_newer_one(fx, pb_db)
 def test_b1_moves_to_the_new_version_after_a_passed_gate(fx, pb_db, admin_conn):
     tenant = _two_versions(fx, pb_db)
     replay.replay(admin_conn, tenant, 1, 2, FakeRunner(lambda v, p, d: 1), default_as_of=AS_OF,
-                  profile="p")
+                  profile="p", allow_empty=True, reason="two versions, no questions yet",
+                  actor="ops_user")
     assert replay.publish(admin_conn, tenant, 1, 2) == "published"
     assert _loaded_version(pb_db, fx, tenant) == 2
 

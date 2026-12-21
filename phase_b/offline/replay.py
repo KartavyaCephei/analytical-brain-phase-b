@@ -68,8 +68,8 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
     """F4. Each question runs at its stored `as_of_date`, else at `default_as_of` (a fixed run
     date given by the caller).
     A replay with no approved questions is refused by default: it is stored as blocked.
-    Only an explicit owner flag (`allow_empty=True`, with a reason and the acting user) allows it;
-    the flag, the reason and the user are written to the publish log."""
+    Only an explicit owner flag (`allow_empty=True`, with a non-empty reason AND actor) allows it;
+    the run is stored as passed. Only publish() flips the gate — replay() never writes "published"."""
     with scoped(conn, tenant_id):
         rows = conn.execute(
             "SELECT question_id, status, payload, as_of_date FROM phase_b.approved_questions "
@@ -84,6 +84,12 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
                         [{"reason": "no_approved_questions"}])
         _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
         return run
+    if not approved and allow_empty:
+        if not reason or not reason.strip() or not actor or not actor.strip():
+            run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked", 0, len(rows),
+                            [{"reason": "allow_empty_requires_reason_and_actor"}])
+            _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
+            return run
     compared, skipped, regressions = 0, 0, []
     try:
         for qid, status, payload, as_of in rows:
@@ -107,9 +113,6 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
     run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked" if regressions else "passed",
                     compared, skipped, regressions)
     _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
-    if not approved and allow_empty and versions_loaded:
-        _log(conn, tenant_id, from_version, to_version, run.run_id, "published",
-             actor, f"empty_replay_allowed: {reason or ''}")
     return run
 
 
@@ -166,9 +169,7 @@ def publish(conn, tenant_id: str, from_version: int, to_version: int,
         else:
             already = conn.execute(
                 "SELECT 1 FROM phase_b.publish_log WHERE tenant_id = %s AND to_version = %s "
-                "AND outcome IN ('published', 'overridden') "
-                    "AND (reason IS NULL OR reason NOT LIKE 'empty_replay_allowed:%%') "
-                    "LIMIT 1",
+                "AND outcome IN ('published', 'overridden') LIMIT 1",
                 (tenant_id, to_version)).fetchone()
             if already is not None:
                 blocked_reason = f"version {to_version} is already current"

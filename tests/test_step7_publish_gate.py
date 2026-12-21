@@ -55,7 +55,9 @@ def _approve(admin_conn, tenant, qid="q1"):
 
 def _replay(admin_conn, tenant, fn=lambda v, p, d: 1, allow_empty=False):
     return replay.replay(admin_conn, tenant, 1, 2, FakeRunner(fn), default_as_of=AS_OF,
-                         profile="p", allow_empty=allow_empty)
+                         profile="p", allow_empty=allow_empty,
+                         reason="role-only model change" if allow_empty else None,
+                         actor="ops_user" if allow_empty else None)
 
 
 # ---------- already true on main (step 6 follow-up); kept here as the step 7 contract ----------
@@ -122,8 +124,8 @@ def test_replay_with_zero_approved_questions_is_refused_by_default(fx, pb_db, ad
 
 
 def test_replay_with_zero_approved_questions_allowed_with_owner_flag(fx, pb_db, admin_conn):
-    """Item 7: an explicit owner flag plus a reason allows an empty replay; the flag, reason
-    and user are written to the publish log."""
+    """Item 7: an explicit owner flag plus a reason allows an empty replay; the run is stored
+    as passed. Only publish() flips the gate (writes 'published' to publish_log)."""
     t = _tenant()
     _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
 
@@ -136,10 +138,22 @@ def test_replay_with_zero_approved_questions_allowed_with_owner_flag(fx, pb_db, 
     assert _current(fx, pb_db, t) == 2
     with connect.tenant_scope(admin_conn, t):
         row = admin_conn.execute(
-            "SELECT actor, reason FROM phase_b.publish_log WHERE tenant_id=%s "
-            "AND outcome='published' AND reason LIKE 'empty_replay_allowed%%'",
-            (t,)).fetchone()
-    assert row == ("ops_user", "empty_replay_allowed: role-only model change")
+            "SELECT outcome, actor, reason FROM phase_b.publish_log WHERE tenant_id=%s "
+            "AND outcome='published'", (t,)).fetchone()
+    assert row == ("published", None, None)
+
+
+def test_replay_with_zero_approved_questions_refused_without_reason_and_actor(fx, pb_db,
+                                                                             admin_conn):
+    """Item 7: allow_empty without a non-empty reason AND actor is refused."""
+    t = _tenant()
+    _load_version(fx, pb_db, t), _load_version(fx, pb_db, t)
+
+    def never(v, p, d):
+        raise AssertionError("no question to run")
+    run = replay.replay(admin_conn, t, 1, 2, never, default_as_of=AS_OF, profile="p",
+                        allow_empty=True, reason="", actor="")
+    assert run.status == "blocked"
 
 
 # ---------- new in step 7: the gate is bound to the STORED version ----------
