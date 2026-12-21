@@ -44,6 +44,7 @@ class EngineResult:
     params: list | None = None
     from_cache: bool = False
     notes: list[str] = field(default_factory=list)    # disclosures, e.g. "snap_b.measure_h: latest snapshot 2024-12-31"
+    truncated: bool = False         # more rows exist than were returned (the run asked one row more and cut it)
 
 
 class SemanticEngine(Protocol):

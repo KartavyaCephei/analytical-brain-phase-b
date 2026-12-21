@@ -12,6 +12,7 @@ per loop. The map is per engine (not process-global): two engines on two warehou
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 import threading
 import weakref
@@ -19,6 +20,7 @@ from collections.abc import Callable
 
 import sqlglot
 
+from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
 from phase_b.engine import deferred, rls, semi_additive
@@ -111,7 +113,9 @@ class CubeEngine:
         """`slice_filters=False` drops the IR's own filters only (SEC-9 unfiltered share denominator): the RLS
         predicate, the time range and the view's default filters stay."""
         manifest = self._manifest(ctx, user)
-        code = deferred.deferred_code(ir, manifest)            # not built: refused before any Cube request
+        ir = _rank_order_first(ir)
+        # not built: refused before any Cube request (single_view_code: what this single-view path would drop)
+        code = deferred.deferred_code(ir, manifest) or deferred.single_view_code(ir, manifest)
         if code is not None:
             raise EngineRefusal("not_covered", code)
         try:
@@ -173,11 +177,19 @@ class CubeEngine:
     # ---- run
     async def run(self, ir: IRv1, user: UserContext, ctx: GatewayContext, *, slice_filters: bool = True,
                   today=None) -> EngineResult:
+        """Run one IR. A result is never cut silently (B2): the statement asks for ONE row more than may be returned
+        (n = the IR limit, held to gateway_row_limit - 1, or gateway_row_limit - 1 without one); when that row comes
+        back the result is cut to n rows and marked `truncated`."""
+        n = _row_cap(None if ir.rank is not None else ir.limit)   # a rank: B10 cuts N with the rank mode, not here
         try:
-            cq = await asyncio.to_thread(self.compile, ir, user, ctx, slice_filters=slice_filters, today=today)
+            cq = await asyncio.to_thread(self.compile, ir.model_copy(update={"limit": n + 1}), user, ctx,
+                                         slice_filters=slice_filters, today=today)
         except EngineRefusal as e:
             return EngineResult([], [], e.status, e.code)
-        return await self.execute(cq, ctx)
+        res = await self.execute(cq, ctx)
+        if res.status == "ok" and len(res.rows) > n:
+            res = dataclasses.replace(res, rows=list(res.rows[:n]), truncated=True)
+        return res
 
     async def execute(self, cq: CompiledQuery, ctx: GatewayContext) -> EngineResult:
         try:
@@ -195,6 +207,23 @@ class CubeEngine:
             rows = [tuple(r[:-k]) for r in rows]
         status: Status = "ok" if rows else "empty"
         return EngineResult(rows, list(cq.columns), status, None, res.executed_sql, cq.params, res.from_cache, notes)
+
+
+def _rank_order_first(ir: IRv1) -> IRv1:
+    """A Top N orders by its measure on EVERY path (the semi-additive outer query builds its ORDER BY from
+    ir.order_by only): rank.by first, then the IR's own order on other members."""
+    r = ir.rank
+    if r is None or "." not in r.by:
+        return ir
+    rest = [(m, d) for m, d in ir.order_by if m != r.by]
+    return ir.model_copy(update={"order_by": [(r.by, r.direction), *rest]})
+
+
+def _row_cap(limit: int | None) -> int:
+    """The most rows a single-view run returns: the IR limit, held below the gateway row limit so that the one
+    extra row asked for (truncation check) still fits under the gateway's own cap."""
+    cap = LIMITS.gateway_row_limit - 1
+    return cap if limit is None else min(limit, cap)
 
 
 def _iso(d) -> str:

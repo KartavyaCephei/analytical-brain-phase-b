@@ -388,8 +388,11 @@ def _op_kwargs(info: policy.ModelInfo, ma: str, mb: str) -> dict:
 
 
 def _strip(ir: IRv1, **update) -> IRv1:
-    """The side as a plain engine query: compare / rank / share belong to the compare, not to the side."""
-    return ir.model_copy(update={"compare": None, "rank": None, "share": None, **update})
+    """The side as a plain engine query: compare / rank / share, and an order_by on a derived op, belong to the
+    compare, not to the side (the stitched rows are ranked and ordered from the original sides). The side keeps its
+    member order_by (the single-view engine refuses a derived one: deferred.single_view_code)."""
+    member_order = [(m, d) for m, d in ir.order_by if "." in m]
+    return ir.model_copy(update={"compare": None, "rank": None, "share": None, "order_by": member_order, **update})
 
 
 def _measure_type(info: policy.ModelInfo, mid: str, dialect: str) -> str:
@@ -522,7 +525,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
         if probe.status not in ("ok", "empty"):
             return _fail(res, i, probe.status, probe.error_code)
         res.statements += 1
-        if len(probe.rows) > ir.limit:
+        if probe.truncated or len(probe.rows) > ir.limit:      # the engine caps a probe at the row limit
             res.truncated_sides.append(i)
     if res.truncated_sides:
         res.status, res.error_code = "not_covered", "cross_fact_truncated_v1_1"

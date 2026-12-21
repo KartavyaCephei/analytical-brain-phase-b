@@ -16,6 +16,9 @@ Measures (CEPHEI additivity):
 - a non-additive expression with aggregates inside (a ratio) becomes `type: number` over hidden helper
   measures. Cube never re-sums a `number` measure: it is computed after the grouping, so a ratio is always
   the ratio of the totals;
+- an additive SUM scaled by a numeric constant (`SUM(col) / 1000`, `SUM(col) * 0.001`: a unit conversion) becomes
+  `type: number` over one hidden SUM helper, so the constant is applied after the grouping exactly as in the model's
+  SQL (also its integer division, per dialect). Any other additive expression that mixes aggregates is skipped;
 - semi_additive measures (`last`, `latest_snapshot`; first / avg are refused by the loader) are translated as the
   plain SUM they are made of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
   asks Cube for the SUM at the native (day) grain and picks the snapshot rows in a hand-built outer query
@@ -28,7 +31,6 @@ rls__ member in a user query, (2) server.js refusing any user-supplied rls__ mem
 """
 from __future__ import annotations
 
-import calendar as _cal
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -41,11 +43,11 @@ from sqlglot import exp
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.index import policy
+from phase_b.s1 import measure_shapes
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
 _AGG = {exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Count: "count"}
-_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _MARK = re.compile(r"__C__(\w+?)__E__")
 
 
@@ -128,30 +130,29 @@ class _Build:
         self.kind: dict[str, str] = {}                   # member id -> measure | dimension | time
 
     def measure(self, ds: str, met: dict, mid: str) -> list[dict]:
+        """One shape of the shared list (phase_b.s1.measure_shapes); anything else is skipped with its reason
+        (the loader already refuses it at publish)."""
         ext = self.m.metric_ext[mid]
         name = met["name"]
-        if ext.additivity == "semi_additive" and ext.semi_additive_rule not in ("last", "latest_snapshot"):
-            self.skipped.append((mid, "semi_additive_rule_not_supported"))
-            return []
-        try:
-            tree = sqlglot.parse_one(met["expression"]["sql"], read=_sqlglot_dialect(self.dialect))
-        except Exception:
-            self.skipped.append((mid, "expression_not_parsed"))
+        shape = measure_shapes.classify(met["expression"]["sql"], ext.additivity, ext.semi_additive_rule,
+                                        self.dialect)
+        if shape.kind is None:
+            self.skipped.append((mid, shape.reason))
             return []
         meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {}),
                 **({"semi_additive_rule": ext.semi_additive_rule} if ext.additivity == "semi_additive" else {})}
-        direct = self._aggregate(tree, name, meta)
-        if ext.additivity == "semi_additive" and (direct is None or direct["type"] != "sum"):
-            self.skipped.append((mid, "semi_additive_not_a_sum"))
-            return []
-        if direct is not None:
+        tree = shape.tree
+        if shape.kind in ("aggregate", "semi_additive_sum"):
+            top = tree
+            while isinstance(top, exp.Paren):
+                top = top.this
             self.kind[mid] = "measure"
-            return [direct]
-        aggs = list(tree.find_all(exp.AggFunc))
-        if not aggs or ext.additivity == "additive":
-            self.skipped.append((mid, "not_an_aggregate" if not aggs else "compound_additive_expression"))
-            return []
-        # a ratio or other non-additive expression: number measure over hidden helper measures
+            return [self._aggregate(top, name, meta)]
+        # scaled_sum / composite: a number measure over hidden helper measures (never re-summed)
+        return self._number(tree, list(tree.find_all(exp.AggFunc)), name, mid, meta)
+
+    def _number(self, tree, aggs: list, name: str, mid: str, meta: dict) -> list[dict]:
+        """A `number` measure over one hidden helper per aggregate (computed after the grouping, never re-summed)."""
         helpers: list[dict] = []
         for i, agg in enumerate(aggs):
             h = self._aggregate(agg, f"agg__{name}__{i}", {}, hidden=True)
@@ -165,9 +166,10 @@ class _Build:
         return [*helpers, {"name": name, "type": "number", "sql": sql, "meta": meta}]
 
     def _aggregate(self, node, name: str, meta: dict, hidden: bool = False) -> dict | None:
-        kind = next((v for k, v in _AGG.items() if type(node) is k), None)
-        if kind is None:
+        """The Cube measure of one aggregate; its type comes from the shared rule (measure_shapes.aggregate_type)."""
+        if measure_shapes.aggregate_type(node) is None:
             return None
+        kind = next(v for k, v in _AGG.items() if type(node) is k)
         arg = node.this
         out: dict[str, Any] = {"name": name, "type": kind}
         if hidden:
@@ -273,7 +275,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
     for r in m.doc.get("relationships", []):
         on = " AND ".join(f"{{CUBE}}.{_qcol(a, dialect)} = {{{r['to']}}}.{_qcol(c, dialect)}"
                           for a, c in zip(r["from_columns"], r["to_columns"]))
-        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[r["cardinality"]], "sql": on})
+        # OSSIE: an absent cardinality means ManyToOne (the loader validates the join the same way)
+        card = r.get("cardinality", "ManyToOne")
+        cubes[r["from"]]["joins"].append({"name": r["to"], "relationship": REL[card], "sql": on})
         edges.setdefault(r["from"], []).append(r["to"])
 
     def paths(root: str) -> dict[str, list[str]]:
@@ -323,53 +327,16 @@ def available_members(manifest: dict, dialect: str = "postgres") -> dict[str, se
 
 
 # ---------------------------------------------------------------- time ranges
-def _add_months(d: date, n: int) -> date:
-    mi = d.year * 12 + d.month - 1 + n
-    y, mo = divmod(mi, 12)
-    return date(y, mo + 1, min(d.day, _cal.monthrange(y, mo + 1)[1]))
-
-
-_UNIT_MONTHS = {"month": 1, "quarter": 3, "half": 6, "year": 12}
-
-
-def _unit_start(unit: str, d: date, week_start: str, fy_month: int) -> date:
-    if unit == "day":
-        return d
-    if unit == "week":
-        return d - timedelta(days=(d.weekday() - _DAYS.index(week_start)) % 7)
-    u = _UNIT_MONTHS[unit]
-    fm = d.year * 12 + d.month - 1 - (fy_month - 1)
-    sm = fm - fm % u + (fy_month - 1)
-    y, mo = divmod(sm, 12)
-    return date(y, mo + 1, 1)
-
-
-def _shift(unit: str, d: date, n: int) -> date:
-    if unit == "day":
-        return d + timedelta(days=n)
-    if unit == "week":
-        return d + timedelta(days=7 * n)
-    return _add_months(d, n * _UNIT_MONTHS[unit])
-
-
 def resolve_range(tr: TimeRange, tenant: TenantExt, today: date) -> tuple[date, date] | None:
-    """(first day, last day) INCLUSIVE, or None for all_time. IR `absolute.end` is exclusive."""
-    cal = tenant.calendar
-    if cal.type in ("4-4-5", "4-5-4", "5-4-4"):
-        raise UnsupportedIR("deferred_feature:retail_calendar")
-    if tr.kind == "all_time":
-        return None
-    if tr.kind == "absolute":
-        return tr.start, tr.end - timedelta(days=1)
-    fy = cal.fiscal_year_start_month if tr.calendar == "fiscal" else 1
-    cur = _unit_start(tr.unit, today, cal.week_start, fy)
-    if tr.anchor == "completed":
-        end_excl = _shift(tr.unit, cur, -tr.offset)
-        return _shift(tr.unit, end_excl, -tr.n), end_excl - timedelta(days=1)
-    if tr.anchor == "to_date":
-        return _shift(tr.unit, cur, -(tr.n - 1) - tr.offset), _shift(tr.unit, today, -tr.offset)
-    end = _shift(tr.unit, today, -tr.offset)                         # rolling: n units ending today
-    return _shift(tr.unit, end, -tr.n) + timedelta(days=1), end
+    """(first day, last day) INCLUSIVE, or None for all_time. ONE time resolver (owner, v1 B4): B6's
+    `resolve_time`, with the tenant calendar and the `today` B6 resolved (turn.py passes it to the engine), so the
+    engine's range is exactly B6's ResolvedIR.time. A B6 refusal keeps its code."""
+    from phase_b.flow import b6_resolve           # local: the engine package does not import the flow at load time
+    try:
+        rng = b6_resolve.resolve_time(tr, tenant.calendar, today)
+    except b6_resolve.ResolveError as e:          # DeferredFeature is a ResolveError
+        raise UnsupportedIR(e.reason) from None
+    return None if rng is None else (rng[0], rng[1] - timedelta(days=1))
 
 
 # ---------------------------------------------------------------- IR -> Cube query
@@ -465,11 +432,16 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
         filters.extend(_filter(f, ref(f.member), _is_time_member(info, f.member)))
     if filters:
         q["filters"] = filters
+    from phase_b.flow import b6_resolve
+    # B6's time zone order (view > user > tenant), for "today" and for the Cube query below (v1 B4)
+    tz = b6_resolve.effective_timezone(info.views[view].ext.timezone, timezone, tenant.calendar.timezone)
     tr = ir.time
     if tr is None:
         tr = info.views[view].ext.default_time_range
     time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
-    rng = resolve_range(tr, tenant, today or datetime.now(ZoneInfo(tenant.calendar.timezone)).date()) if tr else None
+    if today is None:
+        today = b6_resolve.local_today(datetime.now(ZoneInfo("UTC")), tz)
+    rng = resolve_range(tr, tenant, today) if tr else None
     if rng is not None or ir.time_grain:
         td: dict[str, Any] = {"dimension": ref(time_dim)}
         if ir.time_grain:
@@ -477,11 +449,17 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
         if rng is not None:
             td["dateRange"] = [rng[0].isoformat(), rng[1].isoformat()]
         q["timeDimensions"] = [td]
-    if ir.order_by:
-        q["order"] = [[ref(mid), d] for mid, d in ir.order_by if "." in mid]   # derived columns: Step 3c
+    order = []
+    if ir.rank is not None and "." in ir.rank.by:     # Top N by one measure: the rows come ordered by it, so a row cap
+        order.append([ref(ir.rank.by), ir.rank.direction])    # keeps the true top rows (B10 cuts N, rank mode)
+    # derived columns are never a single-view column: the single-view engine refuses them (deferred.single_view_code);
+    # the cross-view path orders its stitched rows itself
+    ranked = {o[0] for o in order}
+    order += [[ref(mid), d] for mid, d in ir.order_by if "." in mid and ref(mid) not in ranked]
+    if order:
+        q["order"] = order
     if ir.limit is not None:
         q["limit"] = ir.limit
-    tz = timezone or info.views[view].ext.timezone or tenant.calendar.timezone
     # A Date column has no time of day: the range is already LOCAL calendar dates (resolve_range used the user or
     # tenant zone for "today"), so Cube must not shift it again. Zone conversion stays for timestamp columns.
     time_members = {time_dim} if "timeDimensions" in q else set()

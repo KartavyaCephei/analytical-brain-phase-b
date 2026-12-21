@@ -62,9 +62,11 @@ def test_a_latest_snapshot_measure_is_translated_and_not_skipped():
 def test_count_variants_keep_their_column():
     d = doc("alpha")
     ds = h.dataset(d, "events_a")
-    for name, expr in (("n_rows", "COUNT(*)"), ("n_site", "COUNT(site_id)"), ("n_seg", "COUNT(DISTINCT seg_id)")):
+    # COUNT(DISTINCT) is never additive (owner 19 Dec 2026: additivity_contradicts_aggregate is refused)
+    for name, expr, add in (("n_rows", "COUNT(*)", "additive"), ("n_site", "COUNT(site_id)", "additive"),
+                            ("n_seg", "COUNT(DISTINCT seg_id)", "non_additive")):
         ds["metrics"].append({"name": name, "expression": {"sql": expr}, "datatype": "Integer",
-                              "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": {"additivity": "additive"}}]})
+                              "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": {"additivity": add}}]})
         h.views(d)[0]["measures"].append(f"events_a.{name}")
     ev = _cube(yaml.safe_load(t.to_cube_model(d)), "events_a")
     by = {x["name"]: x for x in ev["measures"]}

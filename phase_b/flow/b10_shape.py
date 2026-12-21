@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from phase_b.config import LIMITS
@@ -21,6 +22,7 @@ from phase_b.engine import calc as real_calc
 from phase_b.engine.crossview import _op_kwargs
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
+from phase_b.flow.disclosures import NOTE
 from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
@@ -30,6 +32,7 @@ TIME_KEY = "bucket"                 # row key of the time bucket (engine output;
 SHARE_DENOMINATOR_MISSING = "share_denominator_missing"     # owner: name (provisional)
 RANK_PARTITION_UNSUPPORTED = "rank_partition_not_supported"  # owner: name (provisional)
 RANK_BY_NOT_IN_ROWS = "rank_by_not_in_rows"                  # owner: name (provisional)
+ROWS_TRUNCATED = "rows_truncated"                             # note code (B14 sentence: disclosures)
 # empty-result messages (code-built, no LLM; owner decision 19 Dec 2026)
 FILTERS_REMOVED_ALL_ROWS = "The filters removed all rows."
 NO_DATA_IN_TIME_RANGE = "No data in this time range."
@@ -150,6 +153,15 @@ class Shaper:
         if run.rows_meta is None:
             run = run.model_copy(update={"rows_meta": RowsMeta(
                 row_count=len(rows), truncated=False, grand_total=None)})
+        # B3: a single-view Top N (a share cuts N in calc.share_top_n). A cross-view run also reaches B10 with its side's
+        # rank (partitioned, by a derived op, or by a measure that is no stitched column): crossview ranked it; no cut
+        if ir.rank is not None and ir.share is None and self._single_view_rank(ir.rank, rows):
+            try:
+                rows, meta = self._rank_cut(ir.rank, rows, run.rows_meta)
+            except _ShareUnsupported as e:
+                return ShapedRun(run=run.model_copy(update={"status": "error", "error_code": e.code}), rows=[],
+                                 narrate=False, **common)
+            run = run.model_copy(update={"rows_meta": meta})
         notices: list[str] = []
         aux: list[QueryRun] = []
         meta = run.rows_meta
@@ -165,6 +177,8 @@ class Shaper:
                 return ShapedRun(run=err, rows=rows, notices=notices, aux_runs=aux, **common)
         derived, labels = self._derived(ir, rows, kind)
         rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
+        if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
+            labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
                                      "derived_labels": labels})
         return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux,
@@ -254,6 +268,45 @@ class Shaper:
         present = [r for r in rows if r.get(rank.by) is not None]
         missing = [r for r in rows if r.get(rank.by) is None]
         return sorted(present, key=lambda r: r[rank.by], reverse=rank.direction == "desc") + missing
+
+    @staticmethod
+    def _single_view_rank(rank, rows: list[dict]) -> bool:
+        """The single-view engine builds only a Top N by one selected measure (deferred.single_view_code refuses the
+        rest), so it is exactly: no partition, a member id, and a column of the rows."""
+        return not rank.partition_by and "." in rank.by and any(rank.by in r for r in rows)
+
+    @classmethod
+    def _rank_cut(cls, rank, rows: list[dict], meta: RowsMeta) -> tuple[list[dict], RowsMeta]:
+        """Top N of a single-view ranking (B3). The rows are ordered by rank.by and rank.direction (None last; the
+        engine already ordered them, the sort keeps that). rank_mode (spec L10, default RANK): row_number keeps N
+        rows; rank keeps every row tied with the N-th; dense_rank keeps the rows of the N best distinct values. More
+        than N rows sets ties_extend_beyond_n (B14 says so). The engine ordered by rank.by, so a result it cut at the
+        row cap still holds the true top N: truncated is cleared when N fits in the returned rows."""
+        ordered = cls._rank_order(SimpleNamespace(rank=rank), rows)
+        n, by = rank.n, rank.by
+        if rank.rank_mode == "row_number" or len(ordered) <= n:
+            kept = ordered[:n]
+        elif rank.rank_mode == "rank":
+            edge = ordered[n - 1].get(by)
+            kept = ordered[:n] + [r for r in ordered[n:] if edge is not None and r.get(by) == edge]
+        else:                                                           # dense_rank: N distinct non-NULL values
+            values: list = []
+            for r in ordered:
+                v = r.get(by)
+                if v is not None and v not in values:
+                    values.append(v)
+            top = values[:n]
+            kept = [r for r in ordered if r.get(by) is not None and r.get(by) in top]
+            if len(top) < n:                                            # fewer values than N: NULL rows last
+                kept += [r for r in ordered if r.get(by) is None][:n - len(top)]
+        # rows left over AND N real values kept: the returned rows covered the whole top N. A result cut in SQL may
+        # have NULLs first (Postgres DESC, T-SQL ASC), so fewer than N real values keeps it disclosed as cut.
+        real = sum(1 for r in kept if r.get(by) is not None)
+        fits = len(kept) < len(ordered) and real >= n
+        update = {"ties_extend_beyond_n": len(kept) > n, "row_count": len(kept)}
+        if fits:
+            update["truncated"] = False
+        return kept, meta.model_copy(update=update)
 
     # ------------------------------------------------------------ derived metrics
     def _derive(self, ops, measure: str, current, baseline, metrics, labels) -> None:
