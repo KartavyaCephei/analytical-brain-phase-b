@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from phase_b.api.app import create_app
+from phase_b.api.app import create_test_app
 from phase_b.api.fake_turn import fake_run_turn
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
@@ -114,7 +114,7 @@ def test_cap_leaves_other_cards_and_existing_tables_with_data():
 
 # ---------- API ----------
 def _app(pb_db, keys, run_turn, exported, **kw):
-    return TestClient(create_app(dbname=pb_db, public_key=keys.pub, run_turn=run_turn,
+    return TestClient(create_test_app(dbname=pb_db, public_key=keys.pub, run_turn=run_turn,
                                  span_exporter=exported.append, **kw), raise_server_exceptions=False)
 
 

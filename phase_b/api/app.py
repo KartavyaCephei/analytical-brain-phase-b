@@ -3,10 +3,14 @@ login path, no header that names a tenant or user, no bypass. The tenant and use
 the verified token. Refusals are audited by B0 (one `security_audit` row) and answered with a
 fixed body that gives no reason. Internal errors give a fixed body too (no DSN, no SQL).
 
-`run_turn(token, question, session_id)` is the Step 4c function; until it is merged the fake in
-`fake_turn.py` has the same signature."""
+Two factories, one resume path each:
+- `create_app(..., turn_deps=...)`: the SERVED app. /ask runs the real 4c `run_turn`, /clarify the real 4c
+  `resume_turn` (which alone resumes the clarify state: b5.resume runs once per reply). `turn_deps` is required.
+- `create_test_app(...)`: tests and the UI demo only. The stand-ins of `fake_turn.py`; /clarify resumes with
+  b5.resume and hands the result to the stand-in `continue_clarify`, which must never resume again."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import UTC, datetime
@@ -43,6 +47,7 @@ class ClarifyBody(Contract):
     option_index: int | None = None
     option_label: str | None = None
     free_text: str | None = None
+    session_id: str | None = None          # used by the real resume_turn (4c) to load the session
 
     @model_validator(mode="after")
     def _one(self):
@@ -60,11 +65,78 @@ class VerdictBody(Contract):
     turn_rating: int | None = None
 
 
-def create_app(*, dbname: str, public_key: str,
-               run_turn: Callable[[str, str, str | None], TurnResponse] = fake_run_turn,
-               continue_clarify: Callable = fake_continue_clarify,
+def create_app(*, dbname: str, public_key: str, turn_deps,
                span_exporter: Callable[[dict], None] | None = None) -> FastAPI:
-    app = FastAPI(title="Phase B test API", docs_url=None, redoc_url=None, openapi_url=None)
+    """The served app: /ask and /clarify call the real 4c run_turn / resume_turn with `turn_deps`
+    (a phase_b.flow.turn.TurnDeps). There is no default and no fallback to the stand-ins."""
+    if turn_deps is None:
+        raise ValueError("turn_deps is required: the served app runs the real run_turn / resume_turn "
+                         "(tests use create_test_app)")
+
+    def ask_turn(token: str, user: UserContext, body: AskBody) -> TurnResponse:
+        from phase_b.flow import turn as flow_turn          # heavy import: only when a turn runs
+        return asyncio.run(flow_turn.run_turn(token, body.question, body.session_id, deps=turn_deps))
+
+    def clarify_turn(token: str, user: UserContext, body: ClarifyBody) -> TurnResponse:
+        """4c resume_turn does the whole resume (B1, the session check, b5.resume ONCE, the card). Its
+        refusal card (policy_denied) is the same for a wrong user, an unknown id, an expired or a used
+        state, so the caller gets one fixed 403 and learns nothing about which."""
+        from phase_b.flow import turn as flow_turn
+        answer = b5.ClarifyAnswer(option_index=body.option_index, option_label=body.option_label,
+                                  free_text=body.free_text)
+        resp = asyncio.run(flow_turn.resume_turn(token, body.clarify_state_id, answer,
+                                                 deps=turn_deps, session_id=body.session_id))
+        if [a.status for a in resp.answers] == ["policy_denied"]:
+            raise _Http(403, "invalid_clarify_state")
+        return resp
+
+    app = _build_app(dbname=dbname, public_key=public_key, span_exporter=span_exporter,
+                     ask_turn=ask_turn, clarify_turn=clarify_turn)
+    app.state.turn_deps = turn_deps
+    return app
+
+
+def create_test_app(*, dbname: str, public_key: str,
+                    run_turn: Callable[[str, str, str | None], TurnResponse] = fake_run_turn,
+                    continue_clarify: Callable = fake_continue_clarify,
+                    span_exporter: Callable[[dict], None] | None = None) -> FastAPI:
+    """Tests and the UI demo only: the stand-ins of fake_turn.py. Never served. /clarify resumes the state
+    with b5.resume (one time) and hands the result to `continue_clarify(token, result)`, which must not
+    resume again (a continuation that calls resume_turn would consume the state twice: already_used)."""
+
+    def ask_turn(token: str, user: UserContext, body: AskBody) -> TurnResponse:
+        return run_turn(token, body.question, body.session_id)
+
+    def clarify_turn(token: str, user: UserContext, body: ClarifyBody) -> TurnResponse:
+        conn = connect.connect_app(dbname)
+        try:
+            try:
+                ctx = b1_load.load(conn, user)
+            except b1_load.LoadRefused:
+                raise _Http(403, "invalid_clarify_state") from None
+            result = b5.resume(conn, ctx, body.clarify_state_id, b5.ClarifyAnswer(
+                option_index=body.option_index, option_label=body.option_label,
+                free_text=body.free_text), now=datetime.now(UTC))
+        finally:
+            conn.close()
+        if result.outcome == "refused":     # mismatch was audited inside resume()
+            raise _Http({"invalid_clarify_state": 403, "unknown_option": 422}.get(result.code, 409),
+                        result.code)
+        if result.outcome == "error":
+            raise _Http(500, result.code)
+        return continue_clarify(token, result)
+
+    return _build_app(dbname=dbname, public_key=public_key, span_exporter=span_exporter,
+                      ask_turn=ask_turn, clarify_turn=clarify_turn, title="Phase B test API (stand-ins)")
+
+
+def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], None] | None,
+               ask_turn: Callable[[str, UserContext, AskBody], TurnResponse],
+               clarify_turn: Callable[[str, UserContext, ClarifyBody], TurnResponse],
+               title: str = "Phase B API") -> FastAPI:
+    """The routes, auth and spans shared by both factories. /ask calls `ask_turn`, /clarify calls
+    `clarify_turn`: one function each, so there is exactly one resume path per app."""
+    app = FastAPI(title=title, docs_url=None, redoc_url=None, openapi_url=None)
     export = span_exporter or spans.jsonl_exporter()
 
     def parse(model, raw: bytes):
@@ -119,8 +191,7 @@ def create_app(*, dbname: str, public_key: str,
         raw = await request.body()
 
         def work(token, user):
-            body = parse(AskBody, raw)
-            resp = run_turn(token, body.question, body.session_id)
+            resp = ask_turn(token, user, parse(AskBody, raw))
             return resp.model_dump(mode="json"), turn_span(resp, user)
         return await run_in_threadpool(handle, "api.ask", request, work)
 
@@ -129,24 +200,7 @@ def create_app(*, dbname: str, public_key: str,
         raw = await request.body()
 
         def work(token, user):
-            body = parse(ClarifyBody, raw)
-            conn = connect.connect_app(dbname)
-            try:
-                try:
-                    ctx = b1_load.load(conn, user)
-                except b1_load.LoadRefused:
-                    raise _Http(403, "invalid_clarify_state") from None
-                result = b5.resume(conn, ctx, body.clarify_state_id, b5.ClarifyAnswer(
-                    option_index=body.option_index, option_label=body.option_label,
-                    free_text=body.free_text), now=datetime.now(UTC))
-            finally:
-                conn.close()
-            if result.outcome == "refused":     # mismatch was audited inside resume()
-                raise _Http({"invalid_clarify_state": 403, "unknown_option": 422}.get(result.code, 409),
-                            result.code)
-            if result.outcome == "error":
-                raise _Http(500, result.code)
-            resp = continue_clarify(token, result)
+            resp = clarify_turn(token, user, parse(ClarifyBody, raw))
             return resp.model_dump(mode="json"), turn_span(resp, user)
         return await run_in_threadpool(handle, "api.clarify", request, work)
 
