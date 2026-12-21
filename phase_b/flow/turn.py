@@ -46,6 +46,7 @@ from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.db import connect
 from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.engine import CubeEngine
+from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_validate, graph, notes, routes, security_audit
 from phase_b.flow.b10_shape import derived_key
@@ -855,11 +856,9 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
                              [_refused_card(question)], [], [], None, steps_ms, started)
     t = _start(deps, ctx, turn_id, now)
     await t.span("b1", model_version=ctx.model_version)
-    from phase_b.flow.s4_session import SessionStoreImpl
-
-    session = SessionStoreImpl(deps.store_connect, now=lambda: now)
-    return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started,
-                               session_ir_active=session.has_active_ir(ctx))
+    # B3 skips its no-match refusal for a follow-up: only with a session, from the turns B1 loaded for it
+    active = session_id is not None and SessionStoreImpl(deps.store_connect, now=lambda: now).has_active_ir(ctx)
+    return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started, session_ir_active=active)
 
 
 # ================================================================ resume
