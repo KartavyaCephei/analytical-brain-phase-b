@@ -9,7 +9,7 @@ from phase_b.config import LIMITS, Limits
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
 from phase_b.contracts.s1_ext import LocaleConfig
-from phase_b.flow.b12_narrate import narrate_card
+from phase_b.flow.b12_narrate import narrate_card, summarize_turn
 from phase_b.llm.cost import CountingLLM
 from phase_b.flow.b10_shape import split_derived_key
 from phase_b.flow.b13_check import check_card
@@ -47,8 +47,13 @@ def _locale_of(ctx: LoadedContext) -> LocaleConfig:
     return policy.get_model(ctx.manifest).tenant.locale
 
 
+def _check_result(text: str, sources: list[ShapedRun], locale: LocaleConfig):
+    """The full B13 result (ok + failures): B12 logs the failure codes of a rejected attempt."""
+    return check_card(text, sources, locale=locale, units=_derived_units(sources))
+
+
 def _check_text(text: str, sources: list[ShapedRun], locale: LocaleConfig) -> bool:
-    return check_card(text, sources, locale=locale, units=_derived_units(sources)).ok
+    return _check_result(text, sources, locale).ok
 
 
 class B13NumberCheck:
@@ -59,6 +64,28 @@ class B13NumberCheck:
         if narrative is None:
             return True
         return _check_text(narrative, _sources(runs, shaped), _locale_of(ctx))
+
+
+class TurnSummarizer:
+    """AnswerBuilder(summarize=...): `(ctx, cards) -> (text, Narration)` over `summarize_turn`.
+
+    The verified headlines are the cards' narratives: a card has a narrative only after B12 wrote it and B13
+    passed it (otherwise it has a notice and no text). The summary is checked here only for length; the number
+    check against the turn's runs is done by AnswerBuilder (it holds the runs and the shaped rows), which drops
+    a failed summary. The call is counted in the returned Narration either way."""
+
+    def __init__(self, llm: Any, *, limits: Limits = LIMITS) -> None:
+        self._llm = llm
+        self._limits = limits
+
+    async def __call__(self, ctx: LoadedContext, cards: list[AnswerCard]) -> tuple[str | None, Narration]:
+        heads = [SimpleNamespace(verified=True, text=c.narrative, runs=[]) for c in cards
+                 if c.narrative and not c.narrative_notice]
+        llm = CountingLLM(self._llm)
+        res = await summarize_turn(heads, ctx, llm, lambda text, runs: SimpleNamespace(ok=True),
+                                   limits=self._limits)
+        return res.text, Narration(text=res.text, llm_calls=res.llm_calls, tokens_in=res.tokens_in,
+                                   tokens_out=res.tokens_out, cost_usd=res.cost_usd)
 
 
 class B12Narrate:
@@ -74,7 +101,8 @@ class B12Narrate:
         like = SimpleNamespace(kind=kind, runs=_sources(runs, shaped),
                                visuals=list(card.kpi_cards) + list(card.charts), definitions={})
         llm = CountingLLM(self._llm)
-        res = await narrate_card(like, ctx, llm, lambda text, srcs: SimpleNamespace(
-            ok=_check_text(text, list(srcs), locale)), limits=self._limits)
+        res = await narrate_card(like, ctx, llm, lambda text, srcs: _check_result(text, list(srcs), locale),
+                                 limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=llm.tokens_in,
-                         tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+                         tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,
+                         notice=res.narrative_notice, reason=res.reason)

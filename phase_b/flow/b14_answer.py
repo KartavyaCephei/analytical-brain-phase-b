@@ -17,6 +17,7 @@ Unknown and hidden values give the same text: the pipeline passes only the value
 No rows are handled here (4d's card-visuals step builds visuals and tables)."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Mapping
 
@@ -31,6 +32,7 @@ from phase_b.index import policy
 from phase_b.flow.disclosures import DISCLOSURE, HIDDEN_DEFAULT_FILTER, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
 
 __all__ = ["AnswerBuilder", "disclosures", "NOTE"]
+log = logging.getLogger("phase_b.b14")
 
 
 # thin indirections (tests patch them)
@@ -195,6 +197,8 @@ class AnswerBuilder:
             all_runs = [r for rs in runs_by_card.values() for r in rs]
             if text and (self._check is None or self._check.check(ctx, text, all_runs, shaped or {})):
                 summary = text
+            elif text:
+                log.warning("b14 turn summary dropped: failed the number check")
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
                             overflow_clauses=overflow_clauses, metrics=metrics,
                             locale=policy.get_model(ctx.manifest).tenant.locale if ctx is not None else None)

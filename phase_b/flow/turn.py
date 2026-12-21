@@ -690,16 +690,39 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
                    shaped: dict[str, ShapedRun]) -> AnswerCard:
     """narrate (4e) then number check (4e), both on the card's own shaped map. A failure of either keeps the data
     and drops the summary. The LLM use of every Narration is added to the turn metrics."""
+    sq_id = card.sub_question_id
+    started = time.monotonic()
     try:
         narration = await t.deps.narrate.narrate(t.ctx, card, runs, shaped)
-        t.narrations.append(narration)
-        good = t.deps.number_check.check(t.ctx, narration.text, runs, shaped)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
-        await t.span("narrate_error", sub_question_id=card.sub_question_id, **_exc_fields(e))
+        await t.span("b12", sub_question_id=sq_id, status="error", ms=_ms(started), llm_calls=0,
+                     error_code=type(e).__name__)
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
+    t.narrations.append(narration)
+    text = narration.text if narration.text and narration.text.strip() else None
+    await t.span("b12", sub_question_id=sq_id, status="ok" if text else "no_text", ms=_ms(started),
+                 llm_calls=narration.llm_calls, error_code=None if text else (narration.reason or "no_text"))
+    if text is None:            # nothing for B13 to check
+        await t.span("b13", sub_question_id=sq_id, status="skipped", ms=0)
+        if card.narrative_notice or card.status not in ("ok", "partial"):
+            return card.model_copy(update={"narrative": None})   # the card's own notice stays (e.g. empty)
+        # never a silent drop: an ok / partial card says the summary is missing
+        return card.model_copy(update={"narrative": None,
+                                       "narrative_notice": narration.notice or NOTICE_NARRATIVE_FAILED})
+    started = time.monotonic()
+    try:
+        good = t.deps.number_check.check(t.ctx, text, runs, shaped)
+    except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
+        await t.span("b13", sub_question_id=sq_id, status="error", ms=_ms(started), error_code=type(e).__name__)
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
+    await t.span("b13", sub_question_id=sq_id, status="pass" if good else "fail", ms=_ms(started))
     if not good:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
-    return card.model_copy(update={"narrative": narration.text})
+    return card.model_copy(update={"narrative": text})
+
+
+def _ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
 
 
 def _card_fn(t: _Turn, *, detect: bool = True, clarify_base: IRv1 | None = None):
@@ -710,6 +733,10 @@ def _card_fn(t: _Turn, *, detect: bool = True, clarify_base: IRv1 | None = None)
         except Exception as e:      # noqa: BLE001 - one failing card never fails the turn
             await t.span("card_error", sub_question_id=sq.sub_question_id, index=index, **_exc_fields(e))
             card, runs = _error_card(sq), []
+        if card.status in ("ok", "partial") and not (card.narrative or "").strip() and not card.narrative_notice:
+            # safety net for every route: an ok card never has neither a narrative nor a notice
+            await t.span("narrative_missing", sub_question_id=sq.sub_question_id, route=card.route)
+            card = card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
         await t.span("card", sub_question_id=sq.sub_question_id, index=index, route=sq.route,
                      status=card.status, ms=int((time.monotonic() - started) * 1000))
         return card, runs
