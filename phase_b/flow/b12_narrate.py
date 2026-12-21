@@ -55,6 +55,8 @@ class NarrateResult:
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
+    reason: str | None = None       # why no narrative: too_long | check_failed_narrative | check_failed_headline
+                                    # | llm_error:<code>; None when a narrative passed (or no call was needed)
 
 
 @dataclass
@@ -213,6 +215,7 @@ async def narrate_card(card: Any, ctx: Any, llm: Any, check: Callable, *,
     llm = llm if isinstance(llm, CountingLLM) else CountingLLM(llm)
     calls = 0
     last_ids: list[str] = []
+    reason: str | None = None
     for attempt in range(1 + _RETRIES):
         calls += 1
         try:
@@ -222,19 +225,23 @@ async def narrate_card(card: Any, ctx: Any, llm: Any, check: Callable, *,
         except LLMError as e:
             log.warning("b12 narrate llm error: %s", e.code)
             return NarrateResult(None, NARRATIVE_NOTICE, None, _follow_ups(last_ids, ctx), calls,
-                  tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+                  tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,
+                  reason=f"llm_error:{e.code}")
         out: NarrateOutput = res.output
         last_ids = list(out.follow_up_member_ids)
         if estimate_tokens(out.narrative) > max_tokens:
-            continue
-        if not check(out.narrative, card.runs).ok:
-            continue
-        if out.headline.strip() and not check(out.headline, card.runs).ok:
-            continue
-        return NarrateResult(out.narrative, None, out.headline, _follow_ups(last_ids, ctx), calls,
-                  tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+            reason = "too_long"
+        elif not check(out.narrative, card.runs).ok:
+            reason = "check_failed_narrative"
+        elif out.headline.strip() and not check(out.headline, card.runs).ok:
+            reason = "check_failed_headline"
+        else:
+            return NarrateResult(out.narrative, None, out.headline, _follow_ups(last_ids, ctx), calls,
+                      tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+        log.warning("b12 narrate attempt %d rejected: %s", calls, reason)
     return NarrateResult(None, NARRATIVE_NOTICE, None, _follow_ups(last_ids, ctx), calls,
-                         tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+                         tokens_in=llm.tokens_in, tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,
+                         reason=reason)
 
 
 async def summarize_turn(verified_headlines: list, ctx: Any, llm: Any, check: Callable, *,

@@ -77,4 +77,5 @@ class B12Narrate:
         res = await narrate_card(like, ctx, llm, lambda text, srcs: SimpleNamespace(
             ok=_check_text(text, list(srcs), locale)), limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=llm.tokens_in,
-                         tokens_out=llm.tokens_out, cost_usd=llm.cost_usd)
+                         tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,
+                         notice=res.narrative_notice, reason=res.reason)
