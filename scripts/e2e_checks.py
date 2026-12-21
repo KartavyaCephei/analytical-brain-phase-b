@@ -107,8 +107,15 @@ def parse_hand_counts(text: str) -> list[tuple[str, float]]:
             continue
         if line.startswith("|"):
             cells = [c.strip() for c in line.strip("|").split("|")]
-            if len(cells) >= 2 and (n := _number(cells[-1])) is not None and not set(cells[0]) <= set("-: "):
-                out.append((cells[0], n))
+            if len(cells) >= 2 and not set(cells[0]) <= set("-: "):
+                # the number is not always the last cell (real hand-count tables keep it in a
+                # middle column, e.g. "| label | number | other | match |"); pick the first cell
+                # that parses as a number, else fall back to the last cell.
+                number = next((_number(c) for c in cells[1:] if _number(c) is not None), None)
+                if number is None:
+                    number = _number(cells[-1])
+                if number is not None:
+                    out.append((cells[0], number))
         elif ":" in line:
             label, _, rest = line.rpartition(":")
             if (n := _number(rest)) is not None and label.strip():
