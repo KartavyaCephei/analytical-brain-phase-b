@@ -123,6 +123,7 @@ class Limits:
     catalog_search_k: int = 20
     tool_term_max_chars: int = 200
     catalog_max_results: int = 10
+    b4_pack_definitions_max: int = 20  # measure definitions put into the B4 user prompt
     # provisional; re-calibrated on the real client model in Step 7
     small_catalog_max_members: int = 120
     not_covered_min_cosine: float = 0.70
