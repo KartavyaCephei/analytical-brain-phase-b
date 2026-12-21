@@ -483,8 +483,15 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
         if rng is not None:
             td["dateRange"] = [rng[0].isoformat(), rng[1].isoformat()]
         q["timeDimensions"] = [td]
-    if ir.order_by:
-        q["order"] = [[ref(mid), d] for mid, d in ir.order_by if "." in mid]   # derived columns: Step 3c
+    order = []
+    if ir.rank is not None and "." in ir.rank.by:     # Top N by one measure: the rows come ordered by it, so a row cap
+        order.append([ref(ir.rank.by), ir.rank.direction])    # keeps the true top rows (B10 cuts N, rank mode)
+    # derived columns are never a single-view column: the single-view engine refuses them (deferred.single_view_code);
+    # the cross-view path orders its stitched rows itself
+    ranked = {o[0] for o in order}
+    order += [[ref(mid), d] for mid, d in ir.order_by if "." in mid and ref(mid) not in ranked]
+    if order:
+        q["order"] = order
     if ir.limit is not None:
         q["limit"] = ir.limit
     tz = timezone or info.views[view].ext.timezone or tenant.calendar.timezone

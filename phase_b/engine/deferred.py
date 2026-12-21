@@ -8,7 +8,9 @@ Used by the single-view engine (CubeEngine.compile) and by the cross-view dispat
 
 `single_view_code` adds what only the single-view engine cannot do (the cross-view path builds these itself from the
 sides, so the dispatch must not refuse them):
-- a compare inside one view (one plan): the translator has no compare -> deferred_feature:single_view_compare."""
+- a compare inside one view (one plan): the translator has no compare -> deferred_feature:single_view_compare;
+- a rank the engine cannot order by (built: Top N by ONE selected measure, no partition, no time grain; B10 cuts N
+  with the rank mode) and an order_by on a derived column -> deferred_feature:rank_* / order_by_derived."""
 from __future__ import annotations
 
 from phase_b.contracts.ir import IRv1
@@ -17,6 +19,11 @@ from phase_b.index import policy
 HAVING = "deferred_feature:having"
 FISCAL_BUCKETS = "deferred_feature:fiscal_buckets"
 SINGLE_VIEW_COMPARE = "deferred_feature:single_view_compare"
+RANK_PARTITION = "deferred_feature:rank_partition"
+RANK_BY_DERIVED = "deferred_feature:rank_by_derived"
+RANK_BY_NOT_SELECTED = "deferred_feature:rank_by_not_selected"
+RANK_WITH_TIME_GRAIN = "deferred_feature:rank_with_time_grain"
+ORDER_BY_DERIVED = "deferred_feature:order_by_derived"
 
 
 def deferred_code(ir: IRv1, manifest: dict) -> str | None:
@@ -33,4 +40,16 @@ def single_view_code(ir: IRv1, manifest: dict) -> str | None:
     """The refusal code for a part of `ir` that the SINGLE-VIEW engine would drop, or None (see the module text)."""
     if ir.compare is not None:
         return SINGLE_VIEW_COMPARE
+    rank = ir.rank
+    if rank is not None:
+        if rank.partition_by:
+            return RANK_PARTITION
+        if "." not in rank.by:                       # a Derived op name (diff, pct_diff, ...): no single-view column
+            return RANK_BY_DERIVED
+        if rank.by not in ir.measures:
+            return RANK_BY_NOT_SELECTED
+        if ir.time_grain is not None:
+            return RANK_WITH_TIME_GRAIN
+    if any("." not in member for member, _ in ir.order_by):
+        return ORDER_BY_DERIVED
     return None

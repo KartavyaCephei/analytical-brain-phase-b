@@ -388,8 +388,11 @@ def _op_kwargs(info: policy.ModelInfo, ma: str, mb: str) -> dict:
 
 
 def _strip(ir: IRv1, **update) -> IRv1:
-    """The side as a plain engine query: compare / rank / share belong to the compare, not to the side."""
-    return ir.model_copy(update={"compare": None, "rank": None, "share": None, **update})
+    """The side as a plain engine query: compare / rank / share, and an order_by on a derived op, belong to the
+    compare, not to the side (the stitched rows are ranked and ordered from the original sides). The side keeps its
+    member order_by (the single-view engine refuses a derived one: deferred.single_view_code)."""
+    member_order = [(m, d) for m, d in ir.order_by if "." in m]
+    return ir.model_copy(update={"compare": None, "rank": None, "share": None, "order_by": member_order, **update})
 
 
 def _measure_type(info: policy.ModelInfo, mid: str, dialect: str) -> str:

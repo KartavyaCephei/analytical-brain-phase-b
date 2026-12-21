@@ -176,3 +176,88 @@ def test_b2_an_untruncated_run_has_no_note(name):
     query = w4.make_ir(name, dimensions=[d])
     out = shaper.shape(w4.run_for(query, rows), w4.resolved_of(query))
     assert f"{NOTE}rows_truncated" not in out.run.derived_labels
+
+
+# ================================================================ B3: rank / derived order_by
+from phase_b.contracts.ir import Rank                                # noqa: E402
+from phase_b.engine.cube import translate                           # noqa: E402
+
+
+@pytest.mark.parametrize("make,code", [
+    (lambda w: dict(rank=Rank(by=w.measure, n=3, partition_by=[w.dim]), dimensions=[w.dim]),
+     "deferred_feature:rank_partition"),
+    (lambda w: dict(rank=Rank(by="diff", n=3), dimensions=[w.dim]), "deferred_feature:rank_by_derived"),
+    (lambda w: dict(rank=Rank(by=w.measure_2, n=3), dimensions=[w.dim]), "deferred_feature:rank_by_not_selected"),
+    (lambda w: dict(rank=Rank(by=w.measure, n=3), time_grain="month"), "deferred_feature:rank_with_time_grain"),
+    (lambda w: dict(order_by=[("pct_diff", "desc")], dimensions=[w.dim]), "deferred_feature:order_by_derived"),
+])
+def test_b3_a_rank_or_order_the_engine_cannot_apply_is_refused_loudly(name, make, code):
+    res = run(name, ir(name, **make(W[name])))
+    assert (res.status, res.error_code) == ("not_covered", code)
+
+
+def test_b3_cross_view_sides_keep_their_rank_and_derived_order(name):
+    w = W[name]
+    side = ir(name, dimensions=[w.dim], rank=Rank(by="diff", n=3), order_by=[("pct_diff", "desc")])
+    assert deferred.deferred_code(side, doc(name)) is None
+
+
+@pytest.mark.parametrize("direction", ["desc", "asc"])
+def test_b3_top_n_by_one_measure_orders_by_it_in_the_query(name, direction):
+    w = W[name]
+    q = translate.ir_to_cube_query(ir(name, dimensions=[w.dim], rank=Rank(by=w.measure, n=5, direction=direction),
+                                      order_by=[(w.dim, "asc")]), doc(name))
+    ds, nm = w.measure.split(".", 1)
+    assert q["order"][0] == [f"{w.view}.{translate.member_name(ds, nm)}", direction]
+    assert len(q["order"]) == 2                       # the IR's own order follows as the tie-break
+
+
+def _rank_shape(name, rows, rank, *, truncated=False):
+    from tests.fixtures import world4d_shape as w4
+    from tests.test_step4d_b10_shape import make_shaper
+    d = w4.dim_of(name)
+    shaper, _, _, _ = make_shaper(name, rows=rows, grand_total={w4.measure(name): 1.0})
+    query = w4.make_ir(name, dimensions=[d], rank=rank)
+    return shaper.shape(w4.run_for(query, rows, truncated=truncated), w4.resolved_of(query))
+
+
+def _rows(name, values):
+    from tests.fixtures import world4d_shape as w4
+    return [{w4.dim_of(name): f"c{i}", w4.measure(name): v} for i, v in enumerate(values)]
+
+
+@pytest.mark.parametrize("mode,values,kept,ties", [
+    ("row_number", [5, 9, 7, 9, 1, 3], [9, 9, 7], False),
+    ("rank", [5, 9, 7, 7, 1, 3], [9, 7, 7], False),
+    ("rank", [5, 9, 7, 9, 7, 3], [9, 9, 7, 7], True),            # a tie at the N-th place extends beyond N (L10)
+    ("dense_rank", [5, 9, 7, 9, 7, 3], [9, 9, 7, 7, 5], True),   # N distinct values
+])
+def test_b3_b10_cuts_top_n_with_the_rank_mode(name, mode, values, kept, ties):
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, values), Rank(by=w4.measure(name), n=3, rank_mode=mode))
+    assert [r[w4.measure(name)] for r in out.rows] == kept
+    assert out.run.rows_meta.ties_extend_beyond_n is ties and out.run.shape == "ranking"
+
+
+def test_b3_ascending_top_n_and_null_values_last(name):
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, [5, None, 2, 8]), Rank(by=w4.measure(name), n=2, direction="asc",
+                                                               rank_mode="row_number"))
+    assert [r[w4.measure(name)] for r in out.rows] == [2, 5]
+
+
+def test_b3_a_top_n_inside_rows_cut_by_the_engine_is_complete_and_not_disclosed(name):
+    """The engine orders by the rank measure, so a result cut at the row cap still holds the true top N."""
+    from phase_b.flow.disclosures import NOTE
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, [9, 8, 7, 6]), Rank(by=w4.measure(name), n=2), truncated=True)
+    assert len(out.rows) == 2 and out.run.rows_meta.truncated is False
+    assert f"{NOTE}rows_truncated" not in out.run.derived_labels
+
+
+def test_b3_a_top_n_larger_than_the_rows_the_engine_could_return_stays_disclosed(name):
+    from phase_b.flow.disclosures import NOTE
+    from tests.fixtures import world4d_shape as w4
+    out = _rank_shape(name, _rows(name, [9, 8, 7]), Rank(by=w4.measure(name), n=5), truncated=True)
+    assert len(out.rows) == 3 and out.run.rows_meta.truncated is True
+    assert out.run.derived_labels.get(f"{NOTE}rows_truncated") == "3"

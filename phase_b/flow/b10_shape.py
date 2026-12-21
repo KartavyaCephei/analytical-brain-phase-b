@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from phase_b.config import LIMITS
@@ -152,6 +153,13 @@ class Shaper:
         if run.rows_meta is None:
             run = run.model_copy(update={"rows_meta": RowsMeta(
                 row_count=len(rows), truncated=False, grand_total=None)})
+        if ir.rank is not None and ir.share is None:          # B3: Top N (a share cuts N in calc.share_top_n)
+            try:
+                rows, meta = self._rank_cut(ir.rank, rows, run.rows_meta)
+            except _ShareUnsupported as e:
+                return ShapedRun(run=run.model_copy(update={"status": "error", "error_code": e.code}), rows=[],
+                                 narrate=False, **common)
+            run = run.model_copy(update={"rows_meta": meta})
         notices: list[str] = []
         aux: list[QueryRun] = []
         meta = run.rows_meta
@@ -258,6 +266,34 @@ class Shaper:
         present = [r for r in rows if r.get(rank.by) is not None]
         missing = [r for r in rows if r.get(rank.by) is None]
         return sorted(present, key=lambda r: r[rank.by], reverse=rank.direction == "desc") + missing
+
+    @classmethod
+    def _rank_cut(cls, rank, rows: list[dict], meta: RowsMeta) -> tuple[list[dict], RowsMeta]:
+        """Top N of a single-view ranking (B3). The rows are ordered by rank.by and rank.direction (None last; the
+        engine already ordered them, the sort keeps that). rank_mode (spec L10, default RANK): row_number keeps N
+        rows; rank keeps every row tied with the N-th; dense_rank keeps the rows of the N best distinct values. More
+        than N rows sets ties_extend_beyond_n (B14 says so). The engine ordered by rank.by, so a result it cut at the
+        row cap still holds the true top N: truncated is cleared when N fits in the returned rows."""
+        ordered = cls._rank_order(SimpleNamespace(rank=rank), rows)
+        n, by = rank.n, rank.by
+        if rank.rank_mode == "row_number" or len(ordered) <= n:
+            kept = ordered[:n]
+        elif rank.rank_mode == "rank":
+            edge = ordered[n - 1].get(by)
+            kept = ordered[:n] + [r for r in ordered[n:] if edge is not None and r.get(by) == edge]
+        else:                                                           # dense_rank
+            values: list = []
+            for r in ordered:
+                v = r.get(by)
+                if v not in values:
+                    values.append(v)
+            top = values[:n]
+            kept = [r for r in ordered if r.get(by) in top]
+        fits = len(kept) < len(ordered)            # rows left over: the returned rows covered the whole top N
+        update = {"ties_extend_beyond_n": len(kept) > n, "row_count": len(kept)}
+        if fits:
+            update["truncated"] = False
+        return kept, meta.model_copy(update=update)
 
     # ------------------------------------------------------------ derived metrics
     def _derive(self, ops, measure: str, current, baseline, metrics, labels) -> None:

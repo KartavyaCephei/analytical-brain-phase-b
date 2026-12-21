@@ -87,3 +87,39 @@ def test_b2_an_ir_limit_below_the_group_count_is_truncated_and_one_equal_to_it_i
     assert full.truncated is False and sort_rows(full.rows) == sort_rows(list(expected.items()))
     plain = _run(eng, tenant, f, _breakdown(f))
     assert plain.truncated is False and sort_rows(plain.rows) == sort_rows(list(expected.items()))
+
+
+# ================================================================ B3: Top N by one measure
+from phase_b.contracts.ir import Rank                                # noqa: E402
+
+
+@pytest.mark.parametrize("direction", ["desc", "asc"])
+def test_b3_the_engine_returns_the_rows_ordered_by_the_rank_measure(world, direction):
+    name, eng, tenant, dsn, d, f = world
+    expected = sorted(_reference(dsn, d, f).items(), key=lambda kv: (kv[1] is None, kv[1]),
+                      reverse=direction == "desc")
+    res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by=f["measure"], n=2, direction=direction)))
+    assert res.status == "ok"
+    values = [v for _, v in res.rows]
+    assert values == [v for _, v in expected]                # the full ordering, the cut is B10's
+
+
+def test_b3_a_top_n_survives_a_result_cut_at_the_row_cap(world, monkeypatch):
+    """Ordered in SQL: a cap below the group count still keeps the true top 2 (the old default order did not)."""
+    name, eng, tenant, dsn, d, f = world
+    expected = sorted(_reference(dsn, d, f).items(), key=lambda kv: kv[1], reverse=True)
+    assert len(expected) >= 4
+    small = dataclasses.replace(LIMITS, gateway_row_limit=3)
+    from phase_b.engine.cube import engine as engine_mod
+    from phase_b.gateway import gateway as gateway_mod
+    monkeypatch.setattr(engine_mod, "LIMITS", small)
+    monkeypatch.setattr(gateway_mod, "LIMITS", small)
+    res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by=f["measure"], n=2)))
+    assert res.truncated is True
+    assert [v for _, v in res.rows] == [v for _, v in expected[:2]]
+
+
+def test_b3_an_unsupported_rank_is_refused_before_any_statement(world):
+    name, eng, tenant, dsn, d, f = world
+    res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by=f["measure"], n=2, partition_by=[f["dim"]])))
+    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:rank_partition")
