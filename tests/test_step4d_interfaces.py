@@ -196,7 +196,7 @@ def harness(monkeypatch):
             status = statuses.get(query.measures[0], "ok")
             return SimpleNamespace(status=status, sql=None, params=None, from_cache=False,
                                    error_code=None, notes=[], rows=rows[user.user_id] if status == "ok" else [],
-                                   columns=[DIM, MEASURE])
+                                   columns=[DIM, MEASURE], truncated=False)   # EngineResult field (B2)
 
     monkeypatch.setattr(turn, "_verify", verify)
     monkeypatch.setattr(turn, "_load", load)
