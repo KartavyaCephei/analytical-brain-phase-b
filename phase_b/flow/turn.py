@@ -855,7 +855,11 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
                              [_refused_card(question)], [], [], None, steps_ms, started)
     t = _start(deps, ctx, turn_id, now)
     await t.span("b1", model_version=ctx.model_version)
-    return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started)
+    from phase_b.flow.s4_session import SessionStoreImpl
+
+    session = SessionStoreImpl(deps.store_connect, now=lambda: now)
+    return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started,
+                               session_ir_active=session.has_active_ir(ctx))
 
 
 # ================================================================ resume

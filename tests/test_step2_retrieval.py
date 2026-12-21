@@ -240,3 +240,48 @@ def test_pack_member_view_is_an_allowed_view_even_when_a_denied_view_comes_first
     by_id = {m.member_id: m for m in pack.members}
     assert by_id["entities_b.entity_kind"].view in ("view_b", "view_c")
     assert {m.view for m in pack.members if m.view} <= policy.allowed_views(doc, user)
+
+@pytest.mark.parametrize("source", ["fts", "exact", "none"])
+def test_large_catalog_low_cosine_uses_all_searches(app_conn, fx, built, monkeypatch, source):
+    from copy import deepcopy
+    from phase_b.index import cards, s2, s3
+
+    tenant, version, original = built
+    model = deepcopy(original)
+    dataset = model["datasets"][0]
+    measure = dataset["metrics"][0]
+    view = model["nonportable_extensions"][0]["data"]["views"][0]
+    for i in range(121):
+        item = deepcopy(measure)
+        item["name"] = f"extra_{i}"
+        dataset["metrics"].append(item)
+        view["measures"].append(f"{dataset['name']}.extra_{i}")
+    target = f"{dataset['name']}.{measure['name']}"
+    user = _user(ALL_USER[fx.name], tenant)
+    allowed = policy.allowed_members(model, user)
+    assert len(allowed - {m for m in allowed if m.startswith("view:")}) > 120
+
+    def vector(conn, tenant, version, qvec, searched, k):
+        assert searched == allowed
+        return [(target, 0.1)]
+
+    def full_text(conn, tenant, version, text, searched, k):
+        assert searched == allowed
+        return [(target, 1.0)] if source == "fts" else []
+
+    def exact(conn, tenant, version, text, searched):
+        assert searched == allowed
+        return [target] if source == "exact" else []
+
+    monkeypatch.setattr(cards, "vector_search", vector)
+    monkeypatch.setattr(cards, "fts_search", full_text)
+    monkeypatch.setattr(cards, "exact_search", exact)
+    monkeypatch.setattr(s2, "scan", lambda *a, **kw: [])
+    monkeypatch.setattr(s3, "search", lambda *a, **kw: [])
+    pack = retrieve(app_conn, tenant, version, model, user, normalize("extra request"), fake_embed)
+    assert not pack.whole_catalog
+    if source == "none":
+        assert pack.not_covered and pack.reason == "no_matching_member"
+    else:
+        assert not pack.not_covered
+        assert target in {m.member_id for m in pack.members}

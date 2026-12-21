@@ -102,7 +102,7 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
     allowed_views = policy.allowed_views(model, user)
     n_members = sum(1 for m in allowed if not m.startswith("view:"))   # views are not counted
     whole = n_members <= LIMITS.small_catalog_max_members
-    if (not whole and not session_ir_active
+    if (not whole and not session_ir_active and not fts and not exact
             and (top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)):
         return _refuse("no_matching_member", top_cosine=top_cosine, signals=signals)
 
