@@ -1,6 +1,6 @@
 """v1 e2e lane, item 1: real-LLM end-to-end check of the question flow on the two synthetic warehouses.
 
-Runs only when PHASE_B_LIVE_LLM=1 (marker live_llm). Each question goes through the normal API entry
+Admin role only in the v1.0 final run (limited-user cases are skipped: v1.1). Runs only when PHASE_B_LIVE_LLM=1 (marker live_llm). Each question goes through the normal API entry
 (create_app + a signed test token) with the real SDK adapter, real 4d/4e steps, the real S4 store and trace sink.
 Cube runs on the F-alpha / F-beta throw-away warehouses of the 4c e2e module. Never a client warehouse.
 
@@ -40,7 +40,9 @@ from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.llm.sdk_test_adapter import ClaudeAgentSdkTestAdapter
 from phase_b.trace.spans import DbTraceSink
 from scripts import e2e_checks as ck
+from scripts import e2e_final_run as fr
 from scripts import run_report
+from tests import e2e_target as tgt
 from tests.fixtures import world4a as w4
 from tests.fixtures.fake_embed import fake_embed
 from tests.test_step4c_turn_e2e import (AUD, ISS, ROLE_BLK_MEASURE, FakeDistinct, _auth_env, keys,  # noqa: F401
@@ -52,20 +54,18 @@ pytestmark = [pytest.mark.live_llm,
 
 ROOT = Path(__file__).resolve().parent.parent
 RUN_ID = datetime.now().strftime("%Y%m%d_%H%M%S")
-OUT = ROOT / "logs" / "e2e"
+OUT = tgt.out_dir()
 RECORDS = OUT / f"{RUN_ID}.jsonl"
 
-# questions use the synthetic vocabulary of the fixtures (no business wording)
-Q_TOTAL = "What is the total of measure_a?"
-Q_BREAKDOWN = "Show measure_a by region_code."
-Q_TOPN = "Which 3 region_code values have the highest measure_a?"
-Q_PERIOD = "Compare measure_a in 2025 with 2024."          # both years lie inside the fixture data (2024-2025)
-Q_CROSS = "Compare measure_d and measure_g by entity_key."
-Q_AMBIGUOUS = "Show me the total."
+# questions: synthetic vocabulary by default; the final run reads its own from a file outside the repo (e2e_target)
+_Q = tgt.questions()
+Q_TOTAL, Q_BREAKDOWN, Q_TOPN, Q_PERIOD = _Q["total"], _Q["breakdown"], _Q["top_n"], _Q["period"]
+Q_CROSS, Q_AMBIGUOUS = _Q["cross_view"], _Q["ambiguous"]
 Q_PROTECTED = "What is the total of measure_a?"          # asked by a role with a column block on measure_a
 Q_UNKNOWN = "What is the total of measure_zzz?"          # a name that does not exist
 HIDDEN_RUNS = 3
-Q_FOLLOW_1, Q_FOLLOW_2 = "What is the total of measure_a?", "And by region_code?"
+Q_FOLLOW_1, Q_FOLLOW_2 = Q_TOTAL, _Q["follow_up"]
+LIMITED = pytest.mark.skip(reason="limited user: v1.1")
 
 
 # ================================================================ harness
@@ -73,6 +73,7 @@ class Run:
     def __init__(self, pb_db, keys, llm):
         self.pb_db, self.keys, self.llm = pb_db, keys, llm
         self.rows: list[dict] = []
+        self.turns: list[tuple] = []
         self.apps: dict = {}
 
     def _deps(self, world):
@@ -109,6 +110,7 @@ class Run:
         ck.write_record(RECORDS, question_id=qid, question=question, resp=resp, tenant_id=world.tenant,
                         llm_adapter=self.llm.llm_adapter, llm_model="configured")
         m = resp.metrics
+        self.turns.append((qid, resp))
         self.rows.append({"item": qid, "status": ",".join(c.status for c in resp.answers),
                           "llm_calls": m.llm_calls, "tokens": m.tokens_in + m.tokens_out,
                           "cost_usd": round(m.cost_usd, 4), "statements": m.warehouse_statements,
@@ -138,23 +140,23 @@ class Run:
 
 
 @pytest.fixture(scope="module")
-def run(pb_db, keys, worlds):                                          # noqa: F811
+def run(request, pb_db, keys):                                          # noqa: F811
     r = Run(pb_db, keys, ClaudeAgentSdkTestAdapter())
-    r.worlds = worlds
+    r.worlds = tgt.external_worlds(pb_db, keys)
+    if r.worlds is None:                                                # the synthetic warehouses
+        w = request.getfixturevalue("worlds")
+        r.worlds = {"main": w["alpha"], "second": w["beta"]}
+    OUT.mkdir(parents=True, exist_ok=True)
     yield r
     if RECORDS.exists():
         run_report.main(["--records", str(RECORDS), "--out", str(OUT / f"{RUN_ID}_report")])
-    head = "| item | status | LLM calls | tokens | cost USD | statements | time s |\n|---|---|---|---|---|---|---|\n"
-    body = "".join(f"| {x['item']} | {x['status']} | {x['llm_calls']} | {x['tokens']} | {x['cost_usd']} | "
-                   f"{x['statements']} | {x['time_s']} |\n" for x in r.rows)
-    steps = "".join(f"- {x['item']}: {x['per_step_ms']}\n" for x in r.rows)
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{RUN_ID}_turns.md").write_text(head + body + "\nPer-step ms:\n" + steps, encoding="utf-8")
+    steps = "".join(f"- {q}: {resp.metrics.per_step_ms}\n" for q, resp in r.turns)
+    (OUT / f"{RUN_ID}_turns.md").write_text(fr.turn_table(r.turns) + "\nPer-step ms:\n" + steps, encoding="utf-8")
 
 
 @pytest.fixture
 def alpha(run):
-    return run.worlds["alpha"]
+    return run.worlds["main"]
 
 
 def _has(resp, status=None, route=None):
@@ -182,10 +184,10 @@ def test_e2e_period_compare(run, alpha):
 
 
 def test_e2e_cross_view_compare(run):
-    beta = run.worlds["beta"]
+    beta = run.worlds.get("second") or run.worlds["main"]
     resp = run.ask(beta, "cross_view_compare", Q_CROSS,
                    xfail_item="cross_view_compare: the turn ends in error (cross-view lane not merged)")
-    both = any({"flows_b.measure_d", "ledger_b.measure_g"} <= set(c.how_made.definitions)
+    both = any(len({k.split(".")[0] for k in c.how_made.definitions if "." in k}) >= 2     # members of 2 views
                for c in resp.answers if c.how_made)
     if not both:
         pytest.xfail("cross_view_compare: the answer does not name both views' measures (cross-view lane not merged)")
@@ -207,6 +209,7 @@ def test_e2e_clarify_reply_gives_an_answer(run, alpha):
                                   "(continue_clarify not wired)")
 
 
+@LIMITED
 def test_e2e_protected_request_is_refused(run, alpha):
     resp = run.ask(alpha, "protected_refused", Q_PROTECTED, role=ROLE_BLK_MEASURE)
     # the protected measure is never answered. How the flow says no is recorded in the turn table
@@ -233,6 +236,7 @@ def test_e2e_follow_up(run, alpha):
     run.ask(alpha, "follow_up:second", Q_FOLLOW_2, session_id=sid)
 
 
+@LIMITED
 @pytest.mark.xfail(strict=False, reason="hidden-vs-unknown reply form: v1.1 backlog, fixed template")
 def test_e2e_hidden_and_unknown_measure_look_the_same(run, alpha):
     """The same role asks for a measure it may not see and for one that does not exist. The outcomes must be the

@@ -67,13 +67,16 @@ def test_chart_without_data_has_no_plan():
     assert render.chart_plan(spec, LAKH) is None
 
 
-# ---- labels from the reply, when it carries them (field names agreed with Builder 1) ----
-class _LabelledSpec(VisualSpec):
-    dimension_label: str | None = None
+# ---- labels from the reply: VisualSpec.dimension_label and VisualData.column_labels (v1-lang, 05cbea0) ----
+# Until v1-lang is merged the contract lacks them; then the same names come from stand-in subclasses.
+if "dimension_label" in VisualSpec.model_fields and "column_labels" in VisualData.model_fields:
+    _LabelledSpec, _LabelledData = VisualSpec, VisualData
+else:
+    class _LabelledSpec(VisualSpec):
+        dimension_label: str | None = None
 
-
-class _LabelledData(VisualData):
-    column_labels: dict[str, str] | None = None
+    class _LabelledData(VisualData):
+        column_labels: dict[str, str] | None = None
 
 
 def _labelled(dim_label="Region", col_labels=None):
