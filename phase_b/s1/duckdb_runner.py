@@ -12,6 +12,10 @@ Layers:
 4. DuckDB has no statement timeout: a timer calls `interrupt()`; the interruption is the same
    `statement_timeout` refusal as on the other runners.
 
+Threads: one read-only database connection (`_conn`) is opened once; each statement runs on its own
+`cursor()` of it (a DuckDB connection is not shared between threads; the timer interrupts only that
+statement's cursor). The statement counter is thread-safe.
+
 A DuckDB failure becomes a `DuckDbError`, a `FabricError` with code `warehouse_query_failed`
 (see the class), so the loader treats it exactly as it treats a Fabric failure.
 """
@@ -24,7 +28,7 @@ import sqlglot
 
 from phase_b.config import LIMITS
 from phase_b.s1.errors import ReadOnlyViolation
-from phase_b.s1.fabric_runner import FabricError, type_probe_sql
+from phase_b.s1.fabric_runner import FabricError, StatementBudget, type_probe_sql
 from phase_b.s1.runner import LoaderBudgetExceeded, assert_single_select
 
 # DuckDB error class -> the T-SQL SQLSTATE the loader already treats as "names objects only"
@@ -57,7 +61,8 @@ class DuckDbError(FabricError):
 
 
 class DuckDbReadOnlyRunner:
-    """Runs one SELECT at a time on a DuckDB file opened read-only; refuses everything else.
+    """Runs SELECT statements only, on a DuckDB file opened read-only; refuses everything else.
+    Thread-safe: each statement has its own cursor of the one read-only connection.
 
     `budget` = maximum number of statements; one more raises LoaderBudgetExceeded.
     `statements` = statements run so far. `log` = the T-SQL text of each.
@@ -69,30 +74,48 @@ class DuckDbReadOnlyRunner:
         self._path = str(path)
         self.budget = budget
         self.timeout_seconds = timeout_seconds or LIMITS.per_query_timeout_seconds
-        self.statements = 0
-        self.log: list[str] = []
+        self._count = StatementBudget()
+        self._lock = threading.Lock()
         self.connections_opened = 0
-        self.timeouts_used: set[int] = set()
         self._conn = None
+
+    @property
+    def statements(self) -> int:
+        return self._count.statements
+
+    @statements.setter
+    def statements(self, value: int) -> None:
+        with self._count.lock:
+            self._count.statements = value
+
+    @property
+    def log(self) -> list[str]:
+        return self._count.log
+
+    @property
+    def timeouts_used(self) -> set[int]:
+        return self._count.timeouts_used
 
     def _connection(self):
-        if self._conn is None:
-            import duckdb   # lazy: the main package does not need duckdb
-            try:
-                self._conn = duckdb.connect(self._path, read_only=True)
-            except duckdb.Error as e:
-                raise DuckDbError("warehouse_connect_failed",
-                                  {"error_class": type(e).__name__}) from None
-            self.connections_opened += 1
-        return self._conn
+        with self._lock:
+            if self._conn is None:
+                import duckdb   # lazy: the main package does not need duckdb
+                try:
+                    self._conn = duckdb.connect(self._path, read_only=True)
+                except duckdb.Error as e:
+                    raise DuckDbError("warehouse_connect_failed",
+                                      {"error_class": type(e).__name__}) from None
+                self.connections_opened += 1
+            return self._conn.cursor()      # this statement's own connection to the database
 
     def close(self) -> None:
-        if self._conn is not None:
+        with self._lock:
+            conn, self._conn = self._conn, None
+        if conn is not None:
             try:
-                self._conn.close()
+                conn.close()
             except Exception:   # closing must never hide the loader's own result
                 pass
-        self._conn = None
 
     def __enter__(self):
         return self
@@ -113,13 +136,10 @@ class DuckDbReadOnlyRunner:
     def _execute(self, sql: str, params, budget: int | None, timeout_seconds: int | None):
         assert_single_select(sql, dialect="tsql")          # before anything runs
         effective = self.budget if budget is None else min(self.budget, budget)
-        if self.statements >= effective:
-            raise LoaderBudgetExceeded({"budget": effective})
         timeout = self.timeout_seconds if timeout_seconds is None \
             else min(self.timeout_seconds, timeout_seconds)
-        self.statements += 1
-        self.log.append(sql)
-        self.timeouts_used.add(timeout)
+        self._count.reserve(effective)
+        self._count.commit(sql, timeout)
         try:
             duck_sql = sqlglot.transpile(sql, read="tsql", write="duckdb")[0]
         except sqlglot.errors.SqlglotError:
@@ -151,3 +171,7 @@ class DuckDbReadOnlyRunner:
             raise DuckDbError("warehouse_query_failed", detail) from None
         finally:
             timer.cancel()
+            try:
+                conn.close()                                # this statement's cursor only
+            except Exception:   # closing must never hide the statement's own result
+                pass

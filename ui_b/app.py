@@ -119,10 +119,11 @@ with ask_tab:
                     if st.button("Answer", key=f"clrb_{sid}"):
                         try:
                             if typed.strip():
-                                st.session_state["turn"] = api.clarify(sid, free_text=typed.strip())
+                                st.session_state["turn"] = api.clarify(sid, free_text=typed.strip(),
+                                                                       session_id=session_id)
                             elif picked is not None:
                                 st.session_state["turn"] = api.clarify(
-                                    sid, option_index=labels.index(picked))
+                                    sid, option_index=labels.index(picked), session_id=session_id)
                             else:
                                 st.warning("Pick an option or type an answer.")
                         except uc.ApiRefused as e:

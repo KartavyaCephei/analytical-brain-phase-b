@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from phase_b.api import spans
-from phase_b.api.app import create_app
+from phase_b.api.app import create_test_app
 from phase_b.api.fake_turn import fake_run_turn
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption
@@ -55,7 +55,7 @@ def exported():
 
 @pytest.fixture
 def client(pb_db, keys, exported):
-    app = create_app(dbname=pb_db, public_key=keys.pub, run_turn=fake_run_turn,
+    app = create_test_app(dbname=pb_db, public_key=keys.pub, run_turn=fake_run_turn,
                      span_exporter=exported.append)
     return TestClient(app)
 
@@ -134,7 +134,7 @@ def test_ask_passes_token_question_and_session_to_run_turn(pb_db, keys):
     def spy(token, question, session_id):
         seen.update(token=token, question=question, session_id=session_id)
         return fake_run_turn(token, question, session_id)
-    c = TestClient(create_app(dbname=pb_db, public_key=keys.pub, run_turn=spy,
+    c = TestClient(create_test_app(dbname=pb_db, public_key=keys.pub, run_turn=spy,
                               span_exporter=lambda s: None))
     t = tok(keys)
     c.post("/ask", json={"question": "hello", "session_id": "s9"}, headers=hdr(t))
@@ -144,7 +144,7 @@ def test_ask_passes_token_question_and_session_to_run_turn(pb_db, keys):
 def test_ask_rejects_bad_body_and_hides_internal_errors(pb_db, keys, caplog):
     def boom(token, question, session_id):
         raise RuntimeError("secret dsn postgresql://u:p@h/db")
-    c = TestClient(create_app(dbname=pb_db, public_key=keys.pub, run_turn=boom,
+    c = TestClient(create_test_app(dbname=pb_db, public_key=keys.pub, run_turn=boom,
                               span_exporter=lambda s: None), raise_server_exceptions=False)
     assert c.post("/ask", json={}, headers=hdr(tok(keys))).status_code == 422
     r = c.post("/ask", json={"question": "q"}, headers=hdr(tok(keys)))
@@ -291,7 +291,7 @@ def _rich_turn(token, question, session_id):
 
 def test_api_exports_one_clean_span_per_call(pb_db, keys):
     exported = []
-    c = TestClient(create_app(dbname=pb_db, public_key=keys.pub, run_turn=_rich_turn,
+    c = TestClient(create_test_app(dbname=pb_db, public_key=keys.pub, run_turn=_rich_turn,
                               span_exporter=exported.append))
     t = tok(keys, tenant="t7_span")
     c.post("/ask", json={"question": SECRET_QUESTION, "session_id": "s1"}, headers=hdr(t))

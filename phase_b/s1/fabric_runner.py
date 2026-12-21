@@ -16,6 +16,7 @@ import datetime
 import decimal
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -108,25 +109,86 @@ def build_connection_string(s: FabricSettings) -> str:
     ])
 
 
+class StatementBudget:
+    """Thread-safe statement counter shared by the T-SQL runners (several statements may run at the
+    same time: the gateway runs up to LIMITS.max_parallel_warehouse_statements in threads).
+
+    `reserve` checks the budget and holds one place (raises LoaderBudgetExceeded when the counted
+    plus the held statements already reach it); `commit` counts the statement and logs its text;
+    `release` gives a held place back (a failed sign-in sends nothing: not counted)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.statements = 0
+        self.log: list[str] = []
+        self.timeouts_used: set[int] = set()
+        self._held = 0
+
+    def reserve(self, effective: int) -> None:
+        with self.lock:
+            if self.statements + self._held >= effective:
+                raise LoaderBudgetExceeded({"budget": effective})
+            self._held += 1
+
+    def commit(self, sql: str, timeout: int) -> None:
+        with self.lock:
+            self._held -= 1
+            self.statements += 1
+            self.log.append(sql)
+            self.timeouts_used.add(timeout)
+
+    def release(self) -> None:
+        with self.lock:
+            self._held -= 1
+
+
 class FabricReadOnlyRunner:
-    """Runs one SELECT at a time; refuses everything else. Same interface as ReadOnlyRunner.
+    """Runs SELECT statements only; refuses everything else. Same interface as ReadOnlyRunner.
+
+    Thread-safe. A pyodbc connection is never shared by two statements at the same time: each
+    statement takes one connection for itself from a bounded pool (`max_connections`, default
+    LIMITS.max_parallel_warehouse_statements; a further call waits for a free one) and gives it back
+    after a success. After any failure (error, timeout) the connection is closed, never reused.
+    Every new connection is opened with the same read-only, encrypted, autocommit settings.
 
     `budget` = maximum number of statements; one more raises LoaderBudgetExceeded.
-    `statements` = statements run so far. `log` = the SQL text of each. One connection is kept
-    until `close()`. A call may pass a smaller `budget` or `timeout_seconds`.
+    `statements` = statements run so far. `log` = the SQL text of each. Idle connections are kept
+    until `close()`; a connection in use at `close()` is closed when it is given back. The runner
+    can be used again after `close()`. A call may pass a smaller `budget` or `timeout_seconds`.
     """
 
     dialect = "tsql"
 
-    def __init__(self, settings: FabricSettings, budget: int, timeout_seconds: int | None = None):
+    def __init__(self, settings: FabricSettings, budget: int, timeout_seconds: int | None = None,
+                 max_connections: int | None = None):
         self._settings = settings
         self.budget = budget
         self.timeout_seconds = timeout_seconds or LIMITS.per_query_timeout_seconds
-        self.statements = 0
-        self.log: list[str] = []
+        self.max_connections = max_connections or LIMITS.max_parallel_warehouse_statements
+        self._count = StatementBudget()
+        self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(self.max_connections)
+        self._idle: list[tuple[object, int]] = []      # (connection, generation)
+        self._generation = 0                           # close() starts a new generation
         self.connections_opened = 0
-        self.timeouts_used: set[int] = set()
-        self._conn = None
+
+    # counters are kept by the thread-safe StatementBudget; tests may reset them
+    @property
+    def statements(self) -> int:
+        return self._count.statements
+
+    @statements.setter
+    def statements(self, value: int) -> None:
+        with self._count.lock:
+            self._count.statements = value
+
+    @property
+    def log(self) -> list[str]:
+        return self._count.log
+
+    @property
+    def timeouts_used(self) -> set[int]:
+        return self._count.timeouts_used
 
     def _scrub(self, text: object) -> str:
         out = str(text)
@@ -137,25 +199,41 @@ class FabricReadOnlyRunner:
         out = re.sub(r"(?i)\b(pwd|password|uid)\s*=\s*(\{[^}]*\}|[^;\s]*)", r"\1=<redacted>", out)
         return " ".join(out.split())[:300]
 
-    def _connection(self):
-        if self._conn is None:
-            try:
-                self._conn = pyodbc.connect(build_connection_string(self._settings),
-                                            timeout=_LOGIN_TIMEOUT_SECONDS, autocommit=True)
-            except pyodbc.Error as e:
-                state = e.args[0] if e.args and isinstance(e.args[0], str) else None
-                raise FabricError("fabric_connect_failed",
-                                  {"error_class": type(e).__name__, "sqlstate": state}) from None
+    def _open(self):
+        """A new connection with the read-only session settings (in the connection string)."""
+        try:
+            conn = pyodbc.connect(build_connection_string(self._settings),
+                                  timeout=_LOGIN_TIMEOUT_SECONDS, autocommit=True)
+        except pyodbc.Error as e:
+            state = e.args[0] if e.args and isinstance(e.args[0], str) else None
+            raise FabricError("fabric_connect_failed",
+                              {"error_class": type(e).__name__, "sqlstate": state}) from None
+        with self._lock:
             self.connections_opened += 1
-        return self._conn
+        return conn
+
+    def _take(self):
+        """One connection for this statement only. The caller holds a slot."""
+        with self._lock:
+            gen = self._generation
+            if self._idle:
+                return self._idle.pop()
+        return self._open(), gen
+
+    def _give_back(self, conn, gen: int, reuse: bool) -> None:
+        with self._lock:
+            if reuse and gen == self._generation:
+                self._idle.append((conn, gen))
+                return
+        _close_quietly(conn)
 
     def close(self) -> None:
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except pyodbc.Error:
-                pass
-        self._conn = None
+        """Close every idle connection now; a connection in use is closed when it is given back."""
+        with self._lock:
+            idle, self._idle = self._idle, []
+            self._generation += 1
+        for conn, _ in idle:
+            _close_quietly(conn)
 
     def __enter__(self):
         return self
@@ -183,29 +261,42 @@ class FabricReadOnlyRunner:
     def _execute(self, sql: str, params, budget: int | None, timeout_seconds: int | None):
         assert_single_select(sql, dialect="tsql")
         effective = self.budget if budget is None else min(self.budget, budget)
-        if self.statements >= effective:
-            raise LoaderBudgetExceeded({"budget": effective})
         timeout = self.timeout_seconds if timeout_seconds is None \
             else min(self.timeout_seconds, timeout_seconds)
-        conn = self._connection()       # a failed sign-in sends nothing: not counted
-        self.statements += 1
-        self.log.append(sql)
-        self.timeouts_used.add(timeout)
-        conn.timeout = timeout          # the per-statement timeout, in seconds
-        cursor = conn.cursor()
-        try:
-            cursor.execute(sql, *(params or ()))
-            description = cursor.description
-            if description is None:
-                return [], None
-            return [tuple(r) for r in cursor.fetchall()], description
-        except pyodbc.Error as e:
-            state = e.args[0] if e.args and isinstance(e.args[0], str) else None
-            if state == _TIMEOUT_STATE:
-                raise ReadOnlyViolation("statement_timeout", {"seconds": timeout}) from None
-            raise FabricError("fabric_query_failed", {
-                "error_class": type(e).__name__, "sqlstate": state,
-                "message": self._scrub(e.args[1] if len(e.args) > 1 else ""),
-            }) from None
-        finally:
-            cursor.close()
+        self._count.reserve(effective)       # refused here: nothing waits, nothing is sent
+        with self._slots:
+            try:
+                conn, gen = self._take()     # a failed sign-in sends nothing: not counted
+            except BaseException:
+                self._count.release()
+                raise
+            self._count.commit(sql, timeout)
+            ok = False
+            try:
+                conn.timeout = timeout       # the per-statement timeout, in seconds
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(sql, *(params or ()))
+                    description = cursor.description
+                    rows = [] if description is None else [tuple(r) for r in cursor.fetchall()]
+                finally:
+                    cursor.close()
+                ok = True
+                return rows, description
+            except pyodbc.Error as e:
+                state = e.args[0] if e.args and isinstance(e.args[0], str) else None
+                if state == _TIMEOUT_STATE:
+                    raise ReadOnlyViolation("statement_timeout", {"seconds": timeout}) from None
+                raise FabricError("fabric_query_failed", {
+                    "error_class": type(e).__name__, "sqlstate": state,
+                    "message": self._scrub(e.args[1] if len(e.args) > 1 else ""),
+                }) from None
+            finally:
+                self._give_back(conn, gen, reuse=ok)   # after a failure: closed, never reused
+
+
+def _close_quietly(conn) -> None:
+    try:
+        conn.close()
+    except pyodbc.Error:
+        pass
