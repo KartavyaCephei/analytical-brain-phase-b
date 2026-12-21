@@ -1,0 +1,215 @@
+"""v1 e2e lane, item 1: real-LLM end-to-end check of the question flow on the two synthetic warehouses.
+
+Runs only when PHASE_B_LIVE_LLM=1 (marker live_llm). Each question goes through the normal API entry
+(create_app + a signed test token) with the real SDK adapter, real 4d/4e steps, the real S4 store and trace sink.
+Cube runs on the F-alpha / F-beta throw-away warehouses of the 4c e2e module. Never a client warehouse.
+
+What is checked: the FLOW only (scripts/e2e_checks.py): status not error, an ok card has a narrative or a
+notice, how_made is filled, statements / tokens / cost / per-step times are recorded, and no raw rows reach S4
+or the traces. The numbers are NOT judged: the owner judges the answers.
+
+A structure that depends on a lane that has not merged (clarify, cross-view, clarify reply) calls pytest.xfail
+with the item name AFTER the flow checks passed, so it turns green when the fix merges.
+
+Every turn is written to logs/e2e/<run>.jsonl (git-ignored) in the run_report record format, and the
+run_report script is run on it at the end (logs/e2e/<run>_report.md/.json) plus a turn table (<run>_turns.md).
+
+    PHASE_B_LIVE_LLM=1 uv run pytest tests/test_e2e_live_flow.py -q --tb=short -p no:cacheprovider
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from phase_b.api.app import create_app
+from phase_b.contracts.response import TurnResponse
+from phase_b.db import connect
+from phase_b.engine.cube import live_lookup
+from phase_b.flow import turn
+from phase_b.flow.b0_auth import mint_test_token
+from phase_b.flow.b14_answer import AnswerBuilder
+from phase_b.flow.real_steps import real_steps
+from phase_b.flow.s4_session import SessionStoreImpl
+from phase_b.llm.sdk_test_adapter import ClaudeAgentSdkTestAdapter
+from phase_b.trace.spans import DbTraceSink
+from scripts import e2e_checks as ck
+from scripts import run_report
+from tests.fixtures.fake_embed import fake_embed
+from tests.test_step4c_turn_e2e import (AUD, ISS, ROLE_BLK_MEASURE, FakeDistinct, _auth_env, keys,  # noqa: F401
+                                        worlds)
+
+pytestmark = [pytest.mark.live_llm,
+              pytest.mark.skipif(os.environ.get("PHASE_B_LIVE_LLM") != "1",
+                                 reason="live LLM call, skipped unless PHASE_B_LIVE_LLM=1")]
+
+ROOT = Path(__file__).resolve().parent.parent
+RUN_ID = datetime.now().strftime("%Y%m%d_%H%M%S")
+OUT = ROOT / "logs" / "e2e"
+RECORDS = OUT / f"{RUN_ID}.jsonl"
+
+# questions use the synthetic vocabulary of the fixtures (no business wording)
+Q_TOTAL = "What is the total of measure_a?"
+Q_BREAKDOWN = "Show measure_a by region_code."
+Q_TOPN = "Which 3 region_code values have the highest measure_a?"
+Q_PERIOD = "Compare measure_a this year with last year."
+Q_CROSS = "Compare measure_d and measure_g by entity_key."
+Q_AMBIGUOUS = "Show me the total."
+Q_PROTECTED = "What is the total of measure_a?"          # asked by a role with a column block on measure_a
+Q_FOLLOW_1, Q_FOLLOW_2 = "What is the total of measure_a?", "And by region_code?"
+
+
+# ================================================================ harness
+class Run:
+    def __init__(self, pb_db, keys, llm):
+        self.pb_db, self.keys, self.llm = pb_db, keys, llm
+        self.rows: list[dict] = []
+        self.apps: dict = {}
+
+    def _deps(self, world):
+        store = lambda: connect.connect_app(self.pb_db)              # noqa: E731
+        return turn.TurnDeps(
+            public_key=self.keys.pub, store_connect=store, engine=world.eng, llm=self.llm, embed_fn=fake_embed,
+            live_for=live_lookup.live_for(world.eng), distinct_for=lambda ctx, gctx: FakeDistinct([]),
+            **real_steps(engine=world.eng, llm=self.llm, store_connect=store), answer=AnswerBuilder(),
+            session=SessionStoreImpl(store), trace=DbTraceSink(store))
+
+    def client(self, world) -> TestClient:
+        if world.name not in self.apps:
+            deps = self._deps(world)
+            app = create_app(dbname=self.pb_db, public_key=self.keys.pub, span_exporter=lambda s: None,
+                             run_turn=lambda tok, q, sid: asyncio.run(turn.run_turn(tok, q, sid, deps=deps)))
+            self.apps[world.name] = TestClient(app)
+        return self.apps[world.name]
+
+    def token(self, world, role=None, user="user_e2e") -> str:
+        return mint_test_token(private_key=self.keys.priv, tenant_id=world.tenant, user_id=user,
+                               roles=[role or world.role], audience=AUD, issuer=ISS)
+
+    def _stored(self, world) -> list[str]:
+        conn = connect.connect_app(self.pb_db)
+        try:
+            with connect.tenant_scope(conn, world.tenant):
+                return [json.dumps(conn.execute(f"SELECT payload FROM phase_b.{t} WHERE tenant_id = %s",
+                                                (world.tenant,)).fetchall(), default=str)
+                        for t in ("session_turns", "trace_span")]
+        finally:
+            conn.close()
+
+    def record(self, world, qid, question, resp: TurnResponse, wall_s: float, xfail_item: str | None = None):
+        ck.write_record(RECORDS, question_id=qid, question=question, resp=resp, tenant_id=world.tenant,
+                        llm_adapter=self.llm.llm_adapter, llm_model="configured")
+        m = resp.metrics
+        self.rows.append({"item": qid, "status": ",".join(c.status for c in resp.answers),
+                          "llm_calls": m.llm_calls, "tokens": m.tokens_in + m.tokens_out,
+                          "cost_usd": round(m.cost_usd, 4), "statements": m.warehouse_statements,
+                          "time_s": round(wall_s, 1), "per_step_ms": m.per_step_ms})
+        problems = ck.check_turn(resp) + ck.check_no_rows(resp, self._stored(world))
+        if problems and xfail_item:                       # the turn is recorded above; the item waits for its lane
+            pytest.xfail(f"{xfail_item}: {problems}")
+        assert not problems, f"{qid}: {problems}"
+
+    def ask(self, world, qid, question, *, role=None, session_id=None, xfail_item=None) -> TurnResponse:
+        t0 = time.monotonic()
+        r = self.client(world).post("/ask", json={"question": question, "session_id": session_id},
+                                    headers={"Authorization": f"Bearer {self.token(world, role)}"})
+        assert r.status_code == 200, f"{qid}: /ask returned {r.status_code}"
+        resp = TurnResponse.model_validate(r.json())
+        self.record(world, qid, question, resp, time.monotonic() - t0, xfail_item)
+        return resp
+
+    def clarify(self, world, qid, state_id, option_index=0, xfail_item=None) -> TurnResponse:
+        t0 = time.monotonic()
+        r = self.client(world).post("/clarify", json={"clarify_state_id": state_id, "option_index": option_index},
+                                    headers={"Authorization": f"Bearer {self.token(world)}"})
+        assert r.status_code == 200, f"{qid}: /clarify returned {r.status_code}"
+        resp = TurnResponse.model_validate(r.json())
+        self.record(world, qid, f"clarify option {option_index}", resp, time.monotonic() - t0, xfail_item)
+        return resp
+
+
+@pytest.fixture(scope="module")
+def run(pb_db, keys, worlds):                                          # noqa: F811
+    r = Run(pb_db, keys, ClaudeAgentSdkTestAdapter())
+    r.worlds = worlds
+    yield r
+    if RECORDS.exists():
+        run_report.main(["--records", str(RECORDS), "--out", str(OUT / f"{RUN_ID}_report")])
+    head = "| item | status | LLM calls | tokens | cost USD | statements | time s |\n|---|---|---|---|---|---|---|\n"
+    body = "".join(f"| {x['item']} | {x['status']} | {x['llm_calls']} | {x['tokens']} | {x['cost_usd']} | "
+                   f"{x['statements']} | {x['time_s']} |\n" for x in r.rows)
+    steps = "".join(f"- {x['item']}: {x['per_step_ms']}\n" for x in r.rows)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{RUN_ID}_turns.md").write_text(head + body + "\nPer-step ms:\n" + steps, encoding="utf-8")
+
+
+@pytest.fixture
+def alpha(run):
+    return run.worlds["alpha"]
+
+
+def _has(resp, status=None, route=None):
+    return any((status is None or c.status == status) and (route is None or c.route == route)
+               for c in resp.answers)
+
+
+# ================================================================ the structures
+def test_e2e_simple_total(run, alpha):
+    run.ask(alpha, "simple_total", Q_TOTAL)
+
+
+def test_e2e_breakdown(run, alpha):
+    run.ask(alpha, "breakdown", Q_BREAKDOWN)
+
+
+def test_e2e_top_n(run, alpha):
+    run.ask(alpha, "top_n", Q_TOPN)
+
+
+def test_e2e_period_compare(run, alpha):
+    run.ask(alpha, "period_compare", Q_PERIOD)
+
+
+def test_e2e_cross_view_compare(run):
+    beta = run.worlds["beta"]
+    resp = run.ask(beta, "cross_view_compare", Q_CROSS,
+                   xfail_item="cross_view_compare: the turn ends in error (cross-view lane not merged)")
+    both = any({"flows_b.measure_d", "ledger_b.measure_g"} <= set(c.how_made.definitions)
+               for c in resp.answers if c.how_made)
+    if not both:
+        pytest.xfail("cross_view_compare: the answer does not name both views' measures (cross-view lane not merged)")
+
+
+def test_e2e_ambiguous_question_asks(run, alpha):
+    resp = run.ask(alpha, "ambiguous_asks", Q_AMBIGUOUS)
+    if not _has(resp, "clarify"):
+        pytest.xfail("ambiguous_asks: the flow answered instead of asking (clarify lane not merged)")
+
+
+def test_e2e_clarify_reply_gives_an_answer(run, alpha):
+    first = run.ask(alpha, "clarify_reply:ask", Q_AMBIGUOUS)
+    asked = [c for c in first.answers if c.status == "clarify" and c.clarify_state_id]
+    if not asked:
+        pytest.xfail("clarify_reply: no clarify card to reply to (clarify lane not merged)")
+    resp = run.clarify(alpha, "clarify_reply:answer", asked[0].clarify_state_id,
+                       xfail_item="clarify_reply: /clarify still returns the fake acknowledge card "
+                                  "(continue_clarify not wired)")
+
+
+def test_e2e_protected_request_is_refused(run, alpha):
+    resp = run.ask(alpha, "protected_refused", Q_PROTECTED, role=ROLE_BLK_MEASURE)
+    # the protected measure is never answered. How the flow says no is recorded in the turn table
+    # (policy_denied, not_covered, or a clarify question: the real LLM varies between runs).
+    assert not _has(resp, "ok") and not _has(resp, "partial"), [c.status for c in resp.answers]
+
+
+def test_e2e_follow_up(run, alpha):
+    sid = f"e2e_{RUN_ID}"
+    run.ask(alpha, "follow_up:first", Q_FOLLOW_1, session_id=sid)
+    run.ask(alpha, "follow_up:second", Q_FOLLOW_2, session_id=sid)
