@@ -104,6 +104,13 @@ class DuckDbReadOnlyRunner:
             budget: int | None = None, timeout_seconds: int | None = None) -> list[tuple]:
         return self._execute(sql, params, budget, timeout_seconds)[0]
 
+    def run_described(self, sql: str, params: tuple | list | None = None, *,
+                      budget: int | None = None, timeout_seconds: int | None = None
+                      ) -> tuple[list[tuple], list[str]]:
+        """Like `run`, and also the result column names (for the proof runner)."""
+        rows, description = self._execute(sql, params, budget, timeout_seconds)
+        return rows, [str(col[0]) for col in description or ()]
+
     def type_categories(self, probes: list[tuple[str, str]], *, budget: int | None = None,
                         timeout_seconds: int | None = None) -> list[str]:
         """Type category (N, S, D, B, U) of each (quoted table, expression); one statement."""
