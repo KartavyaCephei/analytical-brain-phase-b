@@ -11,7 +11,7 @@ from phase_b import config
 from phase_b.config import LIMITS
 from phase_b.contracts.pack import ContextPack
 from phase_b.contracts.plan import PlanOutput
-from phase_b.flow import b4_extras, b4_tools
+from phase_b.flow import b4_ambiguity, b4_extras, b4_tools
 from phase_b.index import policy
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.llm.base import LLMError, LLMResult
@@ -160,4 +160,5 @@ async def plan(question: str, pack: ContextPack, ctx: LoadedContext, llm: Any,
     limit = lookup_limit(lookup_units(result.output))
     if len(result.tool_calls) > limit:
         return _error("tool_budget_exceeded", f"{len(result.tool_calls)} calls, limit {limit}", result)
-    return B4Result(status="ok", plan=result.output, llm=result)
+    # v1.0: a single-measure plan on an ambiguous measure term asks instead of guessing (b4_ambiguity)
+    return B4Result(status="ok", plan=b4_ambiguity.apply(result.output, question, ctx), llm=result)
