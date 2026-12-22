@@ -42,6 +42,7 @@ from sqlglot import exp
 
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
+from phase_b.engine import unit_guard
 from phase_b.index import policy
 from phase_b.s1 import measure_shapes
 
@@ -221,6 +222,21 @@ def _pk_sql(cols: list[str], dialect: str) -> str:
     return sep.join(cast % _qcol(c, dialect) for c in cols)
 
 
+def _guard_measures(col: str, field_sql: str, pk: list[str], dialect: str) -> list[dict]:
+    """The three hidden measures of a currency / unit column. The text is trimmed and upper-cased BEFORE min and max:
+    on the raw text a third value can sort between two spellings of one currency. `blank` counts only rows that exist
+    (a row missing after an outer join has no key)."""
+    raw = _cubeify(field_sql, dialect)
+    text = (f"UPPER(LTRIM(RTRIM(CAST({raw} AS NVARCHAR(4000)))))" if dialect == "tsql"
+            else f"UPPER(TRIM(CAST({raw} AS TEXT)))")
+    value = f"NULLIF({text}, '')"
+    here = "".join(f"{{CUBE}}.{_qcol(c, dialect)} IS NOT NULL AND " for c in pk)
+    lo, hi, blank = (unit_guard.guard_name(col, p) for p in unit_guard.PARTS)
+    return [{"name": lo, "type": "min", "sql": value, "public": False},
+            {"name": hi, "type": "max", "sql": value, "public": False},
+            {"name": blank, "type": "count", "filters": [{"sql": f"{here}{value} IS NULL"}], "public": False}]
+
+
 def _policy_columns(info: policy.ModelInfo) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for src in (info.grants_by_ds, info.deny_by_ds):
@@ -269,6 +285,12 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
                                        "public": False})
         for met in d.get("metrics", []):
             cube["measures"].extend(b.measure(ds, met, f"{ds}.{met['name']}"))
+        guards = unit_guard.columns_of(info, [f"{ds}.{met['name']}" for met in d.get("metrics", [])])
+        for col in dict.fromkeys(g.column for g in guards):
+            f = m.fields.get(f"{ds}.{col}")
+            if f is None:
+                raise TranslateError("guard_column_not_found", f"{ds}.{col}")
+            cube["measures"].extend(_guard_measures(col, f["expression"]["sql"], pk, dialect))
         cubes[ds] = cube
 
     edges: dict[str, list[str]] = {}
@@ -309,6 +331,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
             if mid not in b.kind:
                 continue                                              # skipped member (see model_skipped)
             add(ds, nm, member_name(ds, nm))
+        for g in unit_guard.columns_of(info, [x for x in v.measures if x in b.kind]):
+            for part in unit_guard.PARTS:
+                add(g.dataset, unit_guard.guard_name(g.column, part), unit_guard.view_name(g.dataset, g.column, part))
         for ds in v.datasets:
             for col in pol_cols.get(ds, []):
                 add(ds, rls_name(ds, col), rls_name(ds, col))

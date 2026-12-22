@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
+from phase_b.engine.unit_guard import GuardPlan
 from phase_b.gateway.gateway import GatewayContext
 
 Status = Literal["ok", "empty", "policy_denied", "schema_drift", "not_covered", "error"]
@@ -32,6 +33,7 @@ class CompiledQuery:
     cube_sql: str = ""              # what Cube returned (for audit and tests)
     cube_params: list = field(default_factory=list)
     semi: SemiMeta | None = None
+    guard: GuardPlan | None = None  # hidden currency / unit columns: checked and removed by `execute`
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,8 @@ class EngineResult:
     from_cache: bool = False
     notes: list[str] = field(default_factory=list)    # disclosures, e.g. "snap_b.measure_h: latest snapshot 2024-12-31"
     truncated: bool = False         # more rows exist than were returned (the run asked one row more and cut it)
+    # currency (or unit) of each row, by measure id; only for measures with a guard column
+    row_units: dict[str, tuple[str | None, ...]] = field(default_factory=dict)
 
 
 class SemanticEngine(Protocol):

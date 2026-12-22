@@ -16,7 +16,8 @@ NotCoveredReason = Literal[
     "cross_fact_truncated_v1_1", "complex_boolean_filter_v1_1", "anti_join_v1_1",
     "two_stage_agg_v1_1", "bucket_or_cohort_v1_1", "row_level_fact_filter_v1_1",
     "date_diff_not_modeled", "forecast_not_supported", "action_not_supported",
-    "language_not_supported", "deferred_feature", "no_matching_member"]
+    "language_not_supported", "deferred_feature", "no_matching_member",
+    "mixed_currency", "mixed_unit", "unknown_currency", "unknown_unit"]
 
 Route = Literal["data", "why", "explain", "catalog_overview", "distinct_values", "acknowledge",
                 "clarify", "not_covered"]

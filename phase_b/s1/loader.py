@@ -298,6 +298,10 @@ def _not_found(**detail) -> LoaderRefusal:
 
 
 def _refuse_inconsistent(m: _Model) -> None:
+    for mid, ext in m.metric_ext.items():
+        for col in (ext.currency_column, ext.unit_column):
+            if col and f"{mid.split('.', 1)[0]}.{col}" not in m.fields:      # CUR-1: a field of its own dataset
+                raise _refuse("guard_column_not_found", member=mid, column=col)
     for name, d in m.ds.items():
         ext = m.ds_ext[name]
         if d["source"].get("identifier") != ext.ident.parts:

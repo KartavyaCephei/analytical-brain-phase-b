@@ -44,6 +44,7 @@ from phase_b.contracts.plan import ClarifyOption, NotCoveredReason, PlannedSubQu
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.db import connect
+from phase_b.engine import unit_guard
 from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.engine import CubeEngine
 from phase_b.flow.s4_session import SessionStoreImpl
@@ -247,6 +248,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
     run = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(res.rows), truncated=res.truncated,
                                                        grand_total=None)})
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
+    if res.row_units:
+        shaped = dataclasses.replace(shaped, unit=unit_guard.shown_unit(res.row_units, ir.measures[0], shaped.unit))
     return shaped.run, shaped
 
 
@@ -655,6 +658,10 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
     code = next((r.error_code for r in runs if r.status == "not_covered"), None)
     if status == "not_covered" and code is None:
         code = "deferred_feature"
+    if offered is None and status == "not_covered":
+        model = policy.get_model(t.ctx.manifest)
+        refused = next((r for r in runs if r.error_code == code and r.ir is not None), None)
+        offered = refused and unit_guard.offer(code, model, policy.allowed_members(model, t.ctx.user), refused.ir)
     card = _status_card(sq, status, code, None, side_status=side_status, partial=partial,
                         offered_alternative=offered,
                         verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
