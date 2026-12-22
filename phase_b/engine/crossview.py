@@ -43,6 +43,7 @@ from phase_b.engine import calc, deferred, rls
 from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
 from phase_b.engine.cube.engine import EngineRefusal
+from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy
@@ -659,7 +660,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     perm = list(range(len(rows)))
     rank_n: dict[int, int] = {}
     if rank is not None:
-        perm, rank_n = _rank(rows, rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
+        perm, rank_n = rank_rows(rows, rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
         columns = [*columns, "rank"]
     perm = _order(rows, perm, order_cols)
     res.columns = columns
@@ -719,40 +720,11 @@ def _order_columns(sides, idx, names, columns, key_at) -> list[tuple[int, bool]]
     return found or []
 
 
-def _sorted_nulls_last(rows, perm: list[int], at: int, desc: bool) -> list[int]:
-    present = [j for j in perm if rows[j][at] is not None]
-    present.sort(key=lambda j: rows[j][at], reverse=desc)          # stable, also with reverse
-    return present + [j for j in perm if rows[j][at] is None]
-
-
 def _order(rows, perm: list[int], order_cols: list[tuple[int, bool]]) -> list[int]:
     """Stable sorts from the last order key to the first; NULLs last in both directions."""
     for at, desc in reversed(order_cols):
         perm = _sorted_nulls_last(rows, perm, at, desc)
     return perm
-
-
-def _rank(rows, at: int, rank, part: list[int]) -> tuple[list[int], dict[int, int]]:
-    """Rank on a stitched result (7A.5 step 5: only when the sides are stitched in SQL and the result is
-    complete): RANK / DENSE_RANK / ROW_NUMBER over the partition, NULLs last, rows with rank <= n kept.
-    Returns the kept row indices (ordered by rank) and the rank of each."""
-    groups: dict[tuple, list[int]] = {}
-    for j, r in enumerate(rows):
-        groups.setdefault(tuple(r[k] for k in part), []).append(j)
-    kept: list[int] = []
-    rank_n: dict[int, int] = {}
-    for grp in groups.values():
-        ordered = _sorted_nulls_last(rows, grp, at, rank.direction == "desc")
-        prev, rk, dense = object(), 0, 0
-        for pos, j in enumerate(ordered, 1):
-            if rows[j][at] != prev or rank.rank_mode == "row_number":
-                rk, dense, prev = pos, dense + 1, rows[j][at]
-            n = {"rank": rk, "dense_rank": dense, "row_number": pos}[rank.rank_mode]
-            if n <= rank.n:
-                kept.append(j)
-                rank_n[j] = n
-    kept.sort(key=lambda j: rank_n[j])
-    return kept, rank_n
 
 
 # ================================================================ Python merge (7A.5 step 4)
