@@ -62,6 +62,7 @@ class ClarifyState(Contract):
     expires_at: datetime
     route: Literal["data", "why"] = "data"   # the card's route on resume; an old row without it is a data card
     paused_card: PlannedSubQuestion | None = None   # a comparison that waits for its baseline (an option label)
+    notes: dict[str, str] = {}      # disclosure labels of B4 choices, still to be shown after the resume (ASK-3)
 
 
 class ClarifyAnswer(Contract):
@@ -96,6 +97,7 @@ class ResumeResult(Contract):
     option_label: str | None = None        # run_option: the label of the picked option
     paused_card: PlannedSubQuestion | None = None
     route: Literal["data", "why"] = "data"
+    notes: dict[str, str] = {}
 
 
 # ---------- helpers ----------
@@ -132,7 +134,7 @@ def _sha(text: str) -> str:
 def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
                 paused_ir: IRv1 | None, options: list[ClarifyOption], now: datetime,
                 question_span: str | None = None, route: Literal["data", "why"] = "data",
-                paused_card: PlannedSubQuestion | None = None) -> str:
+                paused_card: PlannedSubQuestion | None = None, notes: dict[str, str] | None = None) -> str:
     """Store a paused card; return its clarify_state_id (random, unguessable)."""
     now = _aware(now)
     labels = [o.label for o in options]
@@ -144,6 +146,7 @@ def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
         turn_id=turn_id, sub_question_id=sub_question_id, paused_ir=paused_ir,
         options=list(options), model_version=ctx.model_version, policy_hash=_policy_hash(ctx),
         user_id=ctx.user.user_id, question_span=question_span, route=route, paused_card=paused_card,
+        notes=notes or {},
         expires_at=now + timedelta(minutes=LIMITS.clarify_ttl_minutes))
     state_id = secrets.token_urlsafe(STATE_ID_BYTES)
     with connect.tenant_scope(conn, ctx.tenant_id):
@@ -253,7 +256,8 @@ def _resume(conn, ctx: LoadedContext, clarify_state_id: str, answer: ClarifyAnsw
             return ResumeResult(outcome="error", code="invalid_option_patch",
                                 option_index=index, **base)
         return ResumeResult(outcome="run_option", ir=ir, option_index=index,
-                            option_label=state.options[index].label, paused_card=state.paused_card, **base)
+                            option_label=state.options[index].label, paused_card=state.paused_card,
+                            notes=state.notes, **base)
 
 
 # ---------- detector: role-playing tie (spec 3.1 B5) ----------

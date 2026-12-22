@@ -105,6 +105,12 @@ class Limits:
     # spec 9.1: rows of a run in the B12 prompt (headline row + key rows); step 4e, owner to confirm
     narrative_prompt_rows: int = 3
     max_facts_per_card: int = 60          # TXT-4: facts given to the writer; provisional, owner to confirm
+    # TXT-15: "half", "twice" and "more than N" are right within this part of the stated amount (half: 0.45 to 0.55);
+    # provisional, owner to confirm
+    comparison_tolerance: float = 0.10
+    # a longer text is refused before it is checked: the check runs on the event loop; provisional, owner to confirm
+    max_checked_text_chars: int = 3000
+    check_words_before_chars: int = 200     # how far before a number its words are read
     distinct_values_limit: int = 100
     # spec 5.2
     max_approved_examples: int = 3
@@ -129,7 +135,10 @@ class Limits:
     catalog_search_k: int = 20
     tool_term_max_chars: int = 200
     catalog_max_results: int = 10
-    b4_pack_definitions_max: int = 20  # measure definitions put into the B4 user prompt
+    # ASK-6: size of the context pack with its measure definitions in the B4 user prompt; provisional, owner to
+    # confirm. Tokens are estimated from the length of the JSON.
+    context_max_tokens: int = 8000
+    chars_per_token: int = 4
     # provisional; re-calibrated on the real client model in Step 7
     small_catalog_max_members: int = 120
     not_covered_min_cosine: float = 0.70

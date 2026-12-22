@@ -127,15 +127,26 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
     else:
         chosen = set(order)
 
+    values = [asdict(h) for h in
+              s2.scan(conn, tenant_id, version, norm.text, norm.code_tokens, model, user)]
     added, views = _hop(model, chosen, allowed, allowed_views)
+    # ASK-6: a found dimension (a search hit or a value hit) brings the measures of all its views
+    found = [m for m in order if kinds.get(m, ("",))[0] in ("dimension", "time_dimension")]
+    found += [v["dimension_id"] for v in values]
+    of_view = {v["name"]: v.get("measures", []) for v in _views(model)}
+    for view in dict.fromkeys(v for d in found for v in mviews.get(d, [])):
+        for m in of_view[view]:
+            if view in mviews.get(m, []) and m not in chosen and m not in added:
+                added[m] = ("measure", view)
+                if view not in views:
+                    views.append(view)
     members = [PackMember(member_id=m, kind=kinds.get(m, ("member", None))[0],
                           view=kinds.get(m, ("member", None))[1],
                           score=scores.get(m, 0.0), sources=sources[m]) for m in order]
-    members += [PackMember(member_id=m, kind=k, view=v, score=0.0, sources=["hop"])
-                for m, (k, v) in sorted(added.items())]
+    members += [PackMember(member_id=m, kind=k, view=v, score=0.0,
+                           sources=["dimension" if k == "measure" else "hop"])
+                for m, (k, v) in sorted(added.items(), key=lambda x: (x[1][0] == "measure", x[0]))]
 
-    values = [asdict(h) for h in
-              s2.scan(conn, tenant_id, version, norm.text, norm.code_tokens, model, user)]
     examples = s3.search(conn, tenant_id, version, qvec, model, user, LIMITS.max_approved_examples)
     return ContextPack(members=members, values=values, examples=examples, views=views,
                        whole_catalog=whole, top_cosine=top_cosine, signals=signals)

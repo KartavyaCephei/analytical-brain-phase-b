@@ -461,3 +461,22 @@ def test_the_limit_cuts_after_the_order_and_keeps_the_ids():
     assert facts(cats(*THREE), limit=3) == everything[:3]
     assert [f.kind for f in everything[:3]] == ["total", "largest", "smallest"]
     assert LIMITS.max_facts_per_card > 0
+
+
+# ---------- the change over the whole trend ----------
+def overall(found):
+    return [(f.value, f.period, f.subject) for f in found if f.kind == "diff" and f.label == "first to last bucket"]
+
+
+def test_overall_change_uses_the_first_and_the_last_complete_bucket():
+    assert overall(facts(series(D(10), D(25), D(5)))) == [(D(-5), YEAR, ())]
+    assert overall(facts(series(D(10), D(25), D(30), partial=["2030-03-01"]))) == [(D(15), (YEAR[0], FEB[1]), ())]
+    assert overall(facts(series(D(10), D(25), None, no_data=["2030-03-01"]))) == [(D(15), (YEAR[0], FEB[1]), ())]
+
+
+def test_no_overall_change_without_two_complete_buckets_or_on_a_cut_result():
+    assert overall(facts(series(D(10), D(25), partial=["2030-02-01"]))) == []
+    assert overall(facts(series(D(10), D(25), D(5), partial=["2030-01-01", "2030-03-01"]))) == []
+    cut = series(D(10), D(25), D(5))
+    cut.run = cut.run.model_copy(update={"rows_meta": RowsMeta(row_count=3, truncated=True, grand_total=None)})
+    assert overall(facts(cut)) == []

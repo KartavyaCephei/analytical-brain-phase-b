@@ -12,8 +12,10 @@ from phase_b.contracts.s1_ext import LocaleConfig
 from phase_b.flow.b12_narrate import narrate_card, summarize_turn
 from phase_b.llm.cost import CountingLLM
 from phase_b.flow.b10_shape import split_derived_key
-from phase_b.flow.b13_check import check_card
+from phase_b.flow.b13_check import CheckResult, check_card, check_text
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.facts import build_facts
+from phase_b.flow.name_guard import protected_names, raw_names
 from phase_b.flow.steps import Narration, ShapedRun
 from phase_b.index import policy
 
@@ -47,13 +49,39 @@ def _locale_of(ctx: LoadedContext) -> LocaleConfig:
     return policy.get_model(ctx.manifest).tenant.locale
 
 
-def _check_result(text: str, sources: list[ShapedRun], locale: LocaleConfig):
-    """The full B13 result (ok + failures): B12 logs the failure codes of a rejected attempt."""
-    return check_card(text, sources, locale=locale, units=_derived_units(sources))
+_NUMBER_REASONS = {"number_not_in_facts", "number_of_another_fact"}
 
 
-def _check_text(text: str, sources: list[ShapedRun], locale: LocaleConfig) -> bool:
-    return _check_result(text, sources, locale).ok
+def _check_result(text: str, sources: list[ShapedRun], ctx: LoadedContext) -> CheckResult:
+    """The full B13 result (ok + failures): B12 logs the failure codes of a rejected attempt.
+
+    A result with described columns is checked against its typed facts, also when it has none: then no number is right
+    (for example two currencies). Results without columns (the steps of a "why" card) keep the check of v1.0. A text over
+    both kinds (the turn summary) needs each sentence to pass one of the two."""
+    locale = _locale_of(ctx)
+    described = [s for s in sources if s.columns]
+    if not described:
+        return check_card(text, sources, locale=locale, units=_derived_units(sources))
+    others = [s for s in sources if not s.columns and (s.rows or s.run.derived_metrics)]
+    info = policy.get_model(ctx.manifest)
+    facts, subjects = [], set()
+    for card in dict.fromkeys(s.run.sub_question_id for s in described):        # the limit is per card
+        facts += build_facts(info, [s for s in described if s.run.sub_question_id == card], limit=LIMITS.max_facts_per_card)
+    for s in described:
+        subjects |= {(c.name, str(row[c.key])) for c in s.columns if c.kind == "dimension" for row in s.rows
+                     if row.get(c.key) is not None}
+    # until the question itself reaches this step (Task 11), its Top N is read from the query plan
+    top_n = {s.run.ir.rank.n for s in described if s.run.ir is not None and s.run.ir.rank is not None}
+    result = check_text(text, facts, locale=locale, names=protected_names(info, described, "", ctx.user),
+                        top_n=top_n, raw_names=raw_names(info), subjects=subjects)
+    if not others or result.ok:
+        return result
+    units = _derived_units(others)
+    # only a sentence whose number is not in the facts can be about the other kind
+    right = {i for i in {f.sentence for f in result.failures if f.reason in _NUMBER_REASONS}
+             if check_card(text[slice(*result.sentences[i])], others, locale=locale, units=units).ok}
+    left = [f for f in result.failures if f.reason == "raw_name" or f.sentence not in right]
+    return CheckResult(not left, left, result.sentences)
 
 
 class B13NumberCheck:
@@ -63,7 +91,7 @@ class B13NumberCheck:
               shaped: Mapping[str, ShapedRun]) -> bool:
         if narrative is None:
             return True
-        return _check_text(narrative, _sources(runs, shaped), _locale_of(ctx))
+        return _check_result(narrative, _sources(runs, shaped), ctx).ok
 
 
 class TurnSummarizer:
@@ -96,12 +124,11 @@ class B12Narrate:
 
     async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun],
                       shaped: Mapping[str, ShapedRun]) -> Narration:
-        locale = _locale_of(ctx)
         kind = "empty" if card.status == "empty" else _KIND.get(card.route, card.route)
         like = SimpleNamespace(kind=kind, runs=_sources(runs, shaped),
                                visuals=list(card.kpi_cards) + list(card.charts), definitions={})
         llm = CountingLLM(self._llm)
-        res = await narrate_card(like, ctx, llm, lambda text, srcs: _check_result(text, list(srcs), locale),
+        res = await narrate_card(like, ctx, llm, lambda text, srcs: _check_result(text, list(srcs), ctx),
                                  limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=llm.tokens_in,
                          tokens_out=llm.tokens_out, cost_usd=llm.cost_usd,

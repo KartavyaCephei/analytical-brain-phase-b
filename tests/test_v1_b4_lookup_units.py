@@ -90,13 +90,14 @@ def test_user_prompt_has_measure_definitions_and_no_expression_text():
     assert "expression" not in up and "sql" not in up.lower()
 
 
-def test_definitions_are_capped_by_config():
-    assert LIMITS.b4_pack_definitions_max == 20
+def test_definitions_are_left_out_before_members_when_the_context_is_full():       # ASK-6: a limit in tokens
     import dataclasses
     from phase_b.config import LIMITS as L
-    members = [PackMember(member_id="events_a.measure_a", kind="measure", view="view_a")] * 3
+    members = [PackMember(member_id="events_a.measure_a", kind="measure", view="view_a")]
     ctx = _dummy_ctx()
-    small = dataclasses.replace(L, b4_pack_definitions_max=0)
+    full = b4_plan._user_prompt("q", ContextPack(members=members), ctx)
+    size = len(full.split("<context_data>")[1].split("</context_data>")[0])
+    small = dataclasses.replace(L, context_max_tokens=(size - 1) // L.chars_per_token)      # a little too small for all
     orig = b4_plan.LIMITS
     b4_plan.LIMITS = small
     try:

@@ -20,6 +20,7 @@ TEXTS = {
     "all_time_default": "No date was given, so all time was used",
     "default_filters": "Default filters applied: {v}",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
+    "default_measure": "Your words fit more than one measure, so the approved default was used: {v}",
 }
 # REQ-2: the sentence of each refusal code, from the capability table
 NOT_SUPPORTED = capabilities.SENTENCES

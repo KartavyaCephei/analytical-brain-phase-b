@@ -1,6 +1,7 @@
 """B4 ambiguity check (pure: no DB, no LLM). When the question's measure term matches measures in
-2 or more views, or 2 or more measures of different units, and no word picks one, the planner
-must ask (route clarify) instead of silently choosing.
+2 or more views, or 2 or more measures of different units, and no word picks one, the measure is
+taken from the business line of the conversation or from the approved default, or the user is asked
+(route clarify); it is never chosen silently by the planner (ASK-1 to ASK-5, `choose`).
 
 Algorithm (tokens = lower-case \\w+ words; phrases of a measure = name, label, synonyms):
  a. core terms = the longest phrases (by token count) of any allowed measure found in the question
@@ -10,7 +11,7 @@ Algorithm (tokens = lower-case \\w+ words; phrases of a measure = name, label, s
     of some, not all, candidates; keep the candidates with the largest |D & vocab|;
  d. exact holders = kept candidates with a phrase equal to a core term;
  e. ambiguous when no single view holds all kept candidates; else, with one common view,
-    ambiguous when there is no exact holder and the kept candidates have 2 or more units.
+    ambiguous unless exactly one kept candidate is an exact holder.
 Limits: it is lexical only (no stemming, no meaning); it only acts on a plan with one sub-question,
 one data query plan and one measure.
 """
@@ -18,10 +19,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import ClarifyOption, PlanOutput
+from phase_b.flow.disclosures import NOTE
 from phase_b.flow.naming import display_name, unique_names
 from phase_b.index import policy
 
@@ -98,10 +101,9 @@ def detect(info, user, question: str) -> Ambiguity:
         common &= set(mviews[m])
     if not common:
         return Ambiguity(True, kept, views, "measures in several views", core=sorted(core))
-    units = {unit_of(info, m) for m in kept}
-    if not exact and len(units) >= 2:
-        return Ambiguity(True, kept, views, "measures with different units", core=sorted(core))
-    return Ambiguity(False, kept, views, "one view and one kind", exact[0] if exact else kept[0])
+    if len(exact) != 1:
+        return Ambiguity(True, kept, views, "several measures in one view", core=sorted(core))
+    return Ambiguity(False, kept, views, "one measure named exactly", exact[0])
 
 
 def _label(info, mid: str, view: str) -> str:
@@ -149,8 +151,48 @@ def _option_ir(info, mviews, ir: IRv1, old: str, cand: str) -> dict | None:
     return doc
 
 
-def apply(plan: PlanOutput, question: str, ctx) -> PlanOutput:
-    """Turn a one-measure data plan into a clarify card when the measure term is ambiguous."""
+@dataclass
+class Choice:
+    kind: Literal["use", "ask"]
+    member: str | None = None
+    reason: str = ""
+    view: str | None = None     # "use": the business line that decided it
+
+
+def choose(info, user, matches: list[str], *, session_view: str | None, mode: str) -> Choice:
+    """One of `matches`, the measures that the words of the question leave, or ask. Order: the business line of the
+    conversation, then the approved default (`default_kpis`; those of the default view first). A match the user
+    may not see does not count. `always_ask` asks whenever 2 or more are left."""
+    seen = policy.member_views(info, user)
+    matches = [m for m in matches if m in seen]
+    if len(matches) == 1:
+        return Choice("use", matches[0], "one_match")
+    if mode == "always_ask":
+        return Choice("ask", reason="always_ask")
+    views = list(info.views)
+    if session_view is not None:
+        here = [m for m in matches if session_view in seen[m]]
+        if len(here) == 1:
+            return Choice("use", here[0], "conversation", session_view)
+        if here:
+            matches, views = here, [session_view]
+
+    def defaults(names: list[str]) -> dict[str, str]:           # measure -> the first view that names it
+        return {m: v for v in reversed(names) for m in info.views[v].ext.default_kpis
+                if m in matches and v in seen[m]}
+
+    first = info.tenant.default_view
+    found = (defaults([first]) if first in views else {}) or defaults(views)
+    if len(found) == 1:
+        [(member, view)] = found.items()
+        return Choice("use", member, "default", view)
+    return Choice("ask", reason="several_defaults" if found else "no_default")
+
+
+def apply(plan: PlanOutput, question: str, ctx, *, session_view: str | None = None,
+          notes: dict[str, dict[str, str]] | None = None) -> PlanOutput:
+    """When the measure term of a one-measure data plan is ambiguous: plan the measure that `choose` gives, or
+    turn the plan into a clarify card. A used default is reported in `notes` (per sub-question id)."""
     if len(plan.sub_questions) != 1:
         return plan
     sq = plan.sub_questions[0]
@@ -168,16 +210,30 @@ def apply(plan: PlanOutput, question: str, ctx) -> PlanOutput:
     def closeness(m: str) -> int:
         return min((len(p) for p in phrases(info, m) if any(contains(p, c) for c in res.core)), default=1_000)
 
-    docs = [(cand, doc) for cand in sorted(res.candidates, key=closeness)
-            if (doc := _option_ir(info, mviews, ir, old, cand)) is not None]
-    docs = docs[:LIMITS.max_planned_queries_per_card]
+    ordered = sorted(res.candidates, key=closeness)
+    docs = {cand: doc for cand in ordered if (doc := _option_ir(info, mviews, ir, old, cand)) is not None}
     if len(docs) < 2:
         return plan
-    # option labels must be unique: two measures of one view with one label also get their own names
-    labels = unique_names([(_label(info, cand, doc["view"]), None, cand) for cand, doc in docs])
-    options = [ClarifyOption(label=label, ir_patch=doc) for label, (_, doc) in zip(labels, docs)]
-    new_sq = sq.model_copy(update=dict(
-        route="clarify", query_plans=[], purposes=[], combine=None,
-        clarify_question=CLARIFY_QUESTION, clarify_options=options))
+    # only a measure that can carry the rest of the plan is chosen
+    choice = choose(info, ctx.user, list(docs), session_view=session_view, mode=info.tenant.ambiguity_mode)
+    if choice.kind == "use":
+        if choice.view is not None:         # run it in the deciding line, when that view can carry the plan
+            there = _option_ir(info, mviews, ir.model_copy(update={"view": choice.view}), old, choice.member)
+            docs[choice.member] = there or docs[choice.member]
+        if choice.reason == "default" and notes is not None:
+            # the card names the choice and every other visible match
+            names = dict(zip(ordered, unique_names(
+                [(_label(info, m, docs[m]["view"] if m in docs else mviews[m][0]), None, m) for m in ordered])))
+            others = ", ".join(names[m] for m in ordered if m != choice.member)
+            notes[sq.sub_question_id] = {f"{NOTE}default_measure": f"{names[choice.member]}. Other choices: {others}"}
+        new_sq = sq.model_copy(update=dict(query_plans=[IRv1.model_validate(docs[choice.member])]))
+    else:
+        cut = list(docs.items())[:LIMITS.max_planned_queries_per_card]
+        # option labels must be unique: two measures of one view with one label also get their own names
+        labels = unique_names([(_label(info, cand, doc["view"]), None, cand) for cand, doc in cut])
+        options = [ClarifyOption(label=label, ir_patch=doc) for label, (_, doc) in zip(labels, cut)]
+        new_sq = sq.model_copy(update=dict(
+            route="clarify", query_plans=[], purposes=[], combine=None,
+            clarify_question=CLARIFY_QUESTION, clarify_options=options))
     return PlanOutput.model_validate(plan.model_copy(update=dict(
         sub_questions=[new_sq])).model_dump())

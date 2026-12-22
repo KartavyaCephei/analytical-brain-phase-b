@@ -30,6 +30,7 @@ FactKind = Literal["value", "total", "share", "rank", "gap_to_next", "diff", "pc
 
 # TXT-4: the order in which facts fill the limit
 _ASKED, _TOTAL, _EXTREME, _CHANGE, _OTHER = range(5)
+OVERALL = "first to last bucket"        # label: the change over a whole trend, between complete buckets only
 # engine op -> (fact kind, label). abs_diff keeps its label: it has no direction
 _OPS: dict[str, tuple[FactKind, str | None]] = {
     "diff": ("diff", None), "abs_diff": ("diff", "absolute difference"), "pct_diff": ("pct_change", None),
@@ -287,6 +288,11 @@ class _Run:
         for p in items:
             if p.row.start is not None:
                 series.setdefault(p.row.series, []).append(p)
+        if len(series) == 1:                    # one line only: the change over the whole of it
+            whole = sorted((p for p in items if p.row.start is not None and not p.row.partial), key=lambda p: p.row.start)
+            if len(whole) > 1:
+                self._add(_CHANGE, "diff", whole[-1].value - whole[0].value, self._difference_unit(column), column.name,
+                          period=(whole[0].period[0], whole[-1].period[1]), side=column.side, label=OVERALL)
         changes = []
         for points in series.values():
             points.sort(key=lambda p: p.row.start)

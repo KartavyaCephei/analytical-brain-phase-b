@@ -63,7 +63,7 @@ def _calls():
 
 def test_product_code_sites_are_in_vocabulary():
     raises = re.compile(r"Refus|Violation|^_error$|^_refuse$|^_fail$|^_not_covered$")   # a new refusal class counts too
-    not_codes = {"time_zone", "side_status"}                # details that stand next to a code
+    not_codes = {"time_zone", "side_status", "always_ask"}                # details that stand next to a code
     missing = []
     for path, node, name in _calls():
         candidates = []

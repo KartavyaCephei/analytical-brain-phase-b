@@ -211,6 +211,7 @@ class _Turn:
     shaped: dict[str, ShapedRun] = field(default_factory=dict)      # all cards, rows in memory for this turn only
     bases: dict[str, b6_resolve.ResolvedIR] = field(default_factory=dict)      # card with one plan -> what a follow-up starts from
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
+    choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -474,11 +475,11 @@ def _detect(conn, live: LiveLookup, ctx: LoadedContext, sq: PlannedSubQuestion, 
 
 def _write_clarify(conn, ctx: LoadedContext, turn_id: str, sq: PlannedSubQuestion, paused_ir: IRv1 | None,
                    options: list[ClarifyOption], now: datetime,
-                   paused_card: PlannedSubQuestion | None = None) -> str:
+                   paused_card: PlannedSubQuestion | None = None, notes: dict[str, str] | None = None) -> str:
     return b5_clarify.write_state(conn, ctx, turn_id=turn_id, sub_question_id=sq.sub_question_id,
                                   paused_ir=paused_ir, options=options, now=now,
                                   question_span=sq.question_span,
-                                  route="why" if sq.route == "why" else "data", paused_card=paused_card)
+                                  route="why" if sq.route == "why" else "data", paused_card=paused_card, notes=notes)
 
 
 # ================================================================ one card
@@ -558,7 +559,8 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         code = next(c for o in outs for c in o.codes)
         await t.span("b6_values_refused", sub_question_id=sq.sub_question_id, error_code=code)
         return _status_card(sq, "not_covered", f"deferred_feature:value_resolution_{code}"), []
-    plan_notes = {i: {**notes.dropped_note(o.dropped_given, sq.question_span), **notes.default_notes_of(r)}
+    chosen = t.choice_notes.get(sq.sub_question_id, {})
+    plan_notes = {i: {**chosen, **notes.dropped_note(o.dropped_given, sq.question_span), **notes.default_notes_of(r)}
                   for i, (o, r) in enumerate(zip(outs, resolved))}
     empties = {i for i, o in enumerate(outs) if o.kind == "empty"}
     if empties:
@@ -592,7 +594,7 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
     if refused is not None:
         return refused, []
     if options:
-        sid = await t.db(_write_clarify, t.ctx, t.turn_id, sq, irs[0], list(options), t.now)
+        sid = await t.db(_write_clarify, t.ctx, t.turn_id, sq, irs[0], list(options), t.now, notes=chosen)
         return _card(sq.sub_question_id, sq.question_span, sq.route, "clarify", clarify_state_id=sid,
                      clarify_question=question, clarify_options=list(options)), []
     if vr.status != "ok":       # B7 returns clarify only for route clarify (b7_validate): fail closed
@@ -853,6 +855,7 @@ async def _plan(t: _Turn, question: str, steps_ms: dict, *, session_ir_active: b
     started = time.monotonic()
     tools = make_tools(deps.store_connect, ctx, t.live, deps.embed_fn)
     res = await b4_plan.plan(question, pack, ctx, deps.llm, tools)
+    t.choice_notes = res.notes
     steps_ms["b4"] = int((time.monotonic() - started) * 1000)
     await t.span("b4", status=res.status, error_code=res.error_code, ms=steps_ms["b4"])
     return res, None
@@ -1040,6 +1043,7 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
         return await finish([_status_card(sq, "not_covered", "deferred_feature:target_baseline")])
     if res.paused_card is not None:       # the picked side is the baseline of the whole paused comparison
         sq = plan_build.with_baseline(res.paused_card, res.option_label, policy.get_model(ctx.manifest))
+    t.choice_notes = {sq_id: res.notes}
     t0 = time.monotonic()
     card, runs = await _card_fn(t, detect=False, clarify_base=paused)(sq, 0)
     steps_ms["cards"] = int((time.monotonic() - t0) * 1000)

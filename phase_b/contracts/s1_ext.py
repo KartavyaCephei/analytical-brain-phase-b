@@ -98,6 +98,8 @@ class TenantExt(Contract):
     min_group_size: int = 1
     default_view: str | None = None
     stale_after_hours: int = 48
+    # ASK-4: a word that fits several measures takes the approved default, or the user is always asked
+    ambiguity_mode: Literal["use_default", "always_ask"] = "use_default"
     roles: list[Role]
     row_grants: list[RowGrant]
 
