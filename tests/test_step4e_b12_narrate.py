@@ -65,6 +65,11 @@ def test_no_call_when_no_run_has_rows_to_narrate(w):
     assert llm.calls == [] and r.llm_calls == 0 and r.narrative is None
 
 
+def _shown(member_id: str) -> str:
+    """The business name that a user sees for an id without a synonym (v1.1 NAM)."""
+    return member_id.split(":")[-1].split(".")[-1].replace("_", " ").capitalize()
+
+
 def test_catalog_overview_makes_no_call_and_code_writes_the_text_from_the_allowlist(wb):
     """Spec 7.6 (line 470): "1 per card (B12; none for `empty`, `catalog_overview`,
     `distinct_values`, acknowledgment)". The text is built by code from the allowed views and
@@ -73,9 +78,10 @@ def test_catalog_overview_makes_no_call_and_code_writes_the_text_from_the_allowl
     r = f.narrate(f.card("catalog_overview"), wb, llm)
     assert llm.calls == [] and r.llm_calls == 0 and r.narrative_notice is None
     assert r.narrative and "LLM text" not in r.narrative
-    assert wb.view_name in r.narrative
-    assert wb.other_measure.split(".", 1)[1] in r.narrative
+    assert _shown(wb.view_name) in r.narrative
+    assert _shown(wb.other_measure) in r.narrative
     assert wb.measure_name not in r.narrative and wb.dim_name not in r.narrative  # blocked
+    assert not any(_shown(n).lower() in r.narrative.lower() for n in (wb.measure_name, wb.dim_name))
 
 
 def test_explain_card_one_call_with_approved_definitions_as_quoted_data(wb):
@@ -220,7 +226,7 @@ def test_allowed_member_ids_become_code_built_follow_ups(w):
     r = f.narrate(_data_card(w), w, llm)
     assert len(r.follow_ups) == 3
     for member_id in _ids(w):
-        name = member_id.split(":", 1)[-1].split(".", 1)[-1]
+        name = _shown(member_id)
         assert sum(name in t for t in r.follow_ups) == 1, member_id
 
 

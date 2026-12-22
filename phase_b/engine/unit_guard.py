@@ -5,15 +5,26 @@ measures for each such column (smallest value, largest value, rows where it is b
 inside the same row security, checks them here and removes them. Text is compared without case and outer spaces."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from phase_b.contracts.ir import IRv1
+from phase_b.flow.naming import display_name
 
 Kind = Literal["currency", "unit"]
 PREFIX = "grd"
 PARTS = ("lo", "hi", "blank")
+CODES = frozenset({"mixed_currency", "mixed_unit", "unknown_currency", "unknown_unit"})
+Units = Mapping[tuple[str, str], frozenset[str]]        # (measure id, kind) -> the guard values of the whole result
+
+
+class GuardRefusal(Exception):
+    """An extra statement of a run (a share denominator, a grand total) was refused by the guard: the run is refused."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -103,12 +114,14 @@ def columns_of(info, measures: Sequence[str]) -> tuple[GuardColumn, ...]:
 
 
 def check_result(plan: GuardPlan, columns: Sequence[str], rows: Sequence[tuple]
-                 ) -> tuple[str | None, list[str], list[tuple], dict[str, tuple[str | None, ...]]]:
-    """(refusal code or None, columns and rows without the hidden ones, unit of each row by measure id)."""
+                 ) -> tuple[str | None, list[str], list[tuple], dict[str, tuple[str | None, ...]], Units]:
+    """(refusal code or None, columns and rows without the hidden ones, unit of each row by measure id, all units of
+    the result by measure id and kind)."""
     at = {c: i for i, c in enumerate(columns)}
     hidden: set[int] = set()
     code: str | None = None
     units: dict[str, tuple[str | None, ...]] = {}
+    found: dict[tuple[str, str], frozenset[str]] = {}
     for g in plan.columns:
         lo, hi, blank = (at[c] for c in g.ids())            # a missing column is an error, never "no guard"
         hidden |= {lo, hi, blank}
@@ -117,8 +130,31 @@ def check_result(plan: GuardPlan, columns: Sequence[str], rows: Sequence[tuple]
         code = code or res.code
         for m in g.measures:
             units.setdefault(m, res.row_units)              # currency first: it is what the number is shown with
+            found[(m, g.kind)] = frozenset(u for u in res.row_units if u)
     keep = [i for i in range(len(columns)) if i not in hidden]
-    return code, [columns[i] for i in keep], [tuple(r[i] for i in keep) for r in rows], units
+    return code, [columns[i] for i in keep], [tuple(r[i] for i in keep) for r in rows], units, found
+
+
+def joined_code(sides: Sequence[Units], *, one_for_all: bool) -> str | None:
+    """CUR-5 for the sides of a joined result, each already valid on its own. `one_for_all`: the sides are combined,
+    ranked or ordered by value, so all their guarded measures need one currency. Without it only a measure that is on
+    several sides needs one: the same measure twice is a comparison, also when the caller does the calculation."""
+    groups: dict[tuple[str, str | None], list[frozenset[str]]] = {}
+    for side in sides:
+        for (measure, kind), units in side.items():
+            groups.setdefault((kind, None if one_for_all else measure), []).append(units)
+    for (kind, _), found in groups.items():
+        if (one_for_all or len(found) > 1) and len(frozenset().union(*found)) > 1:
+            return f"mixed_{kind}"
+    return None
+
+
+def joined_units(sides: Sequence[Units]) -> dict[str, tuple[str, ...]]:
+    """For `shown_unit` on a joined result: each guarded measure -> the units of ALL sides (currency before unit), so
+    that a joined result shows a unit only when every guarded number in it has that unit."""
+    firsts = [{m: units for (m, _), units in reversed(list(side.items()))} for side in sides]
+    every = tuple(sorted(frozenset().union(*(u for f in firsts for u in f.values()))))
+    return {m: every for f in firsts for m in f}
 
 
 def shown_unit(row_units: dict[str, tuple[str | None, ...]], measure: str, fixed: str | None) -> str | None:
@@ -137,5 +173,5 @@ def offer(code: str | None, info, visible: set[str], ir: IRv1) -> str | None:
         mid = f"{g.dataset}.{g.column}"
         if code == f"mixed_{g.kind}" and mid in visible and info.kinds.get(mid) == "dimension" \
                 and mid in info.view_members(ir.view) and mid not in ir.dimensions:
-            return f"Show it by {g.column.replace('_', ' ')}."
+            return f"Show it by {display_name(info, mid)}."
     return None

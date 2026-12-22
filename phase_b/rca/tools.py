@@ -14,7 +14,7 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.run import QueryRun
-from phase_b.engine import calc, crossview
+from phase_b.engine import calc, crossview, unit_guard
 from phase_b.engine.cube.engine import CubeEngine
 from phase_b.flow import b6_resolve
 from phase_b.flow.b1_load import LoadedContext
@@ -122,8 +122,8 @@ def _numbers(rc: RcaContext, i: int, values: dict) -> None:
 
 def _error(rc: RcaContext, code: str | None) -> dict:
     code = code or "error"
-    if code == CAP:
-        rc.stop = CAP
+    if code == CAP or code in unit_guard.CODES:         # no more steps; the guard also refuses the card (turn.py)
+        rc.stop = code
     return {"error": code}
 
 

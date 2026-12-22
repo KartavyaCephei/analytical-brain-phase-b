@@ -115,8 +115,7 @@ class CubeEngine:
         query; `execute` checks and removes them."""
         manifest = self._manifest(ctx, user)
         ir = _rank_order_first(ir)
-        # not built: refused before any Cube request (single_view_code: what this single-view path would drop)
-        code = deferred.deferred_code(ir, manifest) or deferred.single_view_code(ir, manifest)
+        code = deferred.single_view_code(ir, manifest, self.dialect)    # not built: refused before any Cube request
         if code is not None:
             raise EngineRefusal("not_covered", code)
         try:
@@ -126,18 +125,17 @@ class CubeEngine:
             raise EngineRefusal("schema_drift", e.code, e.member) from None
         except translate.TranslateError as e:
             raise EngineRefusal("error", e.code, e.member) from None
+        if guard is not None:
+            hidden = dict.fromkeys(f"{ir.view}.{unit_guard.view_name(g.dataset, g.column, p)}"
+                                   for g in guard.columns for p in unit_guard.PARTS)
+            query = {**query, "measures": [*query["measures"], *hidden]}
         try:
             prepared = semi_additive.prepare(ir, manifest, query, self.dialect)
         except semi_additive.SemiRefusal as e:
             raise EngineRefusal("error", e.code, e.detail) from None
-        if prepared is not None:
-            return self._compile(prepared[0], ir.view, user, ctx, prepared[1])
-        if guard is None:
-            return self._compile(query, ir.view, user, ctx)
-        hidden = dict.fromkeys(f"{ir.view}.{unit_guard.view_name(g.dataset, g.column, p)}"
-                               for g in guard.columns for p in unit_guard.PARTS)
-        cq = self._compile({**query, "measures": [*query["measures"], *hidden]}, ir.view, user, ctx)
-        return dataclasses.replace(cq, guard=guard)
+        query, plan = prepared if prepared is not None else (query, None)
+        cq = self._compile(query, ir.view, user, ctx, plan)
+        return cq if guard is None else dataclasses.replace(cq, guard=guard)
 
     def guard_plan(self, ir: IRv1, user: UserContext, ctx: GatewayContext) -> unit_guard.GuardPlan | None:
         """The currency / unit guard of one IR, or None when no selected measure has a guard column."""
@@ -201,6 +199,15 @@ class CubeEngine:
             return EngineResult([], [], e.status, e.code)
         res = await self.execute(cq, ctx)
         if res.status == "ok" and len(res.rows) > n:
+            if guard is not None and guard.one_for_all:
+                # CUR-5: the rows that are cut away were compared too, so the same question without the groups needs
+                # one unit (the time grain goes in a second step: a stock measure reads other rows without it)
+                whole = await self.run(ir.model_copy(update={
+                    "dimensions": [], "time_grain": ir.time_grain if ir.dimensions else None, "rank": None,
+                    "share": None, "order_by": [(ir.measures[0], "desc")] if ir.dimensions and ir.time_grain else [],
+                    "limit": None}), user, ctx, slice_filters=slice_filters, today=today)
+                if whole.status not in ("ok", "empty"):
+                    return dataclasses.replace(whole, rows=[], columns=[])
             res = dataclasses.replace(res, rows=list(res.rows[:n]), truncated=True,
                                       row_units={m: u[:n] for m, u in res.row_units.items()})
         return res
@@ -219,14 +226,14 @@ class CubeEngine:
             days = sorted({_iso(r[-1]) for r in rows if r[-1] is not None}) if cq.semi.notes_for else []
             notes = [f"{m}: latest snapshot {d}" for d in days for m in cq.semi.notes_for]
             rows = [tuple(r[:-k]) for r in rows]
-        columns, units = list(cq.columns), {}
+        columns, units, found = list(cq.columns), {}, {}
         if cq.guard is not None:                                # cached rows pass here too
-            code, columns, rows, units = unit_guard.check_result(cq.guard, columns, rows)
+            code, columns, rows, units, found = unit_guard.check_result(cq.guard, columns, rows)
             if code is not None:                                # nothing of the result leaves, not even its columns
                 return EngineResult([], [], "not_covered", code, res.executed_sql, cq.params, res.from_cache)
         status: Status = "ok" if rows else "empty"
         return EngineResult(rows, columns, status, None, res.executed_sql, cq.params, res.from_cache, notes,
-                            row_units=units)
+                            row_units=units, guard_units=found)
 
 
 def _rank_order_first(ir: IRv1) -> IRv1:

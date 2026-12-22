@@ -347,30 +347,35 @@ class ClaudeAgentSdkTestAdapter:
         wall = time.monotonic() - start
         tool_calls = list(state.tool_calls)
 
-        if state.refused is not None:
-            raise state.refused
-        if state.failure is not None:
-            raise state.failure
+        answer = None
+        if result is not None:                  # what the call used, also for a call that fails below
+            usage = result.usage or {}
+            answer = LLMResult(output=None, tool_calls=tool_calls,
+                               input_tokens=_all_input_tokens(usage),
+                               output_tokens=usage.get("output_tokens"), wall_seconds=wall,
+                               llm_adapter=LLM_ADAPTER, llm_model=model,
+                               reported_cost_usd=result.total_cost_usd,
+                               cache_read_input_tokens=usage.get("cache_read_input_tokens"))
+        failed = state.refused or state.failure
+        if failed is not None:
+            failed.result = answer
+            raise failed
         if result is None:
             raise LLMError("adapter_error", "no result message")
         if result.is_error:
-            raise LLMError("adapter_error", f"result {result.subtype}")
-        if result.structured_output is None:
-            raise LLMError("invalid_output", "no structured output")
-        try:
-            output = output_model.model_validate(result.structured_output)
-        except ValidationError as e:
-            raise LLMError("invalid_output", str(e).splitlines()[0][:LIMITS.llm_error_detail_max_chars]) from e
+            raise LLMError("adapter_error", f"result {result.subtype}", answer)
 
-        usage = result.usage or {}
+        if result.structured_output is None:
+            raise LLMError("invalid_output", "no structured output", answer)
+        try:
+            answer.output = output_model.model_validate(result.structured_output)
+        except ValidationError as e:
+            raise LLMError("invalid_output", str(e).splitlines()[0][:LIMITS.llm_error_detail_max_chars],
+                           answer) from e
+
         log.info("llm call: adapter=%s model=%s tool_calls=%d wall=%.2fs",
                  LLM_ADAPTER, model, len(state.tool_calls), wall)
-        return LLMResult(output=output, tool_calls=tool_calls,
-                         input_tokens=_all_input_tokens(usage),
-                         output_tokens=usage.get("output_tokens"), wall_seconds=wall,
-                         llm_adapter=LLM_ADAPTER, llm_model=model,
-                         reported_cost_usd=result.total_cost_usd,
-                         cache_read_input_tokens=usage.get("cache_read_input_tokens"))
+        return answer
 
     @staticmethod
     async def _consume(query_fn: QueryFn, user_prompt: str,

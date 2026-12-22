@@ -35,11 +35,12 @@ from pydantic import ValidationError, model_validator
 from phase_b.config import LIMITS
 from phase_b.contracts.base import Contract
 from phase_b.contracts.ir import IRv1, TimeRange
-from phase_b.contracts.plan import ClarifyOption
+from phase_b.contracts.plan import ClarifyOption, PlannedSubQuestion
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.security_audit import write_event
+from phase_b.flow.naming import member_names
 from phase_b.index import policy
 
 STATE_ID_BYTES = 32                      # secrets.token_urlsafe -> 43 characters
@@ -60,6 +61,7 @@ class ClarifyState(Contract):
     question_span: str | None = None
     expires_at: datetime
     route: Literal["data", "why"] = "data"   # the card's route on resume; an old row without it is a data card
+    paused_card: PlannedSubQuestion | None = None   # a comparison that waits for its baseline (an option label)
 
 
 class ClarifyAnswer(Contract):
@@ -92,6 +94,7 @@ class ResumeResult(Contract):
     free_text: str | None = None
     option_index: int | None = None
     option_label: str | None = None        # run_option: the label of the picked option
+    paused_card: PlannedSubQuestion | None = None
     route: Literal["data", "why"] = "data"
 
 
@@ -128,7 +131,8 @@ def _sha(text: str) -> str:
 # ---------- write ----------
 def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
                 paused_ir: IRv1 | None, options: list[ClarifyOption], now: datetime,
-                question_span: str | None = None, route: Literal["data", "why"] = "data") -> str:
+                question_span: str | None = None, route: Literal["data", "why"] = "data",
+                paused_card: PlannedSubQuestion | None = None) -> str:
     """Store a paused card; return its clarify_state_id (random, unguessable)."""
     now = _aware(now)
     labels = [o.label for o in options]
@@ -139,7 +143,7 @@ def write_state(conn, ctx: LoadedContext, *, turn_id: str, sub_question_id: str,
     state = ClarifyState(
         turn_id=turn_id, sub_question_id=sub_question_id, paused_ir=paused_ir,
         options=list(options), model_version=ctx.model_version, policy_hash=_policy_hash(ctx),
-        user_id=ctx.user.user_id, question_span=question_span, route=route,
+        user_id=ctx.user.user_id, question_span=question_span, route=route, paused_card=paused_card,
         expires_at=now + timedelta(minutes=LIMITS.clarify_ttl_minutes))
     state_id = secrets.token_urlsafe(STATE_ID_BYTES)
     with connect.tenant_scope(conn, ctx.tenant_id):
@@ -249,7 +253,7 @@ def _resume(conn, ctx: LoadedContext, clarify_state_id: str, answer: ClarifyAnsw
             return ResumeResult(outcome="error", code="invalid_option_patch",
                                 option_index=index, **base)
         return ResumeResult(outcome="run_option", ir=ir, option_index=index,
-                            option_label=state.options[index].label, **base)
+                            option_label=state.options[index].label, paused_card=state.paused_card, **base)
 
 
 # ---------- detector: role-playing tie (spec 3.1 B5) ----------
@@ -313,8 +317,9 @@ def role_playing_tie(model, ir: IRv1, matches: dict[str, Iterable[str]],
         if len(primaries) == 1:
             return RoleTie(kind="primary", filter_index=i, members=roles, primary=primaries[0],
                            chosen=primaries[0], ir_patch=_filters_with(ir, i, primaries[0]))
+        names = member_names(info, roles, {d: [ir.view] for d in roles})
         return RoleTie(kind="clarify", filter_index=i, members=roles,
-                       options=[ClarifyOption(label=d, ir_patch=_filters_with(ir, i, d))
+                       options=[ClarifyOption(label=names[d], ir_patch=_filters_with(ir, i, d))
                                 for d in roles])
     return RoleTie(kind="none")
 

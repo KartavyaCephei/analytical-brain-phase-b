@@ -136,7 +136,7 @@ def test_a_raising_narrate_step_gives_an_error_span_and_the_notice():
     t = _T(narrate_raises=True)
     card = RUN(turn._narrate(t, _card(), [], {}))
     assert card.narrative_notice == turn.NOTICE_NARRATIVE_FAILED
-    assert _steps(t)["b12"]["status"] == "error" and _steps(t)["b12"]["error_code"] == "RuntimeError"
+    assert _steps(t)["b12"]["status"] == "error" and _steps(t)["b12"]["error"] == "RuntimeError"
 
 
 # ---------------------------------------------------------------- B12 says why it gave no text

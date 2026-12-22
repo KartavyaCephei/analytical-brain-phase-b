@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from phase_b.config import LIMITS
 from phase_b.contracts.run import TableSpec, VisualSpec
-from phase_b.flow.b10_shape import baseline_col, derived_key, split_derived_key
+from phase_b.flow.b10_shape import baseline_col, derived_key, period_text, split_derived_key
+from phase_b.flow.naming import split_side, unique_names
 
 if TYPE_CHECKING:  # ShapedRun is owned by flow/steps.py
     from phase_b.flow.steps import ShapedRun
@@ -162,9 +163,13 @@ def _chart_of(sr, limits) -> VisualSpec | None:
     return None
 
 
-def _kpi(sr, pr, *, series=(), suffix="", subtitle=None) -> VisualSpec:
-    title = _title(sr) + (f": {suffix}" if suffix else "")
-    return _spec("kpi_card", sr, pr, title=title, series=series, subtitle=subtitle)
+def _kpi(sr, pr, *, series=(), suffix="", subtitle=None, measure=None) -> VisualSpec:
+    column = next((c for c in sr.columns if series and c.key == series[0]), None)
+    if column is None:
+        title = _title(sr) + (f": {suffix}" if suffix else "")
+    else:                       # the column's own name and unit (a percent change has no currency)
+        title = f"{column.name} ({column.unit})" if column.unit else column.name
+    return _spec("kpi_card", sr, pr, title=title, series=series, subtitle=subtitle, measure=measure)
 
 
 def _derived_ops(sr) -> list[str]:
@@ -185,10 +190,21 @@ def _derived_cards(sr, pr) -> list[VisualSpec]:
     return out
 
 
+def _side_cards(sr, pr) -> list[VisualSpec]:
+    """One card per side total of a joined run ("a:<measure>", "b:<measure>"), each with its own period
+    when the periods differ."""
+    periods = {c.key: period_text(c.period) for c in sr.columns if split_side(c.key)[0]}
+    if len(set(periods.values())) < 2:
+        periods = {}                    # the subtitle of the run is right for every side
+    sides = [(key, *split_side(key)) for key in (sr.rows[0] if sr.rows else ())]
+    return [_kpi(sr, pr, series=[key], suffix=f"side {side}", subtitle=periods.get(key), measure=member)
+            for key, side, member in sides if side]
+
+
 def _scalar_cards(sr, with_derived: bool) -> list[VisualSpec]:
-    """Current card, baseline card for a compare, one card per derived op."""
+    """Current card (or one per side), baseline card for a compare, one card per derived op."""
     pr = _priority(sr)
-    cards = [_kpi(sr, pr)]
+    cards = _side_cards(sr, pr) or [_kpi(sr, pr)]
     if _compare(sr):
         cards.append(_kpi(sr, pr, series=[baseline_col(_measure(sr))], suffix="baseline"))
     if with_derived:
@@ -222,7 +238,7 @@ def _merge_case2(group) -> VisualSpec | None:
     return _spec(kind, first, min(_priority(s) for s in group), dimension=dim,
                  series=[_measure(s) for s in group], partial=partial,
                  run_ids=[s.run.run_id for s in group],
-                 title=" / ".join(s.measure_label for s in group)
+                 title=" / ".join(unique_names([(s.measure_label, s.run.ir.view, _measure(s)) for s in group]))
                  + (f" ({first.unit})" if first.unit else ""),
                  subtitle=" | ".join(subs))
 

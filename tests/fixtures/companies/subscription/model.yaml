@@ -1,0 +1,135 @@
+# Synthetic subscription business (v1.1 companies). No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_subscription
+description: Members of a made-up subscription service and the agreements they hold
+datasets:
+- name: agreements
+  source: {kind: table, identifier: [wh_sub, agreements]}
+  primary_key: [agreement_no]
+  fields:
+  - name: agreement_no
+    expression: {sql: agreement_no}
+    datatype: Integer
+  - name: member_no
+    expression: {sql: member_no}
+    datatype: String
+    display_name: Member number
+    description: The member who holds the agreement
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: plan_name
+    expression: {sql: plan_name}
+    datatype: String
+    display_name: Plan
+    description: Subscription plan of the agreement
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: began_on
+    expression: {sql: began_on}
+    datatype: Date
+    display_name: Start date
+    description: First day of the agreement
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: ended_on
+    expression: {sql: ended_on}
+    datatype: Date
+    display_name: End date
+    description: Last day of the agreement, blank while it is still running
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: monthly_fee
+    expression: {sql: monthly_fee}
+    datatype: Decimal
+  metrics:
+  - name: fee_total
+    expression: {sql: SUM(monthly_fee)}
+    datatype: Decimal
+    display_name: Monthly fees
+    description: Sum of the monthly fee of the agreements
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: USD}}]
+  - name: agreement_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Agreements
+    description: Number of agreements, running or ended
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: member_count
+    expression: {sql: COUNT(DISTINCT member_no)}
+    datatype: Integer
+    display_name: Members with an agreement
+    description: Number of different members, each counted once
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive}}]
+  - name: ended_count
+    expression: {sql: COUNT(ended_on)}
+    datatype: Integer
+    display_name: Ended agreements
+    description: Number of agreements that have an end date
+    extended_metadata: {desired_direction: lower_is_better}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, higher_is_better: false}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_sub, agreements]}
+      grain_keys: [agreement_no]
+      freshness_source: column_max
+      freshness_column: began_on
+- name: members
+  source: {kind: table, identifier: [wh_sub, members]}
+  primary_key: [member_no]
+  fields:
+  - name: member_no
+    expression: {sql: member_no}
+    datatype: String
+  - name: member_name
+    expression: {sql: member_name}
+    datatype: String
+    display_name: Member name
+    description: Name of the member
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: home_state
+    expression: {sql: home_state}
+    datatype: String
+    display_name: Home state
+    description: State where the member lives, blank when not given
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: joined_via
+    expression: {sql: joined_via}
+    datatype: String
+    display_name: Joined through
+    description: Way the member first signed up
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_sub, members]}}
+relationships:
+- {name: agreement_to_member, from: agreements, to: members,
+   from_columns: [member_no], to_columns: [member_no], cardinality: ManyToOne}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: en_US, decimal_places: 2, currency_symbol: "$", currency_placement: prefix}
+      calendar: {type: gregorian, fiscal_year_start_month: 1, week_start: sun, timezone: America/New_York}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: memberships
+      roles:
+      - {name: account_admin, access_scope: all_rows, can_view_sql: true}
+      - name: support_agent
+        access_scope: all_rows
+        column_blocks: [members.member_name, agreements.fee_total]
+      row_grants: []
+    views:
+    - name: memberships
+      datasets: [agreements, members]
+      measures: [agreements.fee_total, agreements.agreement_count, agreements.member_count, agreements.ended_count]
+      dimensions: [agreements.member_no, agreements.plan_name, members.member_name, members.home_state,
+                   members.joined_via]
+      time_dimensions: [agreements.began_on, agreements.ended_on]
+      ext:
+        default_time_dim: agreements.began_on
+        alternate_time_dims: [agreements.ended_on]
+        default_kpis: [agreements.member_count]

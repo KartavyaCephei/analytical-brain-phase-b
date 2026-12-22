@@ -15,6 +15,7 @@ from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR
+from phase_b.flow.naming import ColumnInfo, row_unit_columns
 
 if TYPE_CHECKING:
     from phase_b.gateway.gateway import GatewayContext
@@ -51,6 +52,13 @@ class ShapedRun:
     aux_runs: list[QueryRun] = field(default_factory=list)
     # Q13: time buckets after data_as_of (or today): kept with value None, "no data yet"; never 0, never gap-filled
     no_data_buckets: tuple[str, ...] = ()
+    columns: list[ColumnInfo] = field(default_factory=list)      # NAM-3: one per row column and derived value
+
+    def __post_init__(self):
+        # CUR-6: `unit` wins over the model's unit, also after a later dataclasses.replace (turn._single)
+        if self.columns and self.run.ir is not None:
+            object.__setattr__(self, "columns",
+                               row_unit_columns(self.columns, self.run.ir.measures[0], self.unit))
 
 
 @runtime_checkable
@@ -104,7 +112,7 @@ class SessionStore(Protocol):
     asyncio.to_thread. No LLM, no warehouse."""
     def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
                   plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
-                  response: TurnResponse) -> None: ...
+                  response: TurnResponse, bases: dict[str, ResolvedIR] | None = None) -> None: ...
 
 
 @runtime_checkable
@@ -159,7 +167,7 @@ class MemorySessionStore:
 
     def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
                   plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
-                  response: TurnResponse) -> None:
+                  response: TurnResponse, bases: dict[str, ResolvedIR] | None = None) -> None:
         self.saved.append((turn_id, response))
 
 

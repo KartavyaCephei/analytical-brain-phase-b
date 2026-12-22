@@ -79,6 +79,10 @@ class _Values:
         """Map column ids to display labels. Hidden members never get a label."""
         labels: dict[str, str] = {}
         for sr in runs:
+            if sr.columns:
+                labels.update({c.key: c.name for c in sr.columns if c.key in columns
+                               and ((m := _member_of(c.key)) is None or m in self.visible)})
+                continue
             ir = sr.run.ir
             if ir is None:
                 continue

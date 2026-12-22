@@ -1,0 +1,62 @@
+"""Made-up bank: branches, deposit accounts with one balance row per day, and a loan book. Two business lines
+(deposits, lending) share the branch. One calendar day has no balance rows. No real entities."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+SCHEMA = "wh_bank"
+FIRST_DAY = date(2025, 3, 10)
+LAST_DAY = date(2025, 3, 20)
+MISSING_DAY = date(2025, 3, 14)
+
+DDL = """
+CREATE SCHEMA wh_bank;
+CREATE TABLE wh_bank.branch_office (branch_code text PRIMARY KEY, branch_label text NOT NULL, region_name text);
+CREATE TABLE wh_bank.deposit_account (account_ref text PRIMARY KEY, product_kind text, holder_group text);
+CREATE TABLE wh_bank.daily_position (
+  account_ref text NOT NULL, position_date date NOT NULL, booking_branch text,
+  closing_balance numeric(14,2) NOT NULL, PRIMARY KEY (account_ref, position_date));
+CREATE TABLE wh_bank.loan_book (
+  loan_ref text PRIMARY KEY, booking_branch text, paid_out_on date NOT NULL, principal numeric(14,2),
+  loan_purpose text);
+"""
+
+USERS = {
+    "all": (["treasury"], {}),
+    "branch_officer": (["branch_officer"], {"branch": ["BR-SUED"]}),
+}
+
+BRANCHES = [("BR-NORD", "Kontor Nordtor", "Seeland"),
+            ("BR-SUED", "Kontor Suedpark", "Bergland"),
+            ("BR-HAFEN", "Kontor Hafenkai", None)]
+
+# account, product, holder group, booking branch (the last account has no branch), start balance
+ACCOUNTS = [("AC-01", "current", "private", "BR-NORD", 1200),
+            ("AC-02", "savings", "private", "BR-NORD", 8400),
+            ("AC-03", "current", "business", "BR-SUED", 3100),
+            ("AC-04", "savings", None, "BR-SUED", 5600),
+            ("AC-05", None, "private", "BR-SUED", -250),
+            ("AC-06", "term", "business", "BR-HAFEN", 20000),
+            ("AC-07", "current", "private", "BR-HAFEN", 640),
+            ("AC-08", "savings", "private", None, 990)]
+
+
+def days() -> list[date]:
+    every = (FIRST_DAY + timedelta(days=i) for i in range((LAST_DAY - FIRST_DAY).days + 1))
+    return [d for d in every if d != MISSING_DAY]
+
+
+def rows() -> dict[str, list[tuple]]:
+    positions = [(ref, d, branch, start + 17 * n * (d - FIRST_DAY).days)
+                 for n, (ref, _, _, branch, start) in enumerate(ACCOUNTS, start=1) for d in days()]
+    loans = [("LN-01", "BR-NORD", date(2024, 5, 6), 15000, "vehicle"),
+             ("LN-02", "BR-NORD", date(2024, 9, 17), 82000, "home"),
+             ("LN-03", "BR-SUED", date(2024, 11, 2), 4000, None),
+             ("LN-04", "BR-SUED", date(2025, 1, 21), 26500, "vehicle"),
+             ("LN-05", "BR-SUED", date(2025, 2, 3), None, "home"),
+             ("LN-06", "BR-HAFEN", date(2025, 2, 14), 120000, "business"),
+             ("LN-07", None, date(2025, 3, 1), 7000, "home")]
+    return {"branch_office": BRANCHES,
+            "deposit_account": [a[:3] for a in ACCOUNTS],
+            "daily_position": positions,
+            "loan_book": loans}

@@ -21,12 +21,14 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import Filter
 from phase_b.contracts.plan import DistinctValuesRequest
 from phase_b.contracts.response import AnswerCard
-from phase_b.contracts.run import QueryRun, RowsMeta, TableSpec
+from phase_b.contracts.run import QueryRun, RowsMeta, TableSpec, VisualData
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
+from phase_b.engine import capabilities
 from phase_b.flow import security_audit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import definition as _definition
+from phase_b.flow.naming import display_name, member_names
 from phase_b.index import policy
 
 ACKNOWLEDGE_TEXT = "You are welcome. Ask another question about your data when you are ready."
@@ -86,8 +88,10 @@ def catalog_overview(ctx: LoadedContext, *, sub_question_id: str = "sq_1",
             continue
         measures = [m for m in view.measures
                     if info.kinds.get(m) == "measure" and name in mviews.get(m, [])]
-        tables.append(TableSpec(run_id=f"{sub_question_id}_catalog_{name}", title=name,
-                                columns=measures, truncated=False, grand_total=None))
+        title = display_name(info, policy.view_member_id(name))
+        labels = VisualData(columns=measures, rows=[], column_labels=member_names(info, measures, mviews))
+        tables.append(TableSpec(run_id=f"{sub_question_id}_catalog_{name}", title=title,
+                                columns=measures, truncated=False, grand_total=None, data=labels))
     return _card("catalog_overview", "ok", sub_question_id, question_span, tables=tables)
 
 
@@ -115,14 +119,14 @@ def explain_definitions(ctx: LoadedContext, members: Sequence[str]) -> list[dict
     return out
 
 
-def _definition_text(d: dict) -> str:
-    parts = [f"{d['name']}: {d['description'] or 'no description'}."]
+def _definition_text(d: dict, names: dict[str, str]) -> str:
+    parts = [f"{names[d['name']]}: {d['description'] or 'no description'}."]
     if d["unit"]:
         parts.append(f"Unit: {d['unit']}.")
     if d["additivity"]:
         parts.append(f"Additivity: {d['additivity']}.")
     if d["dimensions"]:
-        parts.append("Dimensions: " + ", ".join(d["dimensions"]) + ".")
+        parts.append("Dimensions: " + ", ".join(names[m] for m in d["dimensions"]) + ".")
     return " ".join(parts)
 
 
@@ -137,8 +141,11 @@ def explain(ctx: LoadedContext, members: Sequence[str], *, sub_question_id: str 
     if not defs:
         return _card("explain", "not_covered", sub_question_id, question_span,
                      narrative=NO_DEFINITION_TEXT, not_covered_reason="no_matching_member")
+    info = policy.get_model(ctx.manifest)
+    names = member_names(info, [m for d in defs for m in (d["name"], *d["dimensions"])],
+                         policy.member_views(info, ctx.user))
     return _card("explain", "ok", sub_question_id, question_span,
-                 narrative="\n".join(_definition_text(d) for d in defs))
+                 narrative="\n".join(_definition_text(d, names) for d in defs))
 
 
 # ---------- distinct_values ----------
@@ -233,7 +240,7 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
     if any(_pii(info, m) == "mask" for m in members):
         card = _card("distinct_values", "not_covered", sub_question_id, question_span,
                      narrative=PII_TEXT, not_covered_reason="deferred_feature",
-                     not_covered_detail="deferred_feature:pii_mask")
+                     not_covered_detail=capabilities.PII_MASK)
         return DistinctValuesResult(card=card, run=None)
     if info.kinds.get(dim) not in _DIM_KINDS:       # visible, but a measure: a shape error
         card = _card("distinct_values", "error", sub_question_id, question_span,
@@ -259,7 +266,7 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
                                       grand_total=None),
                    shape="value_list" if values else "empty",
                    status="ok" if values else "empty")
-    table = TableSpec(run_id=run_id, title=dim, columns=[dim], truncated=truncated,
+    table = TableSpec(run_id=run_id, title=display_name(info, dim), columns=[dim], truncated=truncated,
                       grand_total=None)
     card = _card("distinct_values", "ok" if values else "empty", sub_question_id, question_span,
                  tables=[table])

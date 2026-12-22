@@ -231,7 +231,9 @@ def _refuse_deferred(m: _Model) -> None:
             raise _refuse("deferred_feature:column_mask", field="column_masks", role=r.name)
     for mid, ext in m.metric_ext.items():
         if ext.semi_additive_rule in ("first", "avg"):
-            raise _refuse(f"deferred_feature:semi_additive_{ext.semi_additive_rule}",
+            code = {"first": "deferred_feature:semi_additive_first",
+                    "avg": "deferred_feature:semi_additive_avg"}[ext.semi_additive_rule]
+            raise _refuse(code,
                           field="semi_additive_rule", member=mid)
 
 
@@ -656,4 +658,9 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
                                       f"warning: {role.name} could reconstruct {mid} "
                                       f"by adding {', '.join(sorted(parts))}"))
     _derive_row_policy(m)
+    from phase_b.flow.naming import wording_warnings
+    from phase_b.index import policy as policy_index          # imports this module: only here
+
+    for mid, code in wording_warnings(policy_index.ModelInfo(doc)):      # NAM-5: warnings, never a refusal
+        items.append(LoadItem(f"wording:{code}:{mid}", "ok", f"warning: {code}"))
     return LoadReport(model=doc, items=items)

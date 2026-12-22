@@ -28,6 +28,7 @@ from phase_b.contracts.run import QueryRun
 from phase_b.engine import calc as real_calc
 from phase_b.engine.base import EngineResult
 from phase_b.engine.crossview import _strip
+from phase_b.engine.unit_guard import CODES, GuardRefusal
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b10_shape import TIME_KEY, Shaper, default_filters
 from phase_b.flow.b6_resolve import ResolvedIR
@@ -153,6 +154,8 @@ class _GatewaySource:
             measures.append(ir.share.measure)
         q = _strip(ir, measures=measures, dimensions=[], time_grain=None, order_by=[], limit=None, having=[])
         res = self._run(q, slice_filters=scope != "unfiltered")
+        if res.error_code in CODES:             # two currencies in the total: the card is refused, not only its total
+            raise GuardRefusal(res.error_code)
         if res.status not in ("ok", "empty"):
             return {}
         row = res.rows[0] if res.rows else None
@@ -168,6 +171,8 @@ class _GatewaySource:
         grain = "year" if not ir.dimensions and self.resolved.time.start is not None else None
         q = _strip(ir, filters=keep, time_grain=grain, order_by=[], limit=1, having=[])
         res = self._run(q)
+        if res.error_code in CODES:             # refused for what the rows hold: there are rows; no number is shown
+            return _Diagnosis(True)
         if res.status not in ("ok", "empty"):
             return _Diagnosis(None)
         if not res.rows:

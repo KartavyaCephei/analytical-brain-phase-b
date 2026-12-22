@@ -63,13 +63,18 @@ def _audit(conn, ctx) -> list[tuple]:
 
 
 # ---------- catalog_overview ----------
+def _shown(member_id: str) -> str:
+    """The business name that a user sees for an id without a synonym (v1.1 NAM)."""
+    return member_id.split(":")[-1].split(".")[-1].replace("_", " ").capitalize()
+
+
 def test_catalog_lists_all_views_and_measures_for_an_all_rows_role(fx, pb_db):
     world = _world(fx, pb_db)
     card = routes.catalog_overview(_ctx(world, _all_role(fx)))
     assert isinstance(card, AnswerCard)
     assert card.route == "catalog_overview" and card.status == "ok"
     got = {t.title: t.columns for t in card.tables}
-    want = {n: v["measures"] for n, v in _view_docs(world).items()}
+    want = {_shown(n): v["measures"] for n, v in _view_docs(world).items()}
     assert got == want
 
 
@@ -85,7 +90,7 @@ def test_catalog_has_only_measures_never_dimensions(fx, pb_db):
 def test_catalog_for_a_role_limited_to_one_view_lists_only_that_view(fx, pb_db):
     world = _world(fx, pb_db)
     card = routes.catalog_overview(_ctx(world, w4b.ROLE_V2))
-    assert {t.title: t.columns for t in card.tables} == {w4b.VIEW_X: [w4.measure_id(fx)]}
+    assert {t.title: t.columns for t in card.tables} == {_shown(w4b.VIEW_X): [w4.measure_id(fx)]}
 
 
 def test_catalog_hides_column_blocked_measures(fx, pb_db):
@@ -125,7 +130,7 @@ def test_explain_gives_safe_definition_without_expression(fx, pb_db):
     mid = w4.measure_id(fx)
     card = routes.explain(ctx, [mid])
     assert card.route == "explain" and card.status == "ok"
-    assert mid in card.narrative
+    assert _shown(mid) in card.narrative and mid not in card.narrative
     ds, name = mid.split(".", 1)
     expr = w4b.h.metric(world.doc, ds, name)["expression"]["sql"]
     assert expr not in card.narrative
@@ -188,7 +193,7 @@ def test_explain_allowed_view_id_is_not_a_refusal(fx, pb_db):
     ctx = _ctx(world, _all_role(fx))
     mid = w4.measure_id(fx)
     card = routes.explain(ctx, [mid, policy.view_member_id(fx.meta["view"])])
-    assert card.status == "ok" and mid in card.narrative
+    assert card.status == "ok" and _shown(mid) in card.narrative
 
 
 # ---------- distinct_values ----------

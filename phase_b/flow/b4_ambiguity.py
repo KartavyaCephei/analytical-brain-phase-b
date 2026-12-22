@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import ClarifyOption, PlanOutput
+from phase_b.flow.naming import display_name, unique_names
 from phase_b.index import policy
 
 CLARIFY_QUESTION = "Which measure do you mean?"
@@ -103,16 +104,8 @@ def detect(info, user, question: str) -> Ambiguity:
     return Ambiguity(False, kept, views, "one view and one kind", exact[0] if exact else kept[0])
 
 
-def _human(text: str) -> str:
-    return " ".join(text.replace("_", " ").split())
-
-
 def _label(info, mid: str, view: str) -> str:
-    ent = info.field(mid) or {}
-    ctx = ent.get("ai_context")
-    syn = [str(s) for s in ctx.get("synonyms", []) if str(s).strip()] if isinstance(ctx, dict) else []
-    base = syn[0] if syn else (ent.get("label") or _human(mid.split(".", 1)[1]))
-    return f"{base} ({_human(view)})"
+    return f"{display_name(info, mid)} ({display_name(info, policy.view_member_id(view))})"
 
 
 def _replace(obj, old: str, new: str):
@@ -175,14 +168,14 @@ def apply(plan: PlanOutput, question: str, ctx) -> PlanOutput:
     def closeness(m: str) -> int:
         return min((len(p) for p in phrases(info, m) if any(contains(p, c) for c in res.core)), default=1_000)
 
-    options = []
-    for cand in sorted(res.candidates, key=closeness):
-        doc = _option_ir(info, mviews, ir, old, cand)
-        if doc is not None:
-            options.append(ClarifyOption(label=_label(info, cand, doc["view"]), ir_patch=doc))
-    options = options[:LIMITS.max_planned_queries_per_card]
-    if len(options) < 2:
+    docs = [(cand, doc) for cand in sorted(res.candidates, key=closeness)
+            if (doc := _option_ir(info, mviews, ir, old, cand)) is not None]
+    docs = docs[:LIMITS.max_planned_queries_per_card]
+    if len(docs) < 2:
         return plan
+    # option labels must be unique: two measures of one view with one label also get their own names
+    labels = unique_names([(_label(info, cand, doc["view"]), None, cand) for cand, doc in docs])
+    options = [ClarifyOption(label=label, ir_patch=doc) for label, (_, doc) in zip(labels, docs)]
     new_sq = sq.model_copy(update=dict(
         route="clarify", query_plans=[], purposes=[], combine=None,
         clarify_question=CLARIFY_QUESTION, clarify_options=options))

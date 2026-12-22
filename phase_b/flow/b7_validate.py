@@ -34,8 +34,9 @@ from pydantic import ValidationError
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
-from phase_b.contracts.plan import PlannedSubQuestion
+from phase_b.contracts.plan import PlannedSubQuestion, PlanOutput
 from phase_b.db import connect
+from phase_b.engine import capabilities
 from phase_b.flow import security_audit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b5_clarify import merge_patch
@@ -52,17 +53,38 @@ EXPLAIN_REFUSED_TEXT = NO_DEFINITION_TEXT
 # distinct_values refusals (unknown or hidden view / member): DISTINCT_REFUSED_TEXT, imported
 # from routes above, the same text as the route card
 
-CLOSED_OPS = frozenset({"diff", "abs_diff", "pct_diff", "ratio", "sum"})       # spec 7A.2
 UNIT_OPS = frozenset({"diff", "abs_diff", "pct_diff", "sum"})                  # same unit only
 DERIVED = frozenset({"diff", "abs_diff", "pct_diff", "ratio", "sum"})          # not member ids
 GRAIN_ORDER = {"day": 0, "week": 1, "month": 2, "quarter": 3, "year": 4}
 CALENDAR_GRAINS = frozenset({"quarter", "year"})   # grains where fiscal and Gregorian differ
 NUMERIC_TYPES = frozenset({"integer", "int", "smallint", "bigint", "biginteger", "long",
                            "decimal", "numeric", "number", "float", "double", "real"})
-RETAIL_CALENDARS = frozenset({"4-4-5", "4-5-4", "5-4-4"})
 TOTAL_PURPOSES = frozenset({"grand_total", "scalar_total"})
 WAREHOUSE_ROUTES = frozenset({"data", "why", "distinct_values"})
 DIM_KINDS = frozenset({"dimension", "time_dimension"})        # distinct_values targets
+
+# the fixed sentence of every contract code. It goes back to the planner on its one retry, so it never holds a
+# member, view or value of the question (spec PLN-2, PLN-3)
+CONTRACT_HELP: dict[str, str] = {
+    "invalid_output": "The output did not match the required structure.",
+    "combine_not_on_data": "Only a sub-question with route data may compare query plans.",
+    "plan_names_invalid": "plan_names needs one different, non-empty name for each query plan.",
+    "unknown_plan_name": "Every side and the baseline must be a name from plan_names.",
+    "plan_name_used_twice": "A name may appear only once in sides.",
+    "side_count_invalid": (f"A comparison needs 2 to {LIMITS.max_planned_queries_per_card} sides."),
+    "baseline_not_a_side": "The baseline must be one of the sides.",
+    "side_index_out_of_range": "A compared side must be one of the query plans.",
+    "side_indices_not_unique": "A query plan may be compared only once.",
+    "shared_dimensions_mismatch": "The compared query plans and their shared dimensions do not agree.",
+    "distinct_values_wrong_route": "Only route distinct_values takes a distinct_values request.",
+    "distinct_values_not_a_dimension": "distinct_values needs a dimension or a time dimension.",
+    "explain_members_wrong_route": "Only route explain takes explain_members.",
+    "explain_members_missing": "Route explain needs at least one entry in explain_members.",
+    "clarify_options_wrong_route": "Only route clarify takes clarify_options.",
+    "clarify_patch_invalid": "Each clarify option needs a patch that is a complete, valid query plan.",
+    "not_covered_reason_wrong_route": "Only route not_covered takes a not_covered_reason.",
+    "filter_on_measure": "A filter takes a dimension or a column, not a measure. Limit a measure with having.",
+}
 
 Status = Literal["ok", "clarify", "policy_denied", "not_covered", "error"]
 
@@ -183,6 +205,43 @@ def _known(info: policy.ModelInfo, m: str) -> bool:
     return info.is_field(m) or info.is_metric(m) or m in info.kinds
 
 
+def _ok_in_view(info: policy.ModelInfo, user, mv: dict, r: _Ref, view: str) -> bool:
+    if r.kind == "filter" and _is_plain_field(info, r.member):
+        ds = info.dataset_of(r.member)
+        if ds not in info.views[view].datasets:
+            return False
+        acc = policy.resolve(info, user, view, ds)
+        return acc.kind != "DENIED" and r.member not in acc.blocked
+    return view in mv.get(r.member, [])
+
+
+def restricted(plan: PlanOutput, info: policy.ModelInfo, user) -> bool:
+    """True when the plan names something the user may not see: a hidden or unknown view or member, or a PII `hide`
+    member. Such a plan is never retried (spec PLN-3): B7 refuses it and writes the audit row. A hidden and an
+    unknown id give the same result."""
+    views_ok = policy.allowed_views(info, user)
+    mv = policy.member_views(info, user)
+    allowed = policy.allowed_members(info, user)
+    for sq in plan.sub_questions:
+        groups = [(p.view, _plan_refs(info, p, None)) for p in [*sq.query_plans, *_patched(sq, None)]
+                  if p is not None]
+        if sq.distinct_values is not None:
+            dv = sq.distinct_values
+            groups.append((dv.view, [_Ref(dv.dimension, "group", None)] +
+                           [_Ref(f.member, "filter", None) for f in dv.filters]))
+        if any(m not in allowed for m in sq.explain_members):
+            return True
+        for view, refs in groups:
+            if view not in views_ok:
+                return True
+            for r in refs:
+                ext = info.dim_ext.get(r.member)
+                if not _known(info, r.member) or not _ok_in_view(info, user, mv, r, view) \
+                        or (r.kind != "measure" and ext is not None and ext.pii == "hide"):
+                    return True
+    return False
+
+
 def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs
                   ) -> ValidateResult | None:
     """Deny (one audit row) a view or member the user may not see. Owner decisions 7, 3 and
@@ -197,13 +256,7 @@ def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs
     bad_views, bad_members, sides = [], [], []
 
     def ok_in_view(r: _Ref, view: str) -> bool:
-        if r.kind == "filter" and _is_plain_field(info, r.member):
-            ds = info.dataset_of(r.member)
-            if ds not in info.views[view].datasets:
-                return False
-            acc = policy.resolve(info, user, view, ds)
-            return acc.kind != "DENIED" and r.member not in acc.blocked
-        return view in mv.get(r.member, [])
+        return _ok_in_view(info, user, mv, r, view)
 
     # data plans, clarify option patches (on clarify_base) and resumed cards (owner answer 1, fix
     # branch): the same rule. An id that is not in the model is quiet (its side is still refused,
@@ -313,32 +366,33 @@ def _check_deferred(ctx, info, sq, plan_refs) -> None:
         return
     t = info.tenant
 
-    def stop(field: str):
-        raise _not_covered("deferred_feature", f"deferred_feature:{field}")
+    def need(name: str):
+        code = capabilities.setting(name)
+        if code is not None:
+            raise _not_covered("deferred_feature", code)
 
-    if t.calendar.type in RETAIL_CALENDARS:
-        stop("retail_calendar")
+    need(f"calendar:{t.calendar.type}")
     if t.min_group_size > 1:
-        stop("k_anonymity")
+        need("min_group_size")
     if t.warehouse_policy.max_bytes_scanned is not None:
-        stop("max_bytes_scanned")
+        need("max_bytes_scanned")
     roles = [info.roles[n] for n in ctx.user.roles if n in info.roles]
     used_ds = {info.dataset_of(r.member) for _v, refs, _s in plan_refs for r in refs}
     grants = [g for g in t.row_grants if g.role in {r.name for r in roles}] + \
         [g for r in roles for g in r.deny_rules]
     if any(g.value_source == "entitlement_table" and
            info.dataset_of_ident.get(tuple(g.dataset.parts)) in used_ds for g in grants):
-        stop("entitlement_rls")
+        need("entitlement_table")
     if any(r.column_masks for r in roles):
-        stop("column_mask")
+        need("column_masks")
     for _v, refs, _s in plan_refs:
         for r in refs:
             mext = info.metric_ext(r.member)
-            if mext is not None and mext.semi_additive_rule in ("first", "avg"):
-                stop(f"semi_additive_{mext.semi_additive_rule}")
+            if mext is not None and mext.semi_additive_rule is not None:
+                need(f"semi_additive_rule:{mext.semi_additive_rule}")
             dext = info.dim_ext.get(r.member)
             if dext is not None and dext.pii == "mask":
-                stop("pii_mask")
+                need("pii:mask")
 
 
 # ---------------------------------------------------------------- 4: contract gaps
@@ -347,9 +401,37 @@ def _error(code: str) -> _Stop:
     return _Stop(ValidateResult("error", code, code))
 
 
+def _check_names(sq: PlannedSubQuestion) -> None:
+    req, names, n = sq.combine_request, sq.plan_names, len(sq.query_plans)
+    if sq.route != "data":
+        raise _error("combine_not_on_data")
+    if len(names) != n or len(set(names)) != n or not all(x.strip() for x in names):
+        raise _error("plan_names_invalid")
+    if any(x not in names for x in [*req.sides, *([req.baseline] if req.baseline is not None else [])]):
+        raise _error("unknown_plan_name")
+    if len(set(req.sides)) != len(req.sides):
+        raise _error("plan_name_used_twice")
+    if not 2 <= len(req.sides) <= LIMITS.max_planned_queries_per_card:
+        raise _error("side_count_invalid")
+    if req.baseline is not None and req.baseline not in req.sides:
+        raise _error("baseline_not_a_side")
+
+
+def name_problem(sq: PlannedSubQuestion) -> str | None:
+    """The contract code of the named sides of a sub-question with a combine_request, or None."""
+    try:
+        _check_names(sq)
+    except _Stop as s:
+        return s.result.code
+    return None
+
+
 def _check_contract(info, sq, patched, plan_refs) -> None:
     n = len(sq.query_plans)
     c = sq.combine
+    req = sq.combine_request
+    if c is None and req is not None:          # the planner's named sides, not turned into a combine
+        _check_names(sq)
     if c is not None:
         if sq.route != "data":
             raise _error("combine_not_on_data")
@@ -391,15 +473,28 @@ def _check_row_filter(info, plan_refs) -> None:
                 raise _not_covered("row_level_fact_filter_v1_1", r.member)
 
 
+def contract_problems(plan: PlanOutput, info: policy.ModelInfo) -> list[str]:
+    """The contract codes of a plan (at most one per sub-question). No database and no warehouse. validate() checks
+    the same rules again."""
+    out: list[str] = []
+    for sq in plan.sub_questions:
+        patched = _patched(sq, None)
+        plan_refs = [(p.view, _plan_refs(info, p, i), i) for i, p in enumerate(sq.query_plans)]
+        try:
+            _check_contract(info, sq, patched, plan_refs)
+            c = sq.combine
+            if c is not None and set(c.shared_dimensions) != set(
+                    shared_keys(info, [sq.query_plans[i] for i in c.side_indices])):
+                raise _error("shared_dimensions_mismatch")
+        except _Stop as s:
+            out.append(s.result.code)
+    return out
+
+
 # ---------------------------------------------------------------- 6: cross-view
 def _unit_key(info, m: str):
     e = info.metric_ext(m)
     return (None, None, None) if e is None else (e.unit, e.unit_column, e.currency_column)
-
-
-def _additive(info, m: str) -> bool:
-    e = info.metric_ext(m)
-    return e is not None and e.additivity == "additive"
 
 
 def _view_grain(info, ir: IRv1) -> str:
@@ -420,6 +515,24 @@ def _side_calendar(info, ir: IRv1):
     return ("gregorian", 1)       # owner Q13: fiscal on a start-month-1 tenant = Gregorian
 
 
+def _aligned_keys(info, sides: list[IRv1]) -> tuple[str, ...] | None:
+    """The shared keys of the grouping of all sides, or None when the sides do not group the same way."""
+    def key(m: str) -> str:
+        ext = info.dim_ext.get(m)
+        return ext.shared_dimension_id if ext is not None and ext.shared_dimension_id else m
+
+    keysets = [tuple(sorted(key(d) for d in p.dimensions)) for p in sides]
+    timed = {p.time_grain is not None for p in sides}
+    aligned = len(set(keysets)) == 1 and len(timed) == 1 and \
+        all(len(set(k)) == len(k) for k in keysets)
+    return keysets[0] if aligned else None
+
+
+def shared_keys(info, sides: list[IRv1]) -> list[str]:
+    """What combine.shared_dimensions must hold for these sides (spec 8.2)."""
+    return list(_aligned_keys(info, sides) or ())
+
+
 def _check_cross_view(ctx, info, sq) -> Dispatch | None:
     plans = sq.query_plans
     c = sq.combine
@@ -428,19 +541,19 @@ def _check_cross_view(ctx, info, sq) -> Dispatch | None:
     for p in plans:
         if p.compare is not None:
             ops_all += list(p.compare.ops)
-    if any(op not in CLOSED_OPS for op in ops_all):
-        raise _not_covered("custom_cross_fact_formula_v1_1")
+    for op in ops_all:
+        if (code := capabilities.op_refusal(info, op, [])) is not None:
+            raise _not_covered(code)
     # units and R1
+    calculated = [(op, p.measures) for p in plans if p.compare is not None for op in p.compare.ops]
     if c is not None:
         measures = [m for i in c.side_indices for m in plans[i].measures]
         if set(c.ops) & UNIT_OPS and len({_unit_key(info, m) for m in measures}) > 1:
             raise _not_covered("unit_mismatch")
-        if "sum" in c.ops and not all(_additive(info, m) for m in measures):
-            raise _not_covered("non_additive_op")
-    for p in plans:
-        if p.compare is not None and "sum" in p.compare.ops and \
-                not all(_additive(info, m) for m in p.measures):
-            raise _not_covered("non_additive_op")
+        calculated += [(op, measures) for op in c.ops]
+    for op, used in calculated:
+        if (code := capabilities.op_refusal(info, op, used)) is not None:
+            raise _not_covered(code)
     # a finer grain explicitly asked on a coarser view: never prorated down
     for p in plans:
         if p.time_grain is not None and \
@@ -452,15 +565,9 @@ def _check_cross_view(ctx, info, sq) -> Dispatch | None:
     if not any(p.dimensions or p.time_grain for p in sides):
         return Dispatch(1)
 
-    def key(m: str) -> str:
-        ext = info.dim_ext.get(m)
-        return ext.shared_dimension_id if ext is not None and ext.shared_dimension_id else m
-
-    keysets = [tuple(sorted(key(d) for d in p.dimensions)) for p in sides]
+    keys = _aligned_keys(info, sides)
     timed = {p.time_grain is not None for p in sides}
-    aligned = len(set(keysets)) == 1 and len(timed) == 1 and \
-        all(len(set(k)) == len(k) for k in keysets)
-    if not aligned:
+    if keys is None:
         if c.row_level_requested:
             raise _not_covered("no_shared_dimension", offered_alternative="case_3")
         return Dispatch(3)
@@ -474,7 +581,7 @@ def _check_cross_view(ctx, info, sq) -> Dispatch | None:
             raise _not_covered("incompatible_grain", "calendar")
         if len(grains) > 1:
             rollup = common
-    return Dispatch(2, keysets[0], rollup)
+    return Dispatch(2, keys, rollup)
 
 
 def _check_shared_dimensions(sq, dispatch: Dispatch | None) -> None:

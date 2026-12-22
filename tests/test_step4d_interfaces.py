@@ -52,7 +52,7 @@ def test_shaped_run_moves_without_changing_its_frozen_thirteen_fields():
     assert [f.name for f in dataclasses.fields(cls)] == [
         "run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
         "display_formats", "asked_for", "suggestions", "message", "narrate", "notices", "aux_runs",
-        "no_data_buckets"]      # Q13: the first thirteen are unchanged; one defaulted field is appended
+        "no_data_buckets", "columns"]      # the first thirteen are unchanged; Q13 and v1.1 NAM append defaulted fields
     first = cls(run_model(), [], "", "measure_b", None, None)
     second = cls(run_model(), [], "", "measure_b", None, None)
     assert (first.asked_for, first.message, first.narrate) == (False, None, True)
@@ -196,7 +196,8 @@ def harness(monkeypatch):
             status = statuses.get(query.measures[0], "ok")
             return SimpleNamespace(status=status, sql=None, params=None, from_cache=False,
                                    error_code=None, notes=[], rows=rows[user.user_id] if status == "ok" else [],
-                                   columns=[DIM, MEASURE], truncated=False)   # EngineResult field (B2)
+                                   columns=[DIM, MEASURE], truncated=False,   # EngineResult field (B2)
+                                   row_units={})
 
     monkeypatch.setattr(turn, "_verify", verify)
     monkeypatch.setattr(turn, "_load", load)
@@ -298,7 +299,7 @@ def test_crossview_rows_and_derived_values_reach_all_consumers(harness, monkeypa
     derived, labels = {"diff": 12.0}, {"pct_diff": "new (baseline was 0)"}
 
     async def cross(*args, **kwargs):
-        return SimpleNamespace(status="ok", sql=None, params=None, statements=1, error_code=None,
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=1, error_code=None, units={},
                                notes=[], case=case, rows=[SENTINELS], columns=[DIM, MEASURE],
                                side_totals={0: {MEASURE: 20.0}, 1: {"events_b.measure_c": 8.0}},
                                derived_metrics=derived, derived_labels=labels,
@@ -398,7 +399,7 @@ def test_crossview_side_resolved_and_null_side_labelled_baseline_missing(harness
         return made[-1]
 
     async def cross(*args, **kwargs):
-        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None, units={},
                                notes=[], case=case, rows=[], columns=[],
                                side_totals={0: {MEASURE: 20.0}, 1: {"events_b.measure_c": None}},
                                derived_metrics={"diff": None, "pct_diff": None},
@@ -432,7 +433,7 @@ def _three_plans_cross_on_1_2(h, monkeypatch, case=1):
     h.plans["user_a"] = PlanOutput(sub_questions=[sq])
 
     async def cross(*args, **kwargs):
-        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None, units={},
                                notes=[], case=case, rows=[], columns=[],
                                side_totals={1: {M_C: 20.0}, 2: {M_D: 8.0}},
                                derived_metrics={"diff": 12.0}, derived_labels={},
@@ -530,7 +531,7 @@ def test_f6_null_side_label_names_the_side_that_is_null(harness, monkeypatch, nu
     totals[null_side] = {k: None for k in totals[null_side]}
 
     async def cross(*args, **kwargs):
-        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None, units={},
                                notes=[], case=3, rows=[], columns=[], side_totals=totals,
                                derived_metrics={"diff": None}, derived_labels={},
                                side_status={0: "ok", 1: "ok"}, offered_alternative=None)
@@ -588,7 +589,7 @@ def test_dk_crossview_derived_values_reach_the_real_visuals_as_kpi_cards(harness
     h.plans["user_a"] = PlanOutput(sub_questions=[sq])
 
     async def cross(*args, **kwargs):
-        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None,
+        return SimpleNamespace(status="ok", sql=None, params=None, statements=2, error_code=None, units={},
                                notes=[], case=1, rows=[], columns=[],
                                side_totals={0: {MEASURE: 20.0}, 1: {M_D: 8.0}},
                                derived_metrics={"diff": 12.0, "pct_diff": 1.5}, derived_labels={},

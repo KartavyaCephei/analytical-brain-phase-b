@@ -35,16 +35,17 @@ def test_a_default_filter_on_a_member_the_user_cannot_see_is_not_named(fx, pb_db
     from tests.fixtures.world4f import ir
     ctx = make_ctx(fx, pb_db)
     secret = W[fx.name].dim
+    shown = secret.split(".")[-1].replace("_", " ").capitalize()       # the business name must not leak either
     r = run(fx, ir=ir(fx, filters=[Filter(member=secret, op="neq", values=["internal_value"])]),
             labels={f"{D.NOTE}default_filters": secret})
     monkeypatch.setattr(b14_answer, "_visible_in_view", lambda ctx, view, member: False)
     how = build(b14_answer.AnswerBuilder(), ctx, [card()], {"sq_1": [r]}).answers[0].how_made
     text = " | ".join(D.shown(how) + how.filters_applied)
-    assert secret not in text and "internal_value" not in text
+    assert secret not in text and shown.lower() not in text.lower() and "internal_value" not in text
     assert "A default filter set by your administrator was applied" in D.shown(how)
     monkeypatch.setattr(b14_answer, "_visible_in_view", lambda ctx, view, member: True)
     how = build(b14_answer.AnswerBuilder(), ctx, [card()], {"sq_1": [r]}).answers[0].how_made
-    assert secret in " | ".join(D.shown(how)) and any(secret in f for f in how.filters_applied)
+    assert shown in " | ".join(D.shown(how)) and any(shown in f for f in how.filters_applied)
 
 
 def test_only_words_of_the_question_are_echoed_in_the_dropped_note():

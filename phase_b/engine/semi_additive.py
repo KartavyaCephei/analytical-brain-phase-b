@@ -35,6 +35,7 @@ _DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _RULES = ("last", "latest_snapshot")
 _PK_MAX, _PK_N = "pk__max", "pk__n"
 _INNER, _PICK, _LIMITED = "cq__inner", "cq__pick", "cq__limited"
+_GUARD_AGG = {"lo": "MIN", "hi": "MAX", "blank": "SUM"}       # unit_guard.PARTS over the picked rows
 
 
 class SemiRefusal(Exception):
@@ -56,6 +57,7 @@ class Plan:
     order_by: tuple[tuple[str, str], ...]
     limit: int | None
     week_start: str
+    guard_members: tuple[str, ...] = ()   # hidden currency / unit measures of the query (unit_guard)
 
 
 def semi_measures(manifest: dict, ir_measures: list[str]) -> list[str]:
@@ -124,11 +126,13 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
             if m not in q["dimensions"]:
                 q["dimensions"] = [*q["dimensions"], m]
                 extra.append(m)
+    members = tuple(_member(view, m) for m in sem)
     q["order"] = []                                          # no ORDER BY in the inner query (T-SQL CTE rule)
     q["limit"] = LIMITS.semi_additive_inner_cap
-    plan = Plan(rule, tuple(sem), tuple(_member(view, m) for m in sem), time_member, ir.time_grain,
+    plan = Plan(rule, tuple(sem), members, time_member, ir.time_grain,
                 tuple(entity_members), tuple(extra), tuple(ir.dimensions),
-                tuple((m, d) for m, d in ir.order_by if "." in m), ir.limit, info.tenant.calendar.week_start)
+                tuple((m, d) for m, d in ir.order_by if "." in m), ir.limit, info.tenant.calendar.week_start,
+                guard_members=tuple(m for m in q["measures"] if m not in members))
     return q, plan
 
 
@@ -203,6 +207,9 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
         elif member in plan.measure_members:
             select.append(f"SUM({a}) AS {a}")
             out_alias[_ir_id(member)] = alias
+            ids.append(_ir_id(member))
+        elif member in plan.guard_members:                    # the guard reads exactly the rows the measure reads
+            select.append(f"{_GUARD_AGG[member.rsplit('__', 1)[1]]}({a}) AS {a}")
             ids.append(_ir_id(member))
         elif member in plan.extra_members:
             continue                                          # only needed for the pick

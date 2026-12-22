@@ -31,6 +31,11 @@ LANGFUSE_ENABLED = bool(
 MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
 
+# CAP-5: features of the capability table (engine/capabilities.py) that are turned off, by the short name of their
+# refusal code, separated by commas, for example "share". Each one then refuses with its code. Default: none.
+FEATURES_OFF = frozenset(n.strip() for n in os.environ.get("PHASE_B_FEATURES_OFF", "").split(",") if n.strip())
+
+
 @dataclass(frozen=True)
 class ModelPrice:
     """USD per MILLION tokens (input and output are billed apart)."""
@@ -99,6 +104,7 @@ class Limits:
     max_synthesis_tokens: int = 80
     # spec 9.1: rows of a run in the B12 prompt (headline row + key rows); step 4e, owner to confirm
     narrative_prompt_rows: int = 3
+    max_facts_per_card: int = 60          # TXT-4: facts given to the writer; provisional, owner to confirm
     distinct_values_limit: int = 100
     # spec 5.2
     max_approved_examples: int = 3

@@ -414,15 +414,20 @@ def _blocked_setup(fx, pb_db, *, n: int, primary: int | None, blocked: int, filt
     return pub, ir, matches, ids, value, u
 
 
+def _shown(member_id: str) -> str:
+    """The business name that a user sees for an id without a synonym (v1.1 NAM)."""
+    return member_id.split(":")[-1].split(".")[-1].replace("_", " ").capitalize()
+
+
 def test_role_playing_tie_without_primary_clarifies(fx, pb_db, app_conn):
     pub, ir, matches, first, second, value, u = _tie_setup(fx, pb_db, app_conn, None)
     tie = b5.role_playing_tie(pub.manifest, ir, matches, u)
     assert tie.kind == "clarify"
     assert sorted(tie.members) == sorted([first, second])
-    assert [o.label for o in tie.options] == sorted([first, second])
-    for o in tie.options:
+    assert [o.label for o in tie.options] == [_shown(m) for m in sorted([first, second])]
+    for o, member in zip(tie.options, sorted([first, second])):
         patched = IRv1.model_validate(b5.merge_patch(ir.model_dump(mode="json"), o.ir_patch))
-        assert patched.filters == [Filter(member=o.label, op="eq", values=[value])]
+        assert patched.filters == [Filter(member=member, op="eq", values=[value])]
 
 
 def test_role_playing_with_primary_does_not_clarify(fx, pb_db, app_conn):
@@ -478,10 +483,9 @@ def test_role_tie_blocked_primary_of_three_clarifies_among_allowed(fx, pb_db):
                                                      filter_on=2)
     tie = b5.role_playing_tie(pub.manifest, ir, matches, u)
     assert tie.kind == "clarify" and tie.primary is None
-    assert [o.label for o in tie.options] == sorted(ids[:2])
+    assert [o.label for o in tie.options] == [_shown(m) for m in sorted(ids[:2])]
     assert ids[2] not in tie.members
-    for o in tie.options:
-        assert _patched_member(ir, o.ir_patch) == o.label
+    assert [_patched_member(ir, o.ir_patch) for o in tie.options] == sorted(ids[:2])
 
 
 def test_role_tie_options_never_list_a_blocked_role(fx, pb_db):
@@ -489,7 +493,7 @@ def test_role_tie_options_never_list_a_blocked_role(fx, pb_db):
                                                      filter_on=0)
     tie = b5.role_playing_tie(pub.manifest, ir, matches, u)
     assert tie.kind == "clarify"
-    assert [o.label for o in tie.options] == sorted([ids[0], ids[2]])
+    assert [o.label for o in tie.options] == [_shown(m) for m in sorted([ids[0], ids[2]])]
     assert ids[1] not in tie.members
     assert all(ids[1] not in json.dumps(o.ir_patch) for o in tie.options)
 
@@ -507,7 +511,7 @@ def test_role_tie_same_model_without_block_still_clarifies(fx, pb_db):
     pub, ir, matches, ids, value, _ = _blocked_setup(fx, pb_db, n=2, primary=None, blocked=1,
                                                      filter_on=0)
     tie = b5.role_playing_tie(pub.manifest, ir, matches, wc.user(pub.tenant, fx))
-    assert tie.kind == "clarify" and [o.label for o in tie.options] == sorted(ids)
+    assert tie.kind == "clarify" and [o.label for o in tie.options] == [_shown(m) for m in sorted(ids)]
 
 
 # ---------- detector: open current period (owner Q4) ----------

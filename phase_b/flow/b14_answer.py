@@ -26,6 +26,7 @@ from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnRes
 from phase_b.contracts.run import QueryRun, TableSpec
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow import fmt, notes
+from phase_b.flow.naming import display_name
 from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
 from phase_b.index import policy
 
@@ -58,6 +59,7 @@ def _can_view_sql(info, ctx: LoadedContext) -> bool:
 
 
 def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
+    info = policy.get_model(ctx.manifest)
     out: list[str] = []
     for r in runs:
         view = r.ir.view if r.ir is not None else None
@@ -66,6 +68,9 @@ def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
                 if k == f"{NOTE}default_filters" and view and not all(
                         _visible_in_view(ctx, view, m.strip()) for m in v.split(",")):
                     v_text = None            # a default filter on a member the user cannot see: fixed words only
+                elif k == f"{NOTE}default_filters":
+                    v_text = ", ".join(display_name(info, m.strip()) if info.field(m.strip()) else m.strip()
+                                       for m in v.split(","))
                 else:
                     v_text = v
                 t = HIDDEN_DEFAULT_FILTER if v_text is None else _TEXTS[k[len(NOTE):]].format(v=v_text)
@@ -76,16 +81,23 @@ def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
 
 def _filters_text(ctx: LoadedContext, irs: list) -> list[str]:
     """The filters of the card. A filter on a member the user cannot see (a tenant default filter) is not named."""
+    info = policy.get_model(ctx.manifest)
     out: list[str] = []
     for i in irs:
         for f in i.filters:
             if not _visible_in_view(ctx, i.view, f.member):
                 t = HIDDEN_DEFAULT_FILTER
             else:
-                t = f"{f.member} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{f.member} {f.op}"
+                name = display_name(info, f.member)
+                t = f"{name} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{name} {f.op}"
             if t not in out:
                 out.append(t)
     return out
+
+
+def _time_text(time) -> str:
+    """A time range as text, without the id of its time member."""
+    return str(time.model_copy(update={"time_dim": None}))
 
 
 def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime,
@@ -102,7 +114,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     for i in irs:
         for mid in i.measures:
             f = info.field(mid) or {}
-            defs.setdefault(mid, f.get("description") or mid)
+            defs.setdefault(mid, f.get("description") or display_name(info, mid))
     loc = info.tenant.locale
     texts = _notes_of(runs, ctx)
     if any(i.share is not None and i.share.remainder_row for i in irs) and any(
@@ -125,8 +137,8 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     stale_after = timedelta(hours=info.tenant.stale_after_hours)
     stale = any(d is not None and now - d > stale_after for d in as_of.values())
     ranges = [fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
-              else str(r.ir.time) for r in own if r.ir.time is not None]
-    ranges += [str(i.time) for i in irs[len(own):] if i.time is not None]
+              else _time_text(r.ir.time) for r in own if r.ir.time is not None]
+    ranges += [_time_text(i.time) for i in irs[len(own):] if i.time is not None]
     return HowMade(
         definitions=defs,
         filters_applied=_filters_text(ctx, irs),

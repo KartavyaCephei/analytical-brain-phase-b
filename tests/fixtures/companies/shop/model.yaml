@@ -1,0 +1,210 @@
+# Synthetic online shop (v1.1 companies). No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_shop
+description: Orders, order lines and refunds of a made-up online shop
+datasets:
+- name: order_lines
+  source: {kind: table, identifier: [wh_shop, order_lines]}
+  primary_key: [line_no]
+  fields:
+  - name: line_no
+    expression: {sql: line_no}
+    datatype: Integer
+  - name: order_no
+    expression: {sql: order_no}
+    datatype: Integer
+  - name: sku
+    expression: {sql: sku}
+    datatype: String
+  - name: units
+    expression: {sql: units}
+    datatype: Integer
+  - name: line_value
+    expression: {sql: line_value}
+    datatype: Decimal
+  - name: refunded_value
+    expression: {sql: refunded_value}
+    datatype: Decimal
+  metrics:
+  - name: sales_value
+    expression: {sql: SUM(line_value)}
+    datatype: Decimal
+    display_name: Gross sales
+    description: Value of the order lines before refunds
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: AUD}}]
+  - name: refunded_total
+    expression: {sql: SUM(refunded_value)}
+    datatype: Decimal
+    display_name: Refunded sales
+    description: Value of the order lines that was paid back
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: AUD}}]
+  - name: units_sold
+    expression: {sql: SUM(units)}
+    datatype: Integer
+    display_name: Items sold
+    description: Number of items on the order lines
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: items}}]
+  - name: refund_rate
+    expression: {sql: "SUM(refunded_value) / NULLIF(SUM(line_value), 0)"}
+    datatype: Decimal
+    display_name: Refund rate
+    description: Refunded sales divided by gross sales
+    extended_metadata: {desired_direction: lower_is_better}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: non_additive, ratio: [refunded_total, sales_value], change_unit: pp,
+             higher_is_better: false}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_shop, order_lines]}
+      grain_keys: [line_no]
+- name: orders
+  source: {kind: table, identifier: [wh_shop, orders]}
+  primary_key: [order_no]
+  fields:
+  - name: order_no
+    expression: {sql: order_no}
+    datatype: Integer
+  - name: shopper_ref
+    expression: {sql: shopper_ref}
+    datatype: String
+    display_name: Shopper
+    description: Reference of the person who ordered
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: placed_on
+    expression: {sql: placed_on}
+    datatype: Date
+    display_name: Order date
+    description: Day the order was placed
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: dispatched_on
+    expression: {sql: dispatched_on}
+    datatype: Date
+    display_name: Dispatch date
+    description: Day the order left the warehouse, blank when not sent yet
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: sales_channel
+    expression: {sql: sales_channel}
+    datatype: String
+    display_name: Sales channel
+    description: Where the order was placed, such as web or app
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {field: {row_filterable: true}, dimension: {}}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_shop, orders]}}
+- name: products
+  source: {kind: table, identifier: [wh_shop, products]}
+  primary_key: [sku]
+  fields:
+  - name: sku
+    expression: {sql: sku}
+    datatype: String
+  - name: product_title
+    expression: {sql: product_title}
+    datatype: String
+    display_name: Product
+    description: Title of the product in the shop
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: category_code
+    expression: {sql: category_code}
+    datatype: String
+    display_name: Category
+    description: Short category code of the product, blank when not sorted yet
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {shared_dimension_id: sid_category, allow_short_codes: true}}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_shop, products]}}
+- name: refunds
+  source: {kind: table, identifier: [wh_shop, refunds]}
+  primary_key: [refund_no]
+  fields:
+  - name: refund_no
+    expression: {sql: refund_no}
+    datatype: Integer
+  - name: line_no
+    expression: {sql: line_no}
+    datatype: Integer
+  - name: refunded_on
+    expression: {sql: refunded_on}
+    datatype: Date
+    display_name: Refund date
+    description: Day the money was paid back
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: refund_reason
+    expression: {sql: refund_reason}
+    datatype: String
+    display_name: Refund reason
+    description: Why the money was paid back, blank when no reason was given
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: refund_value
+    expression: {sql: refund_value}
+    datatype: Decimal
+  metrics:
+  - name: paid_back
+    expression: {sql: SUM(refund_value)}
+    datatype: Decimal
+    display_name: Money paid back
+    description: Total of the refunds paid
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: AUD}}]
+  - name: refund_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Refunds
+    description: Number of refunds paid
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_shop, refunds]}
+      grain_keys: [refund_no]
+relationships:
+- {name: line_to_order, from: order_lines, to: orders,
+   from_columns: [order_no], to_columns: [order_no], cardinality: ManyToOne}
+- {name: line_to_product, from: order_lines, to: products,
+   from_columns: [sku], to_columns: [sku], cardinality: ManyToOne}
+- {name: refund_to_line, from: refunds, to: order_lines,
+   from_columns: [line_no], to_columns: [line_no], cardinality: ManyToOne}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: en_AU, decimal_places: 2, currency_symbol: "$", negative_format: parentheses}
+      calendar: {type: fiscal_month, fiscal_year_start_month: 2, timezone: Australia/Sydney}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: sales
+      roles:
+      - {name: store_owner, access_scope: all_rows, can_view_sql: true}
+      - {name: channel_clerk, access_scope: grants, allowed_views: [sales]}
+      row_grants:
+      - {role: channel_clerk, dataset: {parts: [wh_shop, orders]}, column: sales_channel, op: eq,
+         value_source: literal, values: [web]}
+    views:
+    - name: sales
+      datasets: [order_lines, orders, products]
+      measures: [order_lines.sales_value, order_lines.refunded_total, order_lines.units_sold,
+                 order_lines.refund_rate]
+      dimensions: [orders.shopper_ref, orders.sales_channel, products.product_title, products.category_code]
+      time_dimensions: [orders.placed_on, orders.dispatched_on]
+      ext:
+        default_time_dim: orders.placed_on
+        alternate_time_dims: [orders.dispatched_on]
+        default_kpis: [order_lines.sales_value, order_lines.refund_rate]
+    - name: returns
+      datasets: [refunds, order_lines, products]
+      measures: [refunds.paid_back, refunds.refund_count]
+      dimensions: [refunds.refund_reason, products.product_title, products.category_code]
+      time_dimensions: [refunds.refunded_on]
+      ext: {default_time_dim: refunds.refunded_on, default_kpis: [refunds.paid_back]}

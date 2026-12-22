@@ -1,19 +1,22 @@
-"""B4: plan the question into sub-questions and IR plans with one LLM call (spec 3.1 B4, 8.2).
+"""B4: plan the question into sub-questions and IR plans with one LLM call, or two after an invalid answer (spec 3.1 B4, 8.2).
 The prompt has placeholders only (spec 0.1). The O3 lookup limit is checked after the output.
-Invalid output is never repaired: it becomes an error result."""
+Code never repairs the output. Output that does not parse or breaks a contract rule goes back to the LLM once, with
+the rule's code and fixed sentence; a second invalid answer is an error result (spec PLN-2..4)."""
 from __future__ import annotations
 
 import calendar as _cal
 import logging
+import time
 from datetime import date, timedelta
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from phase_b import config
 from phase_b.config import LIMITS
 from phase_b.contracts.pack import ContextPack
 from phase_b.contracts.plan import PlanOutput
-from phase_b.flow import b4_ambiguity, b4_extras, b4_tools
+from phase_b.engine import capabilities
+from phase_b.flow import b4_ambiguity, b4_extras, b4_tools, b7_validate, plan_build
 from phase_b.index import policy
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.llm.base import LLMError, LLMResult
@@ -62,12 +65,24 @@ Rules:
   last day of the period: "October 2026" -> start 2026-10-01, end 2026-11-01 (not 2026-10-31);
   "2025" -> start 2025-01-01, end 2026-01-01; Q1 -> start 2026-01-01, end 2026-04-01;
   "1 to 31 October" -> start 2026-10-01, end 2026-11-01.
-- If the question asks for something the model cannot support (a forecast, an action, an
-  unmodelled member, a language other than English, a detail list, a question that depends on
-  another answer), return route not_covered with a not_covered_reason and a short
-  not_covered_detail. Never guess a member, a value or a number to make a plan work.
+{limits}
+- Never guess a member, a value or a number to make a plan work.
 - If the question is ambiguous in a way that changes the answer, return route clarify with
   one short question and the options.
+- Follow-up: when the question only changes the latest answer under "Earlier turns" ("same by
+  <group>", "and the month before", "without that filter", "only <value>"), leave sub_questions
+  empty and return follow_up with the edits. Write only what the user asks to change; code keeps
+  the rest. A complete question is a new question: return sub_questions and carry nothing forward.
+  Without an earlier data card, never return follow_up.
+- Follow-up periods: "the previous month" or "the month before" is period_before (counted from
+  the period of the earlier answer). "Last month" or "this month" is set_period with a relative
+  time (counted from today). Set follow_up.card only when the question names one earlier answer.
+  If "all <category>" can mean "remove the filter" or "group by it", return route clarify.
+- To compare query plans with each other, give every query plan of that sub-question a short name, in the
+  words of the question, in
+  plan_names (same order) and fill combine_request: sides (the names compared), ops, and baseline (the
+  name the others are compared against). If the question does not say which one is the baseline, leave
+  baseline empty: never guess it.
 - Keep each question_span as the exact words of the question that the sub-question covers.
 """
 
@@ -80,7 +95,7 @@ def lookup_units(plan: PlanOutput) -> int:
     """Owner decision (Q8): each extra query plan in a card that uses another view counts like an
     extra sub-question. Per sub-question: max(1, number of DISTINCT views among its query plans).
     A cross-view compare (2 plans, 2 views) is 2 units; a time compare (2 plans, 1 view) is 1."""
-    return sum(max(1, len({q.view for q in sq.query_plans})) for sq in plan.sub_questions)
+    return max(1, sum(max(1, len({q.view for q in sq.query_plans})) for sq in plan.sub_questions))
 
 
 _LAST_DAY_OF_QUARTER = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}
@@ -114,14 +129,14 @@ def _normalize_time_ranges(plan: PlanOutput, cal_type: str = "gregorian",
     the period); convert those to exclusive ends (the first day after the period) so that
     translate.resolve_range's `end - 1 day` yields the right inclusive SQL bound.
     Already-exclusive ends (not at a period boundary) pass through unchanged."""
-    for sq in plan.sub_questions:
-        for qp in sq.query_plans:
-            tr = qp.time
-            if tr is None or tr.kind != "absolute" or tr.end is None \
-                    or tr.unit not in ("month", "quarter", "year"):
-                continue
-            if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
-                qp.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
+    edits = plan.follow_up.edits if plan.follow_up is not None else []
+    for holder in [qp for sq in plan.sub_questions for qp in sq.query_plans] + list(edits):
+        tr = holder.time
+        if tr is None or tr.kind != "absolute" or tr.end is None \
+                or tr.unit not in ("month", "quarter", "year"):
+            continue
+        if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
+            holder.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
     return plan
 
 
@@ -155,7 +170,8 @@ def _system_prompt(ctx: LoadedContext) -> str:
         max_sub_questions=LIMITS.max_sub_questions, lookup_base=LIMITS.lookup_base,
         lookup_per_extra=LIMITS.lookup_per_extra, lookup_max=LIMITS.lookup_max,
         calendar_type=cal["type"], fiscal_year_start_month=cal["fiscal_year_start_month"],
-        fiscal_year_label=cal["fiscal_year_label"], week_start=cal["week_start"], timezone=tz)
+        fiscal_year_label=cal["fiscal_year_label"], week_start=cal["week_start"], timezone=tz,
+        limits=capabilities.prompt_rules())
 
 
 def _user_prompt(question: str, pack: ContextPack, ctx: LoadedContext) -> str:
@@ -191,6 +207,25 @@ def _error(code: str, detail: str = "", llm: LLMResult | None = None) -> B4Resul
     return B4Result(status="error", plan=None, error_code=code, detail=detail, llm=llm)
 
 
+def _used(parts: list[LLMResult], calls: int) -> LLMResult | None:
+    """The LLM use of all B4 calls of the turn as one result (output: that of the last answer that parsed)."""
+    if calls == 1:
+        return replace(parts[0], llm_calls=1) if parts else None
+
+    def total(name: str):
+        values = [v for p in parts if (v := getattr(p, name)) is not None]
+        return sum(values) if values else None
+
+    last = parts[-1] if parts else None
+    return LLMResult(
+        output=last.output if last else None, tool_calls=[c for p in parts for c in p.tool_calls],
+        input_tokens=total("input_tokens"), output_tokens=total("output_tokens"),
+        wall_seconds=sum(p.wall_seconds for p in parts), llm_adapter=last.llm_adapter if last else "",
+        llm_model=last.llm_model if last else "", llm_calls=calls,
+        reported_cost_usd=sum(p.cost_usd for p in parts),
+        cache_read_input_tokens=total("cache_read_input_tokens"))
+
+
 async def plan(question: str, pack: ContextPack, ctx: LoadedContext, llm: Any,
                tools: list[ToolSpec]) -> B4Result:
     budget = ToolBudget(LIMITS.lookup_max)
@@ -198,19 +233,49 @@ async def plan(question: str, pack: ContextPack, ctx: LoadedContext, llm: Any,
         system_prompt = _system_prompt(ctx)
     except _MissingSetting as e:
         return _error("missing_tenant_setting", str(e))
-    try:
-        result = await llm.run(
-            system_prompt=system_prompt, user_prompt=_user_prompt(question, pack, ctx),
-            tools=tools, output_model=PlanOutput, budget=budget, model=config.MODEL_B4_PLAN,
-            timeout_seconds=LIMITS.llm_call_timeout_seconds)
-    except LLMError as e:
-        return _error(e.code, e.detail)
-    limit = lookup_limit(lookup_units(result.output))
-    if len(result.tool_calls) > limit:
-        return _error("tool_budget_exceeded", f"{len(result.tool_calls)} calls, limit {limit}", result)
-    plan = b4_ambiguity.apply(result.output, question, ctx)
+    info = policy.get_model(ctx.manifest)
+    user_prompt = _user_prompt(question, pack, ctx)
+    prompt, timeout = user_prompt, LIMITS.llm_call_timeout_seconds
+    parts: list[LLMResult] = []
+    calls, started = 0, time.monotonic()
+    while True:
+        calls += 1
+        output, code, detail = None, None, ""
+        try:
+            result = await llm.run(
+                system_prompt=system_prompt, user_prompt=prompt, tools=tools, output_model=PlanOutput,
+                budget=budget, model=config.MODEL_B4_PLAN, timeout_seconds=timeout)
+        except LLMError as e:
+            if e.result is not None:
+                parts.append(e.result)
+            if e.code != "invalid_output":
+                return _error(e.code, e.detail, _used(parts, calls))
+            code, detail = e.code, e.detail
+        else:
+            parts.append(result)
+            output = result.output
+            # a plan that names something the user may not see is never retried: B7 refuses and audits it
+            if not b7_validate.restricted(output, info, ctx.user):
+                code = next(iter(b7_validate.contract_problems(output, info)), None)
+        used = _used(parts, calls)
+        if output is not None:            # the lookups of both calls count against one limit
+            limit = lookup_limit(lookup_units(output))
+            if len(used.tool_calls) > limit:
+                return _error("tool_budget_exceeded", f"{len(used.tool_calls)} calls, limit {limit}", used)
+        if code is None:
+            break
+        # both calls share one time limit
+        timeout = int(LIMITS.llm_call_timeout_seconds - (time.monotonic() - started))
+        if calls == 2 or timeout < 1:
+            return _error(code, detail, used)
+        log.warning("b4 plan retry: %s", code)
+        # the second call does not see the first one's lookups: it is told how many are left (a number only)
+        left = max(0, lookup_limit(lookup_units(output) if output is not None else 1) - budget.calls)
+        prompt = (f"{user_prompt}\n\nYour previous answer was refused with code {code}. "
+                  f"{b7_validate.CONTRACT_HELP[code]} Tool calls left: {left}. Return a complete, corrected plan.")
+    plan = b4_ambiguity.apply(plan_build.build(output, info), question, ctx)
     cal = (ctx.settings or {}).get("calendar") or {}
     plan = _normalize_time_ranges(
         plan, cal_type=cal.get("type", "gregorian"),
         fiscal_year_start_month=int(cal.get("fiscal_year_start_month", 1)))
-    return B4Result(status="ok", plan=plan, llm=result)
+    return B4Result(status="ok", plan=plan, llm=used)

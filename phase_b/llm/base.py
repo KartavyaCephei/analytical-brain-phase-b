@@ -10,10 +10,11 @@ from pydantic import BaseModel
 class LLMError(Exception):
     """code: timeout | invalid_output | tool_budget_exceeded | tool_refused | adapter_error."""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", result: LLMResult | None = None) -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
+        self.result = result        # what a failed call used, when the adapter knows it (output is None)
 
 
 @dataclass

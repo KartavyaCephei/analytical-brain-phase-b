@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
-from phase_b.engine.unit_guard import GuardPlan
+from phase_b.engine.unit_guard import GuardPlan, Units
 from phase_b.gateway.gateway import GatewayContext
 
 Status = Literal["ok", "empty", "policy_denied", "schema_drift", "not_covered", "error"]
@@ -49,6 +49,7 @@ class EngineResult:
     truncated: bool = False         # more rows exist than were returned (the run asked one row more and cut it)
     # currency (or unit) of each row, by measure id; only for measures with a guard column
     row_units: dict[str, tuple[str | None, ...]] = field(default_factory=dict)
+    guard_units: Units = field(default_factory=dict)    # all currencies / units of the result (a joined result compares them)
 
 
 class SemanticEngine(Protocol):

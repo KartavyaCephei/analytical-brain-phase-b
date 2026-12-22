@@ -91,7 +91,7 @@ def test_which_questions_need_one_currency_for_all_rows():
 def test_the_offer_names_the_column_only_when_the_user_may_see_it():
     from phase_b.engine import unit_guard
     info = policy.get_model(_guarded())
-    assert unit_guard.offer("mixed_currency", info, {CODE}, _ir()) == "Show it by region code."
+    assert unit_guard.offer("mixed_currency", info, {CODE}, _ir()) == "Show it by Region code."
     assert unit_guard.offer("mixed_currency", info, set(), _ir()) is None
     assert unit_guard.offer("unknown_currency", info, {CODE}, _ir()) is None
 

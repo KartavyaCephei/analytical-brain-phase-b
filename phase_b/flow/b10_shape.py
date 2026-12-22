@@ -10,7 +10,7 @@ statement goes through the injected engine source, which counts and refuses at t
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -20,9 +20,11 @@ from phase_b.contracts.ir import IRv1
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
 from phase_b.engine.crossview import _op_kwargs
+from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
 from phase_b.flow.disclosures import NOTE
+from phase_b.flow.naming import describe_columns, display_name, fixed_unit, split_side, with_period
 from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
@@ -66,16 +68,17 @@ class CardResult:
     aux_runs: list[QueryRun] = field(default_factory=list)
 
 
-def _name_of(member_id: str) -> str:
-    return member_id.split(".", 1)[-1]
-
-
 def _end_inclusive(end: date) -> date:
     return end - timedelta(days=1)
 
 
 def _range_text(start: date, end: date) -> str:
     return f"{start.isoformat()} to {_end_inclusive(end).isoformat()}"
+
+
+def period_text(period: tuple[date, date] | None) -> str:
+    """The text of a resolved period (end exclusive); None: no time range."""
+    return "all time" if period is None else _range_text(*period)
 
 
 def default_filters(ir: IRv1, resolved: ResolvedIR, info: policy.ModelInfo) -> list:
@@ -138,6 +141,22 @@ class Shaper:
 
     # ------------------------------------------------------------ shape
     def shape(self, run: QueryRun, resolved: ResolvedIR, *, asked_for: bool = False) -> ShapedRun:
+        return self._with_columns(self._shaped(run, resolved, asked_for=asked_for), resolved)
+
+    def _with_columns(self, out: ShapedRun, resolved: ResolvedIR) -> ShapedRun:
+        """NAM-3: describe every row column and derived value; the two labels of the run come from them."""
+        ir = out.run.ir
+        if ir is None:
+            return out
+        keys = dict.fromkeys(k for row in out.rows for k in row) or dict.fromkeys([*ir.dimensions, *ir.measures])
+        cols = describe_columns(self.info, out.run, [*keys, *out.run.derived_metrics],
+                                [with_period(ir, resolved)])
+        names = {c.key: c.name for c in cols}
+        return replace(out, columns=cols,
+                       measure_label=names.get(ir.measures[0], out.measure_label),
+                       dimension_label=names.get(ir.dimensions[0], out.dimension_label) if ir.dimensions else None)
+
+    def _shaped(self, run: QueryRun, resolved: ResolvedIR, *, asked_for: bool) -> ShapedRun:
         ir = run.ir
         # the engine gives status "empty" for zero rows: it gets the owner's diagnostic like an ok run without rows
         if run.status not in ("ok", "empty") or run.ir is None:
@@ -167,6 +186,9 @@ class Shaper:
         meta = run.rows_meta
         try:
             meta, rows = self._totals_and_share(run, ir, rows, aux)
+        except GuardRefusal as e:                # CUR-4: no part of the result is shown
+            refused = run.model_copy(update={"status": "not_covered", "error_code": e.code})
+            return ShapedRun(run=refused, rows=[], narrate=False, **common)
         except (_Cap, _NoDenominator, _ShareUnsupported) as e:
             code = (CAP_CODE if isinstance(e, _Cap) else e.code if isinstance(e, _ShareUnsupported)
                     else SHARE_DENOMINATOR_MISSING)
@@ -195,9 +217,12 @@ class Shaper:
 
     @staticmethod
     def _all_null_scalar(ir: IRv1, rows: list[dict]) -> bool:
-        """Owner Q7: an ungrouped aggregate always returns one row; when every measure in it is NULL it is empty."""
-        return (not ir.dimensions and ir.time_grain is None and len(rows) == 1
-                and all(rows[0].get(m) is None for m in ir.measures))
+        """Owner Q7: an ungrouped aggregate always returns one row; when every measure in it is NULL it is empty.
+        The totals of several sides ("a:<measure>"): when every side is NULL."""
+        if ir.dimensions or ir.time_grain is not None or len(rows) != 1:
+            return False
+        keys = [k for k in rows[0] if split_side(k)[0]] or ir.measures
+        return all(rows[0].get(k) is None for k in keys)
 
     @staticmethod
     def _shape_kind(ir: IRv1) -> str:
@@ -222,7 +247,12 @@ class Shaper:
             raise _ShareUnsupported(RANK_PARTITION_UNSUPPORTED)   # before any statement
         if share is None:
             if meta.grand_total is None and meta.truncated:
-                total = self._statement(self.source.grand_total, run, scope="filtered")
+                try:
+                    total = self._statement(self.source.grand_total, run, scope="filtered")
+                except GuardRefusal:
+                    if needs_one_unit(ir):
+                        raise
+                    return meta, rows       # each row is valid alone (for example one per currency): no total
                 aux.append(self._aux(run, "grand_total", "gt"))
                 meta = meta.model_copy(update={"grand_total": total})
             return meta, rows
@@ -397,14 +427,13 @@ class Shaper:
     # ------------------------------------------------------------ labels and subtitle
     def _labels(self, ir: IRv1) -> dict:
         m = ir.measures[0]
-        ext = self.info.metric_ext(m)
         formats = {}
         for d in ir.dimensions:
             dext = self.info.field_extension(d, "dimension")
             if dext is not None:
                 formats[d] = dext.display_format
-        return dict(measure_label=_name_of(m), unit=ext.unit if ext is not None else None,
-                    dimension_label=_name_of(ir.dimensions[0]) if ir.dimensions else None,
+        return dict(measure_label=display_name(self.info, m), unit=fixed_unit(self.info, m),
+                    dimension_label=display_name(self.info, ir.dimensions[0]) if ir.dimensions else None,
                     display_formats=formats)
 
     @staticmethod

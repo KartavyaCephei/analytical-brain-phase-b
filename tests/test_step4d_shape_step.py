@@ -124,7 +124,7 @@ async def test_rows_become_dicts_keyed_by_column_and_the_shape_is_set():
     ir = w.make_ir(NAME, dimensions=[d])
     out = await go(step, ctx, gctx, ir, [("c0", 3.0), ("c1", 2.0)], [d, m])
     assert out.rows == [{d: "c0", m: 3.0}, {d: "c1", m: 2.0}]
-    assert out.run.shape == "category_breakdown" and out.measure_label == m.split(".")[1]
+    assert out.run.shape == "category_breakdown" and out.measure_label == m.split(".")[1].replace("_", " ").capitalize()
 
 
 @aio

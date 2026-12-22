@@ -17,7 +17,8 @@ def test_constants_are_one_module_and_never_leak_the_key_prefix_to_users(fx, pb_
     r = run(fx, labels={f"{D.NOTE}filter_dropped": "Zone 9", f"{D.NOTE}default_filters": W[fx.name].dim})
     how = build(AnswerBuilder(), ctx, [card()], {"sq_1": [r]}).answers[0].how_made
     assert any(k.startswith(D.DISCLOSURE) for k in how.definitions)           # stored under the key ...
-    assert D.shown(how) == ["Zone 9 was not found and was left out", f"Default filters applied: {W[fx.name].dim}"]
+    assert D.shown(how) == ["Zone 9 was not found and was left out", "Default filters applied: "
+                            + W[fx.name].dim.split(".")[-1].replace("_", " ").capitalize()]
     pub = D.public_definitions(how)                                           # ... but users never see the key
     assert not any(k.startswith(D.DISCLOSURE) for k in pub) and all(D.DISCLOSURE not in str(v) for v in pub.values())
 

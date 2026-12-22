@@ -21,6 +21,10 @@ Conventions (owner decisions, 19 Dec 2026):
   (LIMITS.semi_additive_inner_cap) is refused. All refuse with cross_fact_truncated_v1_1; nothing is stitched
   silently. Statements per stitched compare: 1, plus 1 probe per side with its own limit.
 - A semi-additive side is never stitched (semi_additive_cross_view_v1_1); cases 1 and 3 use the engine total.
+- Currency / unit guard (v1.1 CUR-5, CUR-8): the hidden guard columns of a side are read by the side's own SQL, so
+  they have its filters, dates, row security and grouping. Form C carries them to the end of the stitched row, where
+  they are checked and removed. No extra statement; a side without a guard column keeps its SQL. The totals are
+  guarded by engine.run. Both paths then compare the units of the sides (unit_guard.joined_code).
 - A failure while the stitch is built, or a rank / order_by that names no stitched column, is a status error
   with a stable code; run_crossview does not raise for it."""
 from __future__ import annotations
@@ -39,10 +43,11 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.user import UserContext
-from phase_b.engine import calc, deferred, rls
+from phase_b.engine import calc, capabilities, deferred, rls, unit_guard
 from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
 from phase_b.engine.cube.engine import EngineRefusal
+from phase_b.engine.merge_keys import MergeRefusal, merge_rows
 from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy
@@ -178,8 +183,12 @@ def _op_units(info: policy.ModelInfo, sides: list[IRv1], combine: CrossFactCombi
     for op in ops:
         if op in _SAME_UNIT_OPS and ma.unit != mb.unit:
             raise CrossViewRefusal("unit_mismatch", f"{op}: {ma.unit} vs {mb.unit}")
-        if op == "sum" and not (ma.additivity == mb.additivity == "additive"):
-            raise CrossViewRefusal("non_additive_op", "sum needs two additive measures (R1)")
+        if op in _SAME_UNIT_OPS and (bool(ma.currency_column) != bool(mb.currency_column)
+                                     or bool(ma.unit_column) != bool(mb.unit_column)):
+            raise CrossViewRefusal("unit_mismatch", f"{op}: only one side has a currency or unit column")
+        code = capabilities.op_refusal(info, op, [sides[a].measures[0], sides[b].measures[0]])
+        if code is not None:                                # R1: sum needs two additive measures
+            raise CrossViewRefusal(code, op)
         if op == "ratio":
             # as calc.apply_op: same real unit -> "pct"; both set -> "unit_a / unit_b"; else no unit
             if ma.unit is None and mb.unit is None:
@@ -194,13 +203,13 @@ def _op_units(info: policy.ModelInfo, sides: list[IRv1], combine: CrossFactCombi
 
 
 def dispatch(sides: list[IRv1], combine: CrossFactCombine, manifest: dict, *,
-             requested_grain: str | None = None) -> Dispatch:
+             requested_grain: str | None = None, dialect: str = "postgres") -> Dispatch:
     """Raise CrossViewRefusal (no_shared_dimension, incompatible_grain, cannot_prorate_grain, unit_mismatch,
     non_additive_op, custom_cross_fact_formula_v1_1) or return the case. `requested_grain` = the grain the user
     explicitly asked for (a finer one than a side has → cannot_prorate_grain)."""
     info = policy.get_model(manifest)
     for s in sides:                                         # not built: refused, never ignored
-        code = deferred.deferred_code(s, manifest)
+        code = deferred.deferred_code(s, manifest, dialect)
         if code is not None:
             raise CrossViewRefusal(code, f"view {s.view}")
     if any(i < 0 or i >= len(sides) for i in combine.side_indices):
@@ -233,6 +242,8 @@ class SideSql:
     key_columns: list[str]                      # output column names of the stitch keys, in key order
     measure_columns: list[str]                  # output column names of this side's measures
     measure_types: list[str]                    # SQL type of each measure for CAST(NULL AS <type>)
+    guard_columns: list[str] = field(default_factory=list)      # hidden currency / unit columns (unit_guard)
+    guard_types: list[str] = field(default_factory=list)
 
 
 def _placeholders(sql: str, dialect: str) -> list[tuple[int, int, int]]:
@@ -288,7 +299,8 @@ def form_c(sides: list[SideSql], dialect: Literal["postgres", "tsql"], *,
     """WITH a AS (...), b AS (...), u AS (UNION ALL), stitched AS (GROUP BY keys, MAX()) SELECT ... FROM stitched.
     Returns the text and the parameter list in Cube's form, the later sides' placeholders renumbered.
 
-    Output columns: k0, k1, ... (keys), m_<side>_<j> (each side's measures in side order), in_<side> (1 / 0).
+    Output columns: k0, k1, ... (keys), m_<side>_<j> (each side's measures in side order), in_<side> (1 / 0), then
+    g_<side>_<j> (the hidden guard columns of each side, when it has any; NULL when the side is missing).
     keep_null: a missing side's measure is NULL; zero_fill: 0 when in_<side> = 0 (a present key with a NULL
     measure stays NULL)."""
     if dialect not in ("postgres", "tsql"):
@@ -303,11 +315,13 @@ def form_c(sides: list[SideSql], dialect: Literal["postgres", "tsql"], *,
         raise ValueError("side_names: one distinct lower-case letter per side")
     nk = len(sides[0].key_columns)
     for s in sides:
-        if len(s.key_columns) != nk or len(s.measure_columns) != len(s.measure_types) or not s.measure_columns:
+        if len(s.key_columns) != nk or len(s.measure_columns) != len(s.measure_types) or not s.measure_columns \
+                or len(s.guard_columns) != len(s.guard_types):
             raise ValueError("every side needs the same key count and one type per measure")
     keys = [f"k{j}" for j in range(nk)]
     meas = [[f"m_{n}_{j}" for j in range(len(s.measure_columns))] for n, s in zip(names, sides)]
     flags = [f"in_{n}" for n in names]
+    guards = [[f"g_{n}_{j}" for j in range(len(s.guard_columns))] for n, s in zip(names, sides)]
 
     ctes, params, shift = [], [], 0
     for n, s in zip(names, sides):
@@ -322,10 +336,13 @@ def form_c(sides: list[SideSql], dialect: Literal["postgres", "tsql"], *,
             for col, typ, src in zip(other, typs, s.measure_columns if j == i else typs):
                 cols.append(f"{n}.{_quote(src, dialect)} AS {col}" if j == i else f"CAST(NULL AS {typ}) AS {col}")
         cols += [f"{1 if j == i else 0} AS {f}" for j, f in enumerate(flags)]
+        for j, (gs, x) in enumerate(zip(guards, sides)):
+            cols += [f"{n}.{_quote(src, dialect)} AS {g}" if j == i else f"CAST(NULL AS {typ}) AS {g}"
+                     for g, src, typ in zip(gs, x.guard_columns, x.guard_types)]
         branches.append(f"SELECT {', '.join(cols)} FROM {n}")
     ctes.append(f"u AS ({' UNION ALL '.join(branches)})")
 
-    agg = [f"MAX({c}) AS {c}" for c in (*[m for ms in meas for m in ms], *flags)]
+    agg = [f"MAX({c}) AS {c}" for c in (*[m for ms in meas for m in ms], *flags, *[g for gs in guards for g in gs])]
     group = f" GROUP BY {', '.join(keys)}" if keys else ""
     ctes.append(f"stitched AS (SELECT {', '.join([*keys, *agg])} FROM u{group})")
 
@@ -333,7 +350,7 @@ def form_c(sides: list[SideSql], dialect: Literal["postgres", "tsql"], *,
     for ms, f in zip(meas, flags):
         outer += [f"CASE WHEN {f} = 0 THEN 0 ELSE {m} END AS {m}" if missing_key_policy == "zero_fill" else m
                   for m in ms]
-    outer += flags
+    outer += [*flags, *[g for gs in guards for g in gs]]
     return f"WITH {', '.join(ctes)} SELECT {', '.join(outer)} FROM stitched", params
 
 
@@ -359,6 +376,7 @@ class CrossViewResult:
     sql: str | None = None
     params: list | None = None
     statements: int = 0
+    units: dict[str, tuple[str, ...]] = field(default_factory=dict)  # guarded measure -> units of the whole result
 
 
 class _ResultError(Exception):
@@ -403,7 +421,9 @@ def _measure_type(info: policy.ModelInfo, mid: str, dialect: str) -> str:
 
 
 async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, user: UserContext,
-                        ctx: GatewayContext, *, today=None, requested_grain: str | None = None) -> CrossViewResult:
+                        ctx: GatewayContext, *, today=None, requested_grain: str | None = None,
+                        card: bool = False) -> CrossViewResult:
+    """`card`: this result is everything the user sees; no separate breakdown of a side follows (REQ-1)."""
     idx = list(combine.side_indices)
     # ---- 1. authorization of EVERY side before anything is compiled or computed (SEC-14)
     try:
@@ -422,9 +442,15 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
                                side_status={i: ("policy_denied" if i in denied else "not_run") for i in idx})
     # ---- 2. dispatch
     try:
-        d = dispatch(sides, combine, manifest, requested_grain=requested_grain)
+        d = dispatch(sides, combine, manifest, requested_grain=requested_grain, dialect=engine.dialect)
     except CrossViewRefusal as e:
         return CrossViewResult("not_covered", e.code, offered_alternative=e.offered_alternative)
+    # REQ-1: a part this path would drop is refused; a part of the question is named before the type of a measure
+    codes = [c for i in idx if (c := deferred.cross_view_code(sides[i], combine, manifest, engine.dialect, d.case,
+                                                              card=card)) is not None]
+    if codes:
+        code = next((c for c in codes if c != capabilities.CROSS_STOCK_ROWS), codes[0])
+        return CrossViewResult("not_covered", code, case=d.case, side_status={j: "not_run" for j in idx})
     info = policy.get_model(manifest)
     if d.case in (1, 3):
         return await _run_totals(engine, sides, combine, user, ctx, today, d, info)
@@ -450,22 +476,41 @@ def _add_notes(res: CrossViewResult, notes) -> None:
     res.notes += [n for n in notes if n not in res.notes]
 
 
+def _needs_one_unit(sides, combine: CrossFactCombine) -> bool:
+    """CUR-5: the sides are combined by an op, or a side is ranked or ordered by value."""
+    return bool(combine.ops) or any(unit_guard.needs_one_unit(sides[i]) for i in combine.side_indices)
+
+
+def _units_refused(res: CrossViewResult, sides, combine, found: list) -> bool:
+    """Compare the units of the sides. True: refused, nothing of the result is left; else the units go on `res`."""
+    code = unit_guard.joined_code(found, one_for_all=_needs_one_unit(sides, combine))
+    if code is None:
+        res.units = unit_guard.joined_units(found)
+        return False
+    res.status, res.error_code, res.side_totals = "not_covered", code, {}
+    return True
+
+
 async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, info) -> CrossViewResult:
     """Cases 1 and 3: one ungrouped scalar engine query per view (7A.3); the ops on those engine totals only."""
     res = CrossViewResult("ok", case=d.case, missing_key_policy=combine.missing_key_policy)
+    found = []
     for i in combine.side_indices:
         ir = _strip(sides[i], dimensions=[], time_grain=None, order_by=[], limit=None, having=[])
         er = await engine.run(ir, user, ctx, today=today)
         res.side_status[i] = er.status
         if er.status not in ("ok", "empty"):
-            res.status = "policy_denied" if er.status == "policy_denied" else "error"
+            res.status = _side_failure(er.status)
             res.error_code = er.error_code or er.status
             res.side_totals, res.derived_metrics = {}, {}
             return res
         res.statements += 1
         _add_notes(res, er.notes)
+        found.append(er.guard_units)
         row = er.rows[0] if er.rows else None
         res.side_totals[i] = {m: (row[er.columns.index(m)] if row is not None else None) for m in ir.measures}
+    if _units_refused(res, sides, combine, found):          # before any derived value
+        return res
     if combine.ops:
         a, b = _ab(combine)
         vals = {i: _num(res.side_totals[i][sides[i].measures[0]]) for i in (a, b)}
@@ -476,13 +521,13 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
 
 
 def _side_sql(cq: CompiledQuery, ir: IRv1, slot_members: list[str], time_member: str | None,
-              types: list[str], dialect: str) -> SideSql:
+              types: list[str], dialect: str, guard_ids: list[str]) -> SideSql:
     """SideSql from the engine's compiled query: the output alias of each key (in stitch key order) and measure."""
     aliases = [s.alias_or_name for s in sqlglot.parse_one(_blank(cq.cube_sql, dialect), read=dialect).selects]
     cols = list(cq.columns)
     if len(aliases) != len(cols):
         raise ValueError("compiled columns and select list differ")
-    known = set(ir.dimensions) | set(ir.measures)
+    known = {*ir.dimensions, *ir.measures, *guard_ids}
 
     def alias(mid: str) -> str:
         if cols.count(mid) != 1:
@@ -495,12 +540,15 @@ def _side_sql(cq: CompiledQuery, ir: IRv1, slot_members: list[str], time_member:
         if len(extra) != 1:
             raise ValueError("time column not found once")
         keys.append(alias(extra[0]))
-    return SideSql(cq.cube_sql, list(cq.cube_params), keys, [alias(m) for m in ir.measures], types)
+    return SideSql(cq.cube_sql, list(cq.cube_params), keys, [alias(m) for m in ir.measures], types,
+                   [alias(g) for g in guard_ids], [_guard_type(g, dialect) for g in guard_ids])
 
 
-def _semi_measures(info: policy.ModelInfo, sides: list[IRv1], idx: list[int]) -> list[str]:
-    return [m for i in idx for m in sides[i].measures
-            if (e := info._m.metric_ext.get(m)) is not None and e.additivity == "semi_additive"]
+def _guard_type(guard_id: str, dialect: str) -> str:
+    """The SQL type of a hidden guard column (translate._guard_measures: two texts and a row count)."""
+    if guard_id.endswith("__blank"):
+        return "BIGINT"
+    return "NVARCHAR(4000)" if dialect == "tsql" else "TEXT"
 
 
 async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, info, policies) -> CrossViewResult:
@@ -508,12 +556,6 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     idx = list(combine.side_indices)
     dialect = engine.dialect
     res = CrossViewResult("ok", case=2, missing_key_policy=combine.missing_key_policy, grain_rollup=d.grain_rollup)
-    # ---- a semi-additive side is never stitched (B1; owner open item: stitch the snapshot query later). Nothing
-    # is compiled or run. Cases 1 / 3 use the engine's own semi-additive total.
-    if semi := _semi_measures(info, sides, idx):
-        res.status, res.error_code = "not_covered", "semi_additive_cross_view_v1_1"
-        res.side_status = {i: "not_run" for i in idx}
-        return res
     side_irs = {i: _strip(sides[i], time_grain=d.time_grain) for i in idx}
 
     # ---- truncation guard: a side cut by its own limit is never stitched (7A.5 step 4, 14.3 #9)
@@ -580,20 +622,24 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
 
     # ---- compile every side (RLS inside, SEC-3 per side in the engine)
     side_sql: list[SideSql] = []
+    guards = [unit_guard.columns_of(info, sides[i].measures) for i in idx]
+    guard_ids = [list(dict.fromkeys(c for g in gs for c in g.ids())) for gs in guards]
     for pos, i in enumerate(idx):
         ir = side_irs[i]
+        plan = unit_guard.GuardPlan(guards[pos], unit_guard.needs_one_unit(sides[i]))
+        hidden = {"guard": plan} if guards[pos] else {}
         try:
-            cq = await asyncio.to_thread(engine.compile, ir, user, ctx, today=today)
+            cq = await asyncio.to_thread(engine.compile, ir, user, ctx, today=today, **hidden)
         except EngineRefusal as e:
             return _fail(res, i, e.status, e.code)
-        if cq.semi is not None:                     # backstop of the B1 check above
-            res.status, res.error_code = "not_covered", "semi_additive_cross_view_v1_1"
+        if cq.semi is not None:                     # backstop: Form C cannot hold a snapshot query
+            res.status, res.error_code = "not_covered", capabilities.CROSS_STOCK_ROWS
             return res
         members = [ir.dimensions[slots[pos].index(k)] for k in order]
         types = [_measure_type(info, m, dialect) for m in ir.measures]
         try:
             side_sql.append(_side_sql(cq, ir, members, _time_dim(info, ir) if d.time_grain else None, types,
-                                      dialect))
+                                      dialect, guard_ids[pos]))
         except _STITCH_ERRORS:
             return _fail(res, i, "error", "crossview_side_sql_failed")
 
@@ -643,6 +689,19 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     if cut:
         res.status, res.error_code, res.truncated_sides = "not_covered", "cross_fact_truncated_v1_1", cut
         return res
+    # ---- the guard: every side on its own, then the sides with each other; the hidden columns end here
+    found, p = [], flag_at + len(idx)
+    for pos, i in enumerate(idx):
+        end = p + len(guard_ids[pos])
+        plan = unit_guard.GuardPlan(guards[pos], unit_guard.needs_one_unit(sides[i]))
+        code, *_, units = unit_guard.check_result(plan, guard_ids[pos], [r[p:end] for r in rows])
+        if code is not None:
+            return _fail(res, i, "not_covered", code)
+        found.append(units)
+        p = end
+    if _units_refused(res, sides, combine, found):
+        return res
+    rows = [r[:flag_at + len(idx)] for r in rows]
     if any(any(k is None for k in r[:nk]) and sum(r[flag_at:flag_at + len(idx)]) > 1 for r in rows):
         res.null_handling.append("Rows with an empty (NULL) key on several sides are matched as one key.")
     kw = None
@@ -670,9 +729,14 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     return res
 
 
+def _side_failure(status: str) -> str:
+    """The status of the whole result when one side failed: a refusal stays a refusal, the rest is an error."""
+    return status if status in ("policy_denied", "not_covered") else "error"
+
+
 def _fail(res: CrossViewResult, side: int, status: str, code: str | None) -> CrossViewResult:
     res.side_status[side] = status
-    res.status = "policy_denied" if status == "policy_denied" else "error"
+    res.status = _side_failure(status)
     res.error_code = code or status
     res.rows, res.row_labels, res.derived_metrics = [], {}, {}
     return res
@@ -757,36 +821,9 @@ def _rank(rows, at: int, rank, part: list[int]) -> tuple[list[int], dict[int, in
 
 # ================================================================ Python merge (7A.5 step 4)
 def python_merge(side_rows: list[list[tuple]], side_truncated: list[bool], key_count: int) -> list[tuple]:
-    """7A.5 step 4: allowed only when no side is truncated; else CrossViewRefusal(cross_fact_truncated_v1_1).
-
-    Each side's rows are (keys..., measures...), one row per key (already aggregated; a repeated key is refused).
-    Output: keys, each side's measures in side order (None when the key is missing on that side: keep_null,
-    never 0), then the presence flags 1 / 0. NULL keys match NULL keys. A side with no rows contributes no
-    measure columns (its width is unknown), only its flag."""
-    if len(side_rows) != len(side_truncated):
-        raise ValueError("one truncated flag per side")
-    if any(side_truncated):
-        raise CrossViewRefusal("cross_fact_truncated_v1_1",
-                               f"truncated sides: {[i for i, t in enumerate(side_truncated) if t]}")
-    widths = []
-    for rows in side_rows:
-        w = {len(r) - key_count for r in rows}
-        if len(w) > 1 or any(x < 0 for x in w):
-            raise ValueError("rows of one side differ in width")
-        widths.append(w.pop() if w else 0)
-    merged: dict[tuple, list] = {}
-    for s, rows in enumerate(side_rows):
-        seen: set[tuple] = set()
-        for r in rows:
-            key = tuple(r[:key_count])
-            if key in seen:
-                raise ValueError("a side has a repeated key: it is not aggregated")
-            seen.add(key)
-            merged.setdefault(key, [None] * len(side_rows))[s] = tuple(r[key_count:])
-    out = []
-    for key, parts in merged.items():
-        meas: list = []
-        for s, part in enumerate(parts):
-            meas += list(part) if part is not None else [None] * widths[s]
-        out.append(key + tuple(meas) + tuple(0 if p is None else 1 for p in parts))
-    return out
+    """7A.5 step 4: allowed only when no side is truncated; else CrossViewRefusal(cross_fact_truncated_v1_1). Keys
+    are matched by merge_keys.merge_rows (CMP-8), which refuses keys that differ only by case or end spaces."""
+    try:
+        return merge_rows(side_rows, key_count, [not t for t in side_truncated])
+    except MergeRefusal as e:
+        raise CrossViewRefusal(e.code, e.detail) from e

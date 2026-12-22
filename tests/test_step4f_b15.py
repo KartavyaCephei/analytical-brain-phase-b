@@ -65,9 +65,10 @@ def test_a_trace_row_cannot_be_updated_by_the_app_role(pb_db):
 def test_the_stored_payload_keeps_allowlisted_fields_only(pb_db):
     s = _sink(pb_db)
     s.span(tenant_id=TENANT, turn_id="turn_3", step="b4", status="ok", ms=12, tokens_in=5,
-           question="show sales for Zone 9", filter_value="Zone 9", rows=[(1, 2)], sql="SELECT 1 WHERE x = 'Zone 9'")
+           question="show sales for Zone 9", filter_value="Zone 9", rows=[(71234, 2)], sql="SELECT 1 WHERE x = 'Zone 9'")
     text = json.dumps(_rows(pb_db, "SELECT payload FROM phase_b.trace_span WHERE tenant_id = %s", TENANT))
-    assert "Zone 9" not in text and "SELECT" not in text and '"rows"' not in text
+    assert "Zone 9" not in text and "SELECT" not in text and "71234" not in text
+    assert '"dropped_fields": ["question", "filter_value", "rows", "sql"]' in text       # LOG-4: names only
     assert '"status": "ok"' in text and '"tokens_in": 5' in text
 
 
@@ -75,12 +76,13 @@ def test_the_export_holds_allowlisted_fields_and_the_hashed_tag_only(pb_db):
     sent = []
     s = _sink(pb_db, exporter=sent.append)
     s.span(tenant_id=TENANT, turn_id="turn_4", step="card", sub_question_id="sq_1", route="data", status="ok",
-           question="secret question text", value="Zone 9", rows=[(1,)], member_ids=["ds_a.measure_a"])
+           question="secret question text", value="Zone 9", rows=[(71234,)], member_ids=["ds_a.measure_a"])
     assert len(sent) == 1
     ev = sent[0]
     text = json.dumps(ev)
     assert tenant_tag(TENANT) in ev["tags"] and TENANT not in text
-    assert "secret question" not in text and "Zone 9" not in text and "rows" not in text
+    assert "secret question" not in text and "Zone 9" not in text and "71234" not in text
+    assert ev["metadata"]["dropped_fields"] == ["question", "value", "rows"]                # LOG-4: names only
     assert set(ev) <= export.EXPORT_KEYS and set(ev["metadata"]) <= spans.ALLOWED_FIELDS
     assert ev["metadata"]["member_ids"] == ["ds_a.measure_a"]
 
@@ -99,11 +101,12 @@ def test_span_never_raises(pb_db):
 
 
 def test_values_that_look_like_ids_but_are_not_codes_are_dropped():
-    f = spans.clean_fields({"status": "Mumbai", "route": "Mumbai", "reason": "value_not_found:Mumbai",
+    f, dropped = spans.clean_fields({"status": "Mumbai", "route": "Mumbai", "reason": "value_not_found:Mumbai",
                             "error_code": "ACME_Corp", "member_ids": ["Mumbai", "2024-03-01"], "code": 20240301,
                             "ms": 5, "tokens_in": 3, "model_version": 2})
     assert f == {"ms": 5, "tokens_in": 3, "model_version": 2}
-    ok = spans.clean_fields({"status": "ok", "route": "data", "reason": "no_matching_member",
+    assert sorted(dropped) == ["code", "error_code", "member_ids", "reason", "route", "status"]     # names only
+    ok, _ = spans.clean_fields({"status": "ok", "route": "data", "reason": "no_matching_member",
                              "member_ids": ["events_a.measure_a"]})
     assert ok == {"status": "ok", "route": "data", "reason": "no_matching_member",
                   "member_ids": ["events_a.measure_a"]}

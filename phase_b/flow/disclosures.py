@@ -5,6 +5,7 @@ for them, so they live in `HowMade.definitions` under the key `disclosure:<n>`. 
 from __future__ import annotations
 
 from phase_b.contracts.response import HowMade
+from phase_b.engine import capabilities
 
 NOTE = "note:"                 # key prefix on QueryRun.derived_labels (producer -> B14)
 SIDE_IR = "side_ir:"          # key prefix on the cross run: the IR (JSON) of each further side of a combine card
@@ -20,6 +21,8 @@ TEXTS = {
     "default_filters": "Default filters applied: {v}",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
 }
+# REQ-2: the sentence of each refusal code, from the capability table
+NOT_SUPPORTED = capabilities.SENTENCES
 HIDDEN_DEFAULT_FILTER = "A default filter set by your administrator was applied"
 GRAIN_TEXT = "includes {n} rows that share a grain key with another row, kept as stored"
 MIXED_TEXT = "this view includes data you do not have access to"

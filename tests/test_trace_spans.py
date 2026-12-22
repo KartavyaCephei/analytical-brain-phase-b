@@ -10,7 +10,12 @@ class names do not match the error_code format. After the fix: error_code is a l
 code (e.g. "llm_error"), the specific code goes in a separate allowed field (reason),
 and exception class names go in the `error` field. Do not loosen the allowlist rules.
 """
-from phase_b.trace.spans import DbTraceSink, ALLOWED_FIELDS, clean_fields
+from phase_b.trace.spans import DbTraceSink, ALLOWED_FIELDS
+from phase_b.trace.spans import clean_fields as _clean_fields
+
+
+def clean_fields(fields: dict) -> dict:
+    return _clean_fields(fields)[0]                 # what is kept; the names of dropped fields: test_v11_trace_vocabulary
 
 
 class ListSink(DbTraceSink):
@@ -57,13 +62,11 @@ def test_reason_holds_the_specific_code():
     assert clean_fields({"reason": "too_long"}) == {"reason": "too_long"}
 
 
-def test_non_enum_status_is_dropped():
-    """turn.py currently sends status='no_text'/'skipped'/'pass'/'fail'; these are not in the
-    status enum and are dropped. turn.py must use enum statuses (manager's file)."""
-    assert clean_fields({"status": "no_text"}) == {}
-    assert clean_fields({"status": "skipped"}) == {}
-    assert clean_fields({"status": "pass"}) == {}
-    assert clean_fields({"status": "fail"}) == {}
+def test_step_results_are_kept_and_an_unknown_status_is_dropped():
+    """LOG-3 (v1.1): a step result that the product emits is never lost from the log."""
+    for st in ("no_text", "skipped", "pass", "fail"):
+        assert clean_fields({"status": st}) == {"status": st}
+    assert clean_fields({"status": "Mumbai"}) == {}
 
 
 def test_valid_statuses_are_kept():

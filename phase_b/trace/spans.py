@@ -14,22 +14,21 @@ from psycopg.types.json import Jsonb
 
 from phase_b.db import connect
 from phase_b.trace import export
+from phase_b.trace.vocabulary import ALL_CODES, ALL_STATUSES, ALL_ROUTES
 
 ALLOWED_FIELDS = frozenset({
     "latency_ms", "ms", "status", "route", "member_ids", "tokens_in", "tokens_out", "cost_usd", "error_code",
     "error", "model_version", "cards", "statements", "saved", "index", "outcome", "code", "reason",
-    "not_covered", "run_count", "llm_calls"})        # each key has its own validator below (value shape, not only the name)
+    "not_covered", "run_count", "llm_calls", "dropped_fields", "dropped_count",
+    "mode", "notes", "partial_reason", "edits", "steps", "plans", "notice"})
 _TEXT = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")             # an id (turn, sub-question, run, step)
-_CODE = re.compile(r"^[a-z][a-z_]{0,47}$")                  # a stable lower-case code: no digits, colons or capitals
+_FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MEMBER = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")      # "<dataset>.<name>"
 _MAX_LIST = 50
 _NUMERIC = frozenset({"latency_ms", "ms", "tokens_in", "tokens_out", "cost_usd", "cards", "statements", "index",
-                      "run_count", "model_version", "llm_calls"})
+                      "run_count", "model_version", "llm_calls", "edits", "steps", "plans", "dropped_count"})
 _FLAGS = frozenset({"saved", "not_covered"})
-_ENUMS = {"status": frozenset({"ok", "partial", "empty", "clarify", "policy_denied", "schema_drift", "not_covered",
-                               "error"}),
-          "route": frozenset({"data", "explain", "catalog_overview", "distinct_values", "acknowledge", "clarify",
-                              "not_covered", "why"})}
+_ENUMS = {"status": ALL_STATUSES, "route": ALL_ROUTES}
 _CODES = frozenset({"error_code", "error", "reason", "code", "outcome"})        # lower-case codes / class names
 _CLASS = re.compile(r"^[A-Z][A-Za-z]{0,63}$")                                  # an exception class name
 
@@ -43,7 +42,11 @@ def _clean_one(k: str, v):
     if k in _ENUMS:
         return v if isinstance(v, str) and v in _ENUMS[k] else None
     if k in _CODES:
-        return v if isinstance(v, str) and (_CODE.match(v) or (k == "error" and _CLASS.match(v))) else None
+        return v if isinstance(v, str) and (v in ALL_CODES or (k == "error" and _CLASS.fullmatch(v))) else None
+    if k in {"mode", "partial_reason", "notice"}:
+        return v if isinstance(v, str) and v in ALL_CODES else None
+    if k == "notes":
+        return v if isinstance(v, (int, bool)) else None
     if k == "member_ids":
         ok = isinstance(v, (list, tuple)) and len(v) <= _MAX_LIST and all(
             isinstance(x, str) and _MEMBER.match(x) for x in v)
@@ -51,14 +54,19 @@ def _clean_one(k: str, v):
     return None
 
 
-def clean_fields(fields: dict) -> dict:
+def clean_fields(fields: dict) -> tuple[dict, list[str]]:
     out: dict = {}
+    dropped: list[str] = []
     for k, v in fields.items():
+        if v is None:                   # nothing to log, so nothing is lost
+            continue
         if k in ALLOWED_FIELDS:
             c = _clean_one(k, v)
             if c is not None:
                 out[k] = c
-    return out
+                continue
+        dropped.append(k if isinstance(k, str) and _FIELD_NAME.fullmatch(k) else "<invalid_field_name>")
+    return out, dropped
 
 
 def safe_id(v: str | None) -> str | None:
@@ -86,7 +94,11 @@ class DbTraceSink:
         try:
             turn_id = safe_id(turn_id) or "invalid"
             sub_question_id, run_id = safe_id(sub_question_id), safe_id(run_id)
-            payload = {"step": safe_id(step) or "unknown", **clean_fields(fields)}
+            kept, dropped = clean_fields(fields)
+            payload = {"step": safe_id(step) or "unknown", **kept}
+            if dropped:
+                payload["dropped_fields"] = dropped
+                payload["dropped_count"] = len(dropped)
             span_id, parent = span_ids(turn_id, payload["step"], sub_question_id, run_id)
             payload.update({k: v for k, v in (("sub_question_id", sub_question_id), ("run_id", run_id)) if v})
             conn = self._connect()
