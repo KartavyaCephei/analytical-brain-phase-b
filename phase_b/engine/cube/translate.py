@@ -209,7 +209,15 @@ class _Build:
             return None
         if kind == "time_dimension":
             self.kind[mid] = "time"
-            return {"name": f["name"], "sql": sql, "type": "time"}
+            out = {"name": f["name"], "sql": sql, "type": "time"}
+            cal = self.info.tenant.calendar
+            if cal.type == "fiscal_month" and cal.fiscal_year_start_month != 1:
+                offset = f"{cal.fiscal_year_start_month - 1} months"
+                out["granularities"] = [
+                    {"name": "fiscal_quarter", "interval": "3 months", "offset": offset},
+                    {"name": "fiscal_year", "interval": "1 year", "offset": offset},
+                ]
+            return out
         self.kind[mid] = "dimension"
         return {"name": f["name"], "sql": sql, "type": DTYPE.get(f.get("datatype"), "string")}
 
@@ -352,6 +360,31 @@ def available_members(manifest: dict, dialect: str = "postgres") -> dict[str, se
 
 
 # ---------------------------------------------------------------- time ranges
+def bucket_calendar(ir: IRv1, tenant: TenantExt) -> str:
+    if ir.time_grain in ("quarter", "year") and tenant.calendar.type == "fiscal_month" and \
+            ir.time_grain_calendar != "gregorian":
+        return "fiscal"
+    return "gregorian"
+
+
+def bucket_start_month(ir: IRv1, tenant: TenantExt) -> int:
+    """The month used for quarter/year buckets in this query."""
+    cal = tenant.calendar
+    return cal.fiscal_year_start_month if bucket_calendar(ir, tenant) == "fiscal" else 1
+
+
+def bucket_granularity(ir: IRv1, tenant: TenantExt) -> str | None:
+    if ir.time_grain in ("quarter", "year") and bucket_start_month(ir, tenant) != 1:
+        return f"fiscal_{ir.time_grain}"
+    return ir.time_grain
+
+
+def same_calendar(range_calendar: str, bucket_calendar_name: str, tenant: TenantExt) -> bool:
+    """On a Gregorian tenant, asking for fiscal periods names the same dates."""
+    return range_calendar == bucket_calendar_name or (tenant.calendar.type == "gregorian" and
+           range_calendar == "fiscal" and bucket_calendar_name == "gregorian")
+
+
 def resolve_range(tr: TimeRange, tenant: TenantExt, today: date) -> tuple[date, date] | None:
     """(first day, last day) INCLUSIVE, or None for all_time. ONE time resolver (owner, v1 B4): B6's
     `resolve_time`, with the tenant calendar and the `today` B6 resolved (turn.py passes it to the engine), so the
@@ -463,6 +496,11 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     tr = ir.time
     if tr is None:
         tr = info.views[view].ext.default_time_range
+    if tr is not None and tr.kind == "relative" and ir.time_grain in ("quarter", "year"):
+        calendar_name = bucket_calendar(ir, tenant)
+        if "calendar" in tr.model_fields_set and not same_calendar(tr.calendar, calendar_name, tenant):
+            raise UnsupportedIR("incompatible_grain")
+        tr = tr.model_copy(update={"calendar": calendar_name})
     time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
     if today is None:
         today = b6_resolve.local_today(datetime.now(ZoneInfo("UTC")), tz)
@@ -470,7 +508,7 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     if rng is not None or ir.time_grain:
         td: dict[str, Any] = {"dimension": ref(time_dim)}
         if ir.time_grain:
-            td["granularity"] = ir.time_grain
+            td["granularity"] = bucket_granularity(ir, tenant)
         if rng is not None:
             td["dateRange"] = [rng[0].isoformat(), rng[1].isoformat()]
         q["timeDimensions"] = [td]

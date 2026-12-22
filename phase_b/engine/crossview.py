@@ -46,6 +46,7 @@ from phase_b.contracts.user import UserContext
 from phase_b.engine import calc, capabilities, deferred, rls, unit_guard
 from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
+from phase_b.engine.cube import translate
 from phase_b.engine.cube.engine import EngineRefusal
 from phase_b.engine.merge_keys import MergeRefusal, merge_rows
 from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
@@ -98,7 +99,10 @@ def _native_grain(info: policy.ModelInfo, time_dim: str) -> str:
     return ext.grain if ext is not None else "day"
 
 
-def _calendar(info: policy.ModelInfo, ir: IRv1) -> str:
+def _calendar(info: policy.ModelInfo, ir: IRv1, grain: str | None = None) -> str:
+    if (grain or ir.time_grain) in ("quarter", "year"):
+        bucket = ir.model_copy(update={"time_grain": grain}) if grain is not None else ir
+        return translate.bucket_calendar(bucket, info.tenant)
     tr = ir.time if ir.time is not None else info.views[ir.view].ext.default_time_range
     return tr.calendar if tr is not None else "gregorian"
 
@@ -137,10 +141,16 @@ def _grain(info: policy.ModelInfo, sides: list[IRv1], requested_grain: str | Non
     asked = [s.time_grain for s in sides]
     common = max([*native, *asked], key=_GRAIN_RANK.__getitem__)
     grains = {*native, *asked}
+    if common in _FISCAL_SENSITIVE:
+        for side in sides:
+            tr = side.time
+            if tr is not None and tr.kind == "relative" and "calendar" in tr.model_fields_set and \
+                    not translate.same_calendar(tr.calendar, _calendar(info, side, common), info.tenant):
+                raise CrossViewRefusal("incompatible_grain", "the range and bucket calendars differ")
     if "week" in grains and any(_GRAIN_RANK[g] > _GRAIN_RANK["week"] for g in grains):
         raise CrossViewRefusal("incompatible_grain", "weeks do not roll up into months, quarters or years")
-    calendars = {_calendar(info, s) for s in sides}
-    if len(calendars) > 1 and common in _FISCAL_SENSITIVE and info.tenant.calendar.fiscal_year_start_month != 1:
+    calendars = {_calendar(info, s, common) for s in sides}
+    if len(calendars) > 1 and common in _FISCAL_SENSITIVE:
         raise CrossViewRefusal("incompatible_grain", f"calendars differ at {common} grain: {sorted(calendars)}")
     if requested_grain is not None and _GRAIN_RANK[requested_grain] < _GRAIN_RANK[common]:
         coarse = sorted({s.view for s, g in zip(sides, native) if _GRAIN_RANK[g] > _GRAIN_RANK[requested_grain]})
@@ -596,7 +606,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     nk, names = len(order) + (1 if d.time_grain else 0), SIDE_NAMES[:len(idx)]
     key_cols = [sides[idx[0]].dimensions[slots[0].index(k)] for k in order]
     if d.time_grain:
-        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{d.time_grain}")
+        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{translate.bucket_granularity(side_irs[idx[0]], info.tenant)}")
     meas_cols = [f"{n}:{m}" for n, i in zip(names, idx) for m in sides[i].measures]
     flag_cols = [f"in_{n}" for n in names]
     ops = _all_ops(sides, combine)

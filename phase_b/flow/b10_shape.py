@@ -374,8 +374,10 @@ class Shaper:
         if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
             return rows, meta, []   # a share run is not a time series (rows may lack the bucket)
         calendar = self.info.tenant.calendar
+        start_month = (calendar.fiscal_year_start_month if calendar.type == "fiscal_month"
+                       and ir.time_grain_calendar != "gregorian" else 1)
         calendar_kwargs = dict(week_start=calendar.week_start,
-                               fiscal_year_start_month=calendar.fiscal_year_start_month)
+                               fiscal_year_start_month=start_month)
         # Gap fill runs per series (one per combination of dimension values) and per measure.
         as_of = self._as_of_date(run, resolved)
         # Q13: buckets that start after data_as_of (unknown: after today) are not real data: kept as None

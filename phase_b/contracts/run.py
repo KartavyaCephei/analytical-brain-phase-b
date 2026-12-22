@@ -29,6 +29,7 @@ class VisualData(Contract):
     rows: list[list[str | int | float | bool | None]]
     truncated: bool = False
     column_labels: dict[str, str] | None = None       # column id -> display label; hidden members are omitted
+    value_labels: dict[str, dict[str, str]] | None = None  # raw bucket date -> fiscal display label
 
 
 class VisualSpec(Contract):

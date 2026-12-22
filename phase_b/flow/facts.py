@@ -125,11 +125,19 @@ class _Run:
                 grain = (c.key.rsplit(".", 1)[1] if c.key.count(".") >= 2
                          else self.ir.time_grain if "." not in c.key else None)
             if grain and value is not None:
+                fiscal_key = grain.startswith("fiscal_")
+                grain = grain.removeprefix("fiscal_")
                 start = Shaper._bucket_key(value)
                 end = calc._next_bucket(start, grain)
                 text = start.isoformat()
+                if grain in ("quarter", "year"):
+                    calendar = self.info.tenant.calendar
+                    fiscal = calendar.type == "fiscal_month" and \
+                        (fiscal_key or self.ir.time_grain_calendar != "gregorian")
+                    sm = calendar.fiscal_year_start_month if fiscal else 1
+                    text = calc.bucket_label(start, grain, sm, calendar.fiscal_year_label, fiscal=fiscal)
                 meta = self.run.rows_meta
-                partial = meta is not None and text in meta.partial_period_buckets \
+                partial = meta is not None and start.isoformat() in meta.partial_period_buckets \
                     or c.period is not None and (start < c.period[0] or end > c.period[1])
                 subject.append((c.name, text))
                 continue

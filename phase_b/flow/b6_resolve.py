@@ -280,6 +280,15 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     today = local_today(now, tz)
     explicit = ir.time is not None
     eff, applied = apply_defaults(ir, ctx)
+    if eff.time.kind == "relative" and eff.time_grain in ("quarter", "year"):
+        fiscal = cal.type == "fiscal_month" and \
+            eff.time_grain_calendar != "gregorian"
+        wanted = "fiscal" if fiscal else "gregorian"
+        if "calendar" in eff.time.model_fields_set and not (eff.time.calendar == wanted or
+            (cal.type == "gregorian" and eff.time.calendar == "fiscal" and wanted == "gregorian")):
+            raise ResolveError("incompatible_grain")
+        eff = eff.model_copy(update={"time": eff.time.model_copy(
+            update={"calendar": wanted})})
     sp = _span(eff.time, cal, today)
     if explicit:
         source = "ir"

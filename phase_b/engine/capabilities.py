@@ -194,7 +194,8 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("dimensions", "", _all(BUILT)),
     ("time", "", _all(BUILT)),
     ("time_grain", "day week month quarter year", _all(BUILT)),
-    ("time_grain:fiscal_bucket", "", _all(FISCAL_BUCKETS)),         # quarter / year, fiscal year not from January
+    ("time_grain_calendar", "gregorian fiscal", _all(BUILT)),
+    ("time_grain:fiscal_bucket", "", _all(On(FISCAL_BUCKETS))),     # quarter / year, fiscal year not from January
     ("filters", "", _all(BUILT)),
     ("filters.member", "", _all(BUILT)),
     ("filters.op", "eq neq in not_in gt gte lt lte between contains is_null is_not_null", _all(BUILT)),
@@ -380,7 +381,8 @@ def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
 
 
 def _model_operations(ir: IRv1, info: policy.ModelInfo) -> Iterable[str]:
-    if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
+    if ir.time_grain in ("quarter", "year") and info.tenant.calendar.type == "fiscal_month" and \
+            info.tenant.calendar.fiscal_year_start_month != 1 and ir.time_grain_calendar != "gregorian":
         yield "time_grain:fiscal_bucket"
     defaults = [df.filter for df in info.views[ir.view].ext.default_filters] if ir.view in info.views else []
     for f in [*ir.filters, *defaults]:                  # the default filters of the view go through the same filter

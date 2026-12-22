@@ -58,6 +58,10 @@ Rules:
   {timezone}.
 - Fiscal periods: "FY<YY>" (for example the two-digit year) means the fiscal year named by
   fiscal_year_label, not the calendar year. Quarters are fiscal quarters of that year.
+- For a quarter or year bucket, leave time_grain_calendar empty to use the client calendar.
+  Set it to gregorian only when the question says calendar quarter or calendar year;
+  set it to fiscal when the question explicitly asks for fiscal buckets. Use the same
+  calendar for a relative TimeRange and its bucket.
 - Half years: H1 means the first two fiscal quarters and H2 means the last two. Always write
   a half year as 2 explicit quarters (the first two or the last two), never as a single
   period.
@@ -98,21 +102,17 @@ def lookup_units(plan: PlanOutput) -> int:
     return max(1, sum(max(1, len({q.view for q in sq.query_plans})) for sq in plan.sub_questions))
 
 
-_LAST_DAY_OF_QUARTER = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}
-
-
 def _is_last_day_of_period(d: date, unit: str, cal_type: str = "gregorian",
                            fiscal_year_start_month: int = 1) -> bool:
     """True when `d` is the last day of its unit period (month / quarter / year).
 
     For a fiscal-year tenant, a year's last day is the day before the next
-    `fiscal_year_start_month` (spec 4.3 calendar). Month and quarter boundaries are
-    calendar-independent."""
+    `fiscal_year_start_month` (spec 4.3 calendar)."""
     if unit == "month":
         return d.day == _cal.monthrange(d.year, d.month)[1]
     if unit == "quarter":
-        q = (d.month - 1) // 3 + 1      # 1-based quarter
-        return (d.month, d.day) == _LAST_DAY_OF_QUARTER[q]
+        start = fiscal_year_start_month if cal_type == "fiscal_month" else 1
+        return (d.month - start) % 3 == 2 and d.day == _cal.monthrange(d.year, d.month)[1]
     if unit == "year":
         if cal_type == "gregorian":
             return d.month == 12 and d.day == 31
@@ -135,7 +135,8 @@ def _normalize_time_ranges(plan: PlanOutput, cal_type: str = "gregorian",
         if tr is None or tr.kind != "absolute" or tr.end is None \
                 or tr.unit not in ("month", "quarter", "year"):
             continue
-        if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
+        bucket_cal = "gregorian" if getattr(holder, "time_grain_calendar", None) == "gregorian" else cal_type
+        if _is_last_day_of_period(tr.end, tr.unit, bucket_cal, fiscal_year_start_month):
             holder.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
     return plan
 
