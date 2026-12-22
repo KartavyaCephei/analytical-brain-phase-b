@@ -20,6 +20,13 @@ def default_kpi_pack(ctx: LoadedContext) -> dict | None:
     return {"view": view, "kpis": kpis} if kpis else None
 
 
+def _with_base(card: dict) -> dict:
+    """A card with a follow-up base shows that plan only: exact dates and the user's own filters."""
+    base = card.get("base")
+    out = {k: v for k, v in card.items() if k != "base"}
+    return {**out, "irs": [base]} if base else out
+
+
 def turns_for_llm(turns: list[dict]) -> list[dict]:
     """Earlier turns as B4 may see them: the IRs, statuses and labels; of each run only its id."""
     out = []
@@ -28,6 +35,7 @@ def turns_for_llm(turns: list[dict]) -> list[dict]:
             out.append(t)
             continue
         cards = [{**{k: v for k, v in c.items() if k != "runs"}, "run_ids": [r["run_id"] for r in c.get("runs", [])]}
-                 for c in t.get("cards", [])]
-        out.append({**{k: v for k, v in t.items() if k != "cards"}, "cards": cards})
+                 for c in map(_with_base, t.get("cards", []))]
+        out.append({**{k: v for k, v in t.items() if k not in ("cards", "model_version", "policy_hash")},
+                    "cards": cards})
     return out

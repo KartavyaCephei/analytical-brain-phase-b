@@ -25,8 +25,9 @@ from phase_b.contracts.plan import PlanOutput
 from phase_b.contracts.response import TurnResponse
 from phase_b.contracts.run import QueryRun
 from phase_b.db import connect
-from phase_b.flow import b5_clarify
+from phase_b.flow import b5_clarify, followup
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.b6_resolve import ResolvedIR
 from phase_b.flow.steps import TraceSink
 from phase_b.gateway import cache
 from phase_b.gateway.codec import decode_value, encode_params
@@ -53,13 +54,16 @@ class SessionStoreImpl:
 
     # ---- write
     def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str, plan: PlanOutput | None,
-                  runs_by_card: dict[str, list[QueryRun]], response: TurnResponse) -> None:
+                  runs_by_card: dict[str, list[QueryRun]], response: TurnResponse,
+                  bases: dict[str, ResolvedIR] | None = None) -> None:
+        """`bases`: per card with one plan, its final ResolvedIR; followup.base_of makes the saved plan from it."""
         cards = []
         for c in response.answers:
             runs = runs_by_card.get(c.sub_question_id, [])
+            final = (bases or {}).get(c.sub_question_id)
             cards.append({
                 "sub_question_id": c.sub_question_id, "route": c.route, "status": c.status,
-                "label": c.question_span,
+                "label": c.question_span, "base": followup.base_of(final, ctx) if final else None,
                 "irs": [r.ir.model_dump(mode="json") for r in runs if r.ir is not None],
                 "runs": [{"run_id": r.run_id, "sql": r.sql, "params": encode_params(r.params)
                           if r.params is not None else None} for r in runs]})

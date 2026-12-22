@@ -110,9 +110,6 @@ def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedCon
         raise LoadRefused("zero_grant_roles")
     settings = _explicit_settings(manifest)
     digest = policy_hash(user.tenant_id, version, manifest, user)
-    turns = [turn for turn in turns
-             if turn.get("model_version") == version and turn.get("policy_hash") == digest
-             and turn.get("saved_at")]
     return LoadedContext(user=user.model_copy(update={"policy_hash": digest}),
                          tenant_id=user.tenant_id, model_version=version, manifest=manifest,
                          settings=settings, allowed_views=views, session_turns=turns)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from phase_b.config import LIMITS
 from phase_b.contracts.base import Contract
@@ -93,12 +93,12 @@ class FollowUpEdit(Contract):
     measure: str | None = None
     time: TimeRange | None = None
     unit: Literal["day", "week", "month", "quarter", "year"] | None = None
-    n: int | None = None
-    grain: str | None = None
+    n: int | None = Field(default=None, ge=1)
+    grain: Literal["day", "week", "month", "quarter", "year"] | None = None
     filter: Filter | None = None
     member: str | None = None
-    order_by: list[str] | None = None
-    limit: int | None = None
+    order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None
+    limit: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def _fields(self):
@@ -106,14 +106,17 @@ class FollowUpEdit(Contract):
                     "period_before": {"unit", "n"}, "set_time_grain": set(),
                     "add_filter": {"filter"}, "replace_filter": {"filter"},
                     "remove_filter": {"member"}, "set_order": {"order_by"}}[self.op]
+        optional = {"set_order": {"limit"}, "set_time_grain": {"grain"}}.get(self.op, set())
         present = {name for name in type(self).model_fields if name != "op" and getattr(self, name) is not None}
-        if not required <= present or present - (required | ({"limit"} if self.op == "set_order" else set())):
+        if not required <= present or present - required - optional:
             raise ValueError("invalid fields for follow-up edit")
         return self
 
 
 class FollowUp(Contract):
+    """Changes to an earlier answer (flow/followup.py). `card`: its sub_question_id, only when the question names it."""
     edits: list[FollowUpEdit]
+    card: str | None = None
 
 
 class PlanOutput(Contract):

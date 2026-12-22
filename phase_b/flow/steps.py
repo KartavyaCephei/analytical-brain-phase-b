@@ -104,7 +104,7 @@ class SessionStore(Protocol):
     asyncio.to_thread. No LLM, no warehouse."""
     def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
                   plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
-                  response: TurnResponse) -> None: ...
+                  response: TurnResponse, bases: dict[str, ResolvedIR] | None = None) -> None: ...
 
 
 @runtime_checkable
@@ -159,7 +159,7 @@ class MemorySessionStore:
 
     def save_turn(self, ctx: LoadedContext, *, session_id: str | None, turn_id: str,
                   plan: PlanOutput | None, runs_by_card: dict[str, list[QueryRun]],
-                  response: TurnResponse) -> None:
+                  response: TurnResponse, bases: dict[str, ResolvedIR] | None = None) -> None:
         self.saved.append((turn_id, response))
 
 

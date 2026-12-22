@@ -48,7 +48,7 @@ from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.engine import CubeEngine
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
-from phase_b.flow import b7_validate, graph, notes, routes, security_audit
+from phase_b.flow import b7_validate, followup, graph, notes, routes, security_audit
 from phase_b.flow.b10_shape import derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -207,6 +207,7 @@ class _Turn:
     narrations: list[Narration] = field(default_factory=list)
     side_labels: dict[str, dict[str, str]] = field(default_factory=dict)      # run_id -> further sides' IRs
     shaped: dict[str, ShapedRun] = field(default_factory=dict)      # all cards, rows in memory for this turn only
+    bases: dict[str, b6_resolve.ResolvedIR] = field(default_factory=dict)      # card with one plan -> what a follow-up starts from
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
 
     async def span(self, step: str, **kw) -> None:
@@ -547,6 +548,8 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
     if sq.route == "why":
         return await _why_card(t, sq, irs[0], resolved[0].today)
     final_resolved = [dataclasses.replace(r, ir=ir) for r, ir in zip(resolved, irs)]
+    if len(irs) == 1:
+        t.bases[sq.sub_question_id] = final_resolved[0]
     return await _run_plans(t, sq, irs, final_resolved, skip=empties, plan_notes=plan_notes)
 
 
@@ -758,7 +761,9 @@ async def _verify(deps: TurnDeps, token: str):
 
 
 async def _load(deps: TurnDeps, user, session_id: str | None) -> LoadedContext:
-    return await _db(deps, lambda conn: b1_load.load(conn, user, session_id=session_id))
+    ctx = await _db(deps, lambda conn: b1_load.load(conn, user, session_id=session_id))
+    # an expired turn, or one of another model version or policy, never reaches the prompt or a follow-up
+    return dataclasses.replace(ctx, session_turns=followup.usable_turns(ctx, deps.now()))
 
 
 async def _plan(t: _Turn, question: str, steps_ms: dict, *, session_ir_active: bool = False):
@@ -819,9 +824,17 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
         await t.span("answer", cards=len(cards), statements=statements)
         await asyncio.to_thread(deps.session.save_turn, ctx, session_id=session_id, turn_id=turn_id,
                                 plan=b4.plan if b4 is not None else None, runs_by_card=runs_by_card,
-                                response=_without_values(response))
+                                response=_without_values(response), bases=t.bases)
         await t.span("session", saved=True)
     return response
+
+
+async def _ask_full_question(t: _Turn, question: str) -> AnswerCard:
+    """A follow-up with nothing to change. The state has no options and no question span: the user's reply is planned
+    as a new question on its own."""
+    sid = await t.db(lambda conn: b5_clarify.write_state(conn, t.ctx, turn_id=t.turn_id, sub_question_id="sq_1",
+                                                         paused_ir=None, options=[], now=t.now))
+    return _card("sq_1", question, "clarify", "clarify", clarify_state_id=sid, clarify_question=followup.Q_FULL)
 
 
 async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str | None, steps_ms: dict,
@@ -834,7 +847,15 @@ async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str 
         cards = [_card("sq_1", question, "data", "error")]
         return await _finish(deps, t, turn_id, trace_id, session_id, cards, [], [], b4, steps_ms, started)
     t0 = time.monotonic()
-    pairs = await graph.run_cards(_card_fn(t), list(b4.plan.sub_questions))
+    planned = list(b4.plan.sub_questions)
+    if b4.plan.follow_up is not None:
+        changed = followup.sub_question(question, b4.plan.follow_up, t.ctx.session_turns)
+        await t.span("follow_up", edits=len(b4.plan.follow_up.edits), route=changed.route if changed else "clarify")
+        if changed is None:
+            card = await _ask_full_question(t, question)
+            return await _finish(deps, t, turn_id, trace_id, session_id, [card], [], [], b4, steps_ms, started)
+        planned = [changed]
+    pairs = await graph.run_cards(_card_fn(t), planned)
     steps_ms["cards"] = int((time.monotonic() - t0) * 1000)
     cards = [c for c, _ in pairs]
     runs = [r for _, rs in pairs for r in rs]

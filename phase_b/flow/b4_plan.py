@@ -68,6 +68,15 @@ Rules:
   not_covered_detail. Never guess a member, a value or a number to make a plan work.
 - If the question is ambiguous in a way that changes the answer, return route clarify with
   one short question and the options.
+- Follow-up: when the question only changes the latest answer under "Earlier turns" ("same by
+  <group>", "and the month before", "without that filter", "only <value>"), leave sub_questions
+  empty and return follow_up with the edits. Write only what the user asks to change; code keeps
+  the rest. A complete question is a new question: return sub_questions and carry nothing forward.
+  Without an earlier data card, never return follow_up.
+- Follow-up periods: "the previous month" or "the month before" is period_before (counted from
+  the period of the earlier answer). "Last month" or "this month" is set_period with a relative
+  time (counted from today). Set follow_up.card only when the question names one earlier answer.
+  If "all <category>" can mean "remove the filter" or "group by it", return route clarify.
 - Keep each question_span as the exact words of the question that the sub-question covers.
 """
 
@@ -114,14 +123,14 @@ def _normalize_time_ranges(plan: PlanOutput, cal_type: str = "gregorian",
     the period); convert those to exclusive ends (the first day after the period) so that
     translate.resolve_range's `end - 1 day` yields the right inclusive SQL bound.
     Already-exclusive ends (not at a period boundary) pass through unchanged."""
-    for sq in plan.sub_questions:
-        for qp in sq.query_plans:
-            tr = qp.time
-            if tr is None or tr.kind != "absolute" or tr.end is None \
-                    or tr.unit not in ("month", "quarter", "year"):
-                continue
-            if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
-                qp.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
+    edits = plan.follow_up.edits if plan.follow_up is not None else []
+    for holder in [qp for sq in plan.sub_questions for qp in sq.query_plans] + list(edits):
+        tr = holder.time
+        if tr is None or tr.kind != "absolute" or tr.end is None \
+                or tr.unit not in ("month", "quarter", "year"):
+            continue
+        if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
+            holder.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
     return plan
 
 
