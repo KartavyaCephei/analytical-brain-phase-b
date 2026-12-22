@@ -1090,6 +1090,15 @@ class TurnResponse(BaseModel):
    - **Visual labels.** Add optional `VisualSpec.dimension_label` and `VisualData.column_labels`. Existing payloads remain valid. These fields let the UI show display labels while retaining column ids. Owner decision, 21 Dec 2026. Implemented in `phase_b/contracts/run.py` and `phase_b/flow/step_visuals.py`; tested in `tests/test_step4d_visual_data.py`.
    - **Exclusive time end.** `TimeRange.end` is exclusive. B4 changes an inclusive month, quarter, year or fiscal-year end to the next day. This includes the full requested period without dropping its last day. Owner decision, 21 Dec 2026. Implemented in `phase_b/flow/b4_plan.py`; tested in `tests/test_step4a_b4_plan.py`.
 
-**Freeze note.** This revision is frozen except for the owner-approved amendments above, including amendment 13 dated 21 Dec 2026. Further scope changes need owner approval.
+14-20. **v1.1 changes (owner decision, 22 Dec 2026).** The exact rules are the numbered requirements in `docs/specs/2026-12-22-v1.1-spec.md`. Where they differ from this file, they apply to v1.1. Each one is in force only when its task is built, tested and merged.
+   - **14 (CUR, REQ).** Different currencies or units are never added together, on any path. A part of a request that cannot be done is refused with a code and never dropped.
+   - **15 (LOG).** The trace allowlist takes fixed code lists. A field that is not recorded is reported, not lost silently.
+   - **16 (PLN).** One retry for an invalid plan. The planner names the sides of a comparison; code makes the indices.
+   - **17 (NAM, TXT).** The writer gets business names, meanings and facts. A sentence with a wrong number is repaired or removed alone. The text length limits change.
+   - **18 (CAP).** One capability table states what the product can and cannot do.
+   - **19 (CMP, FLT).** Comparison of periods and segments, group filters, several dates, and an optional fiscal bucket field.
+   - **20 (ASK, MEA).** Use the approved default and show it before asking back, with a client setting to always ask. More measure shapes, stock across business lines, and all ranks.
+
+**Freeze note.** This revision is frozen except for the owner-approved amendments above, including amendment 13 dated 21 Dec 2026 and amendments 14-20 dated 22 Dec 2026. Further scope changes need owner approval.
 
 > "v1.1 architectural direction: evaluate replacing flat `IRv1` with a bounded composable 2–3 stage pipeline (governed single-view aggregates -> composable FilterTree / Combine / Window / Re-aggregate) based on real `not_covered_reason` counts from v1 testing, rather than adding more one-off fields."
