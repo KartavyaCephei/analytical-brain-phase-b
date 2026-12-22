@@ -47,9 +47,30 @@ Use the existing synthetic fixtures and fake LLM.
 
 Run: `uv run pytest tests/test_v11_followup.py -q --tb=line`
 
+## Edit format (approved)
+
+The planner returns ordinary `sub_questions`, or `follow_up` with an empty `sub_questions`. Never both. Extend `PlanOutput` for this.
+
+```json
+{"sub_questions": [], "overflow_clauses": [], "follow_up": {"edits": [ ... ]}}
+```
+
+| Edit | Fields |
+|---|---|
+| `set_grouping` | `dimensions: list[str]` (empty list = no grouping) |
+| `set_measure` | `measure: str` |
+| `set_period` | `time: TimeRange`. A relative period counts from today. |
+| `period_before` | `unit`, `n`: the `n` units directly before the START of the discussed period |
+| `set_time_grain` | `grain` or null |
+| `add_filter`, `replace_filter` | `filter: Filter` |
+| `remove_filter` | `member: str`: removes the user filters on it, never a default |
+| `set_order` | `order_by` (empty list = no order), `limit` or null |
+
+Any other name or an extra field is refused. `policy_hash` and `model_version` are top-level fields of the saved turn payload. The tests use these names.
+
 ## Steps
 
-1. Write the tests. Push them to this branch with the failing output and at most 10 lines on the new saved fields and contract changes. **Stop for review.**
-2. After approval: build, make the new tests pass, push to this branch. **Stop for review.**
+1. Tests: done and approved. They are in `tests/test_v11_followup.py`: 27 fail because the feature is missing, 2 pass and must stay green. Do not change this file. If a test looks wrong, stop and report it.
+2. Now: build until all 29 pass. Keep the change small. Push to this branch. **Stop for review.** The lead runs the old tests.
 
 Push only to `v11-followup`, never to `main`. Report only: what passed, what failed, what is not certain.

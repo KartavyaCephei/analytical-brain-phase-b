@@ -1,7 +1,8 @@
 """v1.1 follow-ups. Measure effective IR, dates, executed cards, SQL totals and prompt isolation.
 
 Use the shared 4c synthetic warehouse harness and recorded LLM. Only this module is collected.
-Proposed B4 output: follow_up={"edits": [...]} for a continuation, ordinary plans for a new question.
+B4 output: follow_up={"edits": [...]} for a continuation, ordinary plans for a new question. The edit shapes are in
+docs/plans/v11-follow-up-brief.md.
 """
 import asyncio
 from dataclasses import replace
@@ -100,6 +101,13 @@ def group(member):
     return {"op": "set_grouping", "dimensions": [member]}
 
 
+def last_table(hx, *members):
+    """The rows of the LAST run, columns picked by member id (a conversation has several runs of one card id)."""
+    _, rows, cols = hx.shape.calls[-1]
+    at = [cols.index(m) for m in members]
+    return [tuple(r[i] for i in at) for r in rows]
+
+
 def successful(answer):
     assert [c.status for c in answer.answers] == ["ok"]
 
@@ -118,11 +126,11 @@ def test_change_grouping_preserves_ir_and_reconciles_to_sql(hx):
     successful(c.edit("same by group", group(dim)))
     after = hx.shape.calls[-1][0].ir
     assert after == before.model_copy(update={"dimensions": [dim]})
-    assert dict(hx.table_of("sq_1", dim, hx.world.w.measure)) == dict(hx.by_dim(hx.world.ref.amt))
+    assert dict(last_table(hx, dim, hx.world.w.measure)) == dict(hx.by_dim(hx.world.ref.amt))
 
 
 def previous_month(hx):
-    return hx.ir(time=TimeRange(kind="relative", anchor="completed", unit="month", n=1, time_dim=hx.world.w.time_field))
+    return hx.ir(time=TimeRange(kind="relative", anchor="completed", unit="month", n=1))
 
 
 def date_pair(c):
@@ -131,7 +139,7 @@ def date_pair(c):
 
 @pytest.mark.parametrize("phrase,operation,expected", [
     ("same by group", "group", ("2025-01-01", "2025-02-01")),
-    ("the month before", "previous_discussed_month", ("2024-12-01", "2025-01-01")),
+    ("the month before", "month_before", ("2024-12-01", "2025-01-01")),
     ("last month", "last_month", ("2025-02-01", "2025-03-01")),
 ])
 def test_relative_period_anchor_across_month_boundary(hx, phrase, operation, expected):
@@ -141,7 +149,10 @@ def test_relative_period_anchor_across_month_boundary(hx, phrase, operation, exp
     assert first.answers[0].status in {"ok", "empty"}
     assert date_pair(c) == ("2025-01-01", "2025-02-01")
     c.now = MAR
-    edit = group(hx.text_dim()) if operation == "group" else {"op": "set_period", "period": operation}
+    edit = {"group": group(hx.text_dim()),
+            "month_before": {"op": "period_before", "unit": "month", "n": 1},      # before the discussed period
+            "last_month": {"op": "set_period", "time": previous_month(hx).time.model_dump(mode="json")},  # from today
+            }[operation]
     answer = c.edit(phrase, edit)
     assert answer.answers[0].status in {"ok", "empty"}
     assert date_pair(c) == expected
@@ -166,7 +177,7 @@ def test_remove_user_filter_keeps_default_and_role_scope(bx, monkeypatch):
     successful(c.edit("remove my group filter", {"op": "remove_filter", "member": dim}))
     applied = bx.shape.calls[-1][0].ir.filters
     assert user_filter not in applied and default in applied
-    assert dict(bx.table_of("sq_1", dim, bx.world.w.measure)) == expected
+    assert dict(last_table(bx, dim, bx.world.w.measure)) == expected
 
 
 def test_two_cards_clarify_then_run_only_selected(hx):
