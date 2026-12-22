@@ -60,11 +60,11 @@ def test_the_summary_check_gets_the_shaped_rows(fx, pb_db):
     seen = {}
 
     class Spy:
-        def check(self, ctx, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped, question=""):
             seen["keys"] = sorted(shaped)
             return True
 
-    async def summ(ctx, cards):
+    async def summ(ctx, cards, runs_by_card, shaped):
         return "S", Narration(text="S")
     cs = [card("sq_1"), card("sq_2")]
     rb = {"sq_1": [run(fx)], "sq_2": [run(fx, "sq_2", "r2")]}

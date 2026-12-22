@@ -248,8 +248,6 @@ def _semi(rule):
     ("deferred_feature:max_bytes_scanned", _max_bytes, "max_bytes_scanned"),
     ("deferred_feature:entitlement_rls", _entitlement, "entitlement"),
     ("deferred_feature:column_mask", _column_mask, "column_masks"),
-    ("deferred_feature:semi_additive_first", _semi("first"), "semi_additive_rule"),
-    ("deferred_feature:semi_additive_avg", _semi("avg"), "semi_additive_rule"),
 ])
 def test_deferred_feature_is_refused_with_the_field_name(fx, code, mutate, field_name):
     doc = _doc(fx)
@@ -258,7 +256,7 @@ def test_deferred_feature_is_refused_with_the_field_name(fx, code, mutate, field
     assert field_name in str(err.detail)
 
 
-@pytest.mark.parametrize("rule", ["last", "latest_snapshot"])
+@pytest.mark.parametrize("rule", ["last", "latest_snapshot", "first", "avg"])
 def test_built_semi_additive_rules_are_accepted(fx, rule):
     doc = _doc(fx)
     _semi(rule)(doc, fx)

@@ -25,6 +25,7 @@ from phase_b.db import connect
 from phase_b.flow.b14_answer import AnswerBuilder
 from phase_b.flow.real_steps import real_steps
 from phase_b.flow.s4_session import SessionStoreImpl
+from phase_b.flow.step_narrate import TurnSummarizer
 from phase_b.flow.turn import TurnDeps
 from phase_b.trace.spans import DbTraceSink
 
@@ -73,7 +74,7 @@ def build_turn_deps(*, dbname: str, public_key: str, engine, llm, embed_fn: Call
         public_key=public_key, store_connect=store_connect, engine=engine, llm=llm, embed_fn=embed_fn,
         live_for=live_for(engine), distinct_for=distinct_for or default_distinct_for(distinct_gateway, engine.dialect),
         **steps,
-        answer=AnswerBuilder(number_check=steps["number_check"]),
+        answer=AnswerBuilder(summarize=TurnSummarizer(llm), number_check=steps["number_check"]),
         session=SessionStoreImpl(store_connect, trace=trace), trace=trace)
 
 

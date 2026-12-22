@@ -211,6 +211,7 @@ class _Model:
 
 # ---------- refusals and reference checks that need no warehouse statement ----------
 def _refuse_deferred(m: _Model) -> None:
+    from phase_b.engine import capabilities         # local: it imports the policy index, which imports this module
     t = m.tenant
     if t.calendar.type in ("4-4-5", "4-5-4", "5-4-4"):
         raise _refuse("deferred_feature:retail_calendar", field="calendar.type",
@@ -230,11 +231,9 @@ def _refuse_deferred(m: _Model) -> None:
         if r.column_masks:
             raise _refuse("deferred_feature:column_mask", field="column_masks", role=r.name)
     for mid, ext in m.metric_ext.items():
-        if ext.semi_additive_rule in ("first", "avg"):
-            code = {"first": "deferred_feature:semi_additive_first",
-                    "avg": "deferred_feature:semi_additive_avg"}[ext.semi_additive_rule]
-            raise _refuse(code,
-                          field="semi_additive_rule", member=mid)
+        code = ext.semi_additive_rule and capabilities.setting(f"semi_additive_rule:{ext.semi_additive_rule}")
+        if code:
+            raise _refuse(code, field="semi_additive_rule", member=mid)
 
 
 def _refuse_unsupported_measures(m: _Model) -> None:

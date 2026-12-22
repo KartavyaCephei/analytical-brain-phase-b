@@ -45,6 +45,9 @@ RANK_PARTITION = PREFIX + "rank_partition"
 RANK_BY_DERIVED = PREFIX + "rank_by_derived"
 RANK_BY_NOT_SELECTED = PREFIX + "rank_by_not_selected"
 RANK_WITH_TIME_GRAIN = PREFIX + "rank_with_time_grain"
+RANK_GROUP_NOT_SHOWN = PREFIX + "rank_group_not_shown"
+RANK_WITH_SHARE = PREFIX + "rank_with_share"
+COMPARE_RANK_NOT_SELECTED = PREFIX + "compare_rank_by_not_selected"
 ORDER_BY_DERIVED = PREFIX + "order_by_derived"
 SHARE = PREFIX + "share"
 CROSS_VIEW = PREFIX + "cross_view"
@@ -101,6 +104,15 @@ REFUSALS: dict[str, Refusal] = {
                                   "a ranking by a measure that the query plan does not select"),
     RANK_WITH_TIME_GRAIN: Refusal("A ranking together with a breakdown over time is not supported yet.",
                                   "a ranking together with a time_grain in one query plan"),
+    RANK_GROUP_NOT_SHOWN: Refusal(
+        "A ranking inside groups needs those groups in the answer too.",
+        "a ranking inside groups (rank.partition_by) that the query plan does not group by: add them to dimensions too"),
+    RANK_WITH_SHARE: Refusal(
+        "A share of the total is not supported together with a ranking inside each group or over time.",
+        "a share together with rank.partition_by, or together with a ranking and a time_grain"),
+    COMPARE_RANK_NOT_SELECTED: Refusal(
+        "A ranking of a comparison by a value that is not shown in the answer is not supported yet.",
+        "compare together with a ranking by a measure that the query plan does not select: select that measure too"),
     ORDER_BY_DERIVED: Refusal("Sorting by a calculated difference or ratio is not supported yet.",
                               "order_by a calculated value such as diff in one query plan"),
     SHARE: Refusal("A share of the total is not available.", "a share of the total (share)"),
@@ -146,6 +158,7 @@ REFUSALS: dict[str, Refusal] = {
     "cannot_prorate_grain": Refusal("The data is not detailed enough for the time period you asked for."),
     "unit_mismatch": Refusal("The compared values have different units, so they cannot be calculated together."),
     CUSTOM_FORMULA: Refusal("This calculation between several queries is not supported yet."),
+    "rank_incomplete": Refusal("The result has too many rows to rank all of them, so the ranking could be wrong."),
     "cross_fact_truncated_v1_1": Refusal(
         "One side of the comparison has more rows than its row limit allows, so the sides cannot be compared."),
     "row_level_fact_filter_v1_1": Refusal("A filter on the amount of a single record is not supported for this field."),
@@ -211,7 +224,7 @@ _NOT_SUMMABLE = {m: NON_ADDITIVE_OP for m in MEASURE_TYPES if m != "additive"}
 _ENTRIES: list[tuple[str, str, Cells]] = [
     ("ir_version", "1", _all(BUILT)),
     ("view", "", _all(BUILT)),
-    ("measures", "", _by(BUILT, {"stock": CROSS_STOCK_ROWS}, BUILT)),
+    ("measures", "", _by(BUILT, {"stock": On(CROSS_STOCK_ROWS)}, BUILT)),       # the sides run apart
     ("dimensions", "", _all(BUILT)),
     ("time", "", _all(BUILT)),
     ("time_grain", "day week month quarter year", _all(BUILT)),
@@ -240,12 +253,13 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("compare.ops", _OPS + " sum", _all(BUILT)),
     ("rank", "", _by(On(RANK), On(RANK), TOTALS_RANK)),
     ("rank.by", "", _all(BUILT)),
-    ("rank.by:not_selected", "", _by(RANK_BY_NOT_SELECTED, BUILT, BUILT)),
+    ("rank.by:not_selected", "", _by(On(RANK_BY_NOT_SELECTED), BUILT, BUILT)),
     ("rank.by:derived", "", _single(RANK_BY_DERIVED)),    # each value of ir.Derived, and any other name
     ("rank.direction", "desc asc", _all(BUILT)),
     ("rank.n", "", _all(BUILT)),
     ("rank.rank_mode", "rank dense_rank row_number", _all(BUILT)),
-    ("rank.partition_by", "", _by(RANK_PARTITION, BUILT, BUILT)),
+    ("rank.partition_by", "", _by(On(RANK_PARTITION), BUILT, BUILT)),
+    ("rank.partition_by:not_grouped", "", _by(RANK_GROUP_NOT_SHOWN, BUILT, BUILT)),
     ("share", "", {**_all(CROSS_SHARE), "single": On(SHARE)}),
     ("share.measure", "", _all(BUILT)),
     ("share.by", "", _all(BUILT)),
@@ -267,11 +281,16 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
 TABLE: dict[str, Cells] = {name: cells for op, values, cells in _ENTRIES
                            for name in (op, *(f"{op}:{v}" for v in values.split()))}
 
-# two operations that do not work together -> cells. By path, because a pair refused on one path works on another.
-# On the totals path the groups of a side are not shown, so its limit and order would be lost.
+# operations that do not work together -> cells. By path, because a pair refused on one path works on another.
+# On the totals path the groups of a side are not shown, so its limit and order would be lost. A share has one row for
+# all that a ranking leaves out: inside groups or over time it is not clear what that row holds.
 CONFLICTS: dict[frozenset[str], Cells] = {
-    frozenset({"compare", "time_grain"}): {**_all(BUILT), "same_view_compare": COMPARE_TREND},
-    frozenset({"rank", "time_grain"}): _single(RANK_WITH_TIME_GRAIN),
+    frozenset({"compare", "time_grain"}): {**_all(BUILT), "same_view_compare": On(COMPARE_TREND)},
+    frozenset({"rank", "time_grain"}): {**_all(BUILT), "single": On(RANK_WITH_TIME_GRAIN),
+                                       "same_view_compare": RANK_WITH_TIME_GRAIN},
+    frozenset({"compare", "rank.by:not_selected"}): {**_all(BUILT), "same_view_compare": COMPARE_RANK_NOT_SELECTED},
+    frozenset({"rank.partition_by", "share"}): {**_all(BUILT), "single": RANK_WITH_SHARE},
+    frozenset({"rank", "time_grain", "share"}): {**_all(BUILT), "single": RANK_WITH_SHARE},
     frozenset({"limit", "dimensions"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"limit", "time_grain"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"order_by", "dimensions"}): _by(BUILT, BUILT, TOTALS_ORDER_BY),
@@ -288,8 +307,8 @@ MODEL_SETTINGS: dict[str, Cell] = {
     "column_masks": PREFIX + "column_mask",
     "pii:mask": PII_MASK,
     "semi_additive_rule:last": None, "semi_additive_rule:latest_snapshot": None,
-    "semi_additive_rule:first": PREFIX + "semi_additive_first",
-    "semi_additive_rule:avg": PREFIX + "semi_additive_avg",
+    "semi_additive_rule:first": On(PREFIX + "semi_additive_first"),
+    "semi_additive_rule:avg": On(PREFIX + "semi_additive_avg"),
 }
 
 
@@ -339,7 +358,7 @@ def decide(op: str, measure: MeasureType, path: Path, dialect: str) -> str | Non
 
 def measure_type(info: policy.ModelInfo, member: str, dialect: str) -> MeasureType:
     """The type of a measure of the model. An id that is not a measure gets a type that allows no sum; the validator
-    and the translator refuse the id itself."""
+    and the translator refuse the id itself. A combined sum is a "ratio" too: no path may add its values (policy)."""
     ext = info.metric_ext(member)
     if ext is None:
         return "ratio"
@@ -389,7 +408,8 @@ def _walk(model: Contract, prefix: str = "") -> Iterable[str]:
 
 def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
     """The operations that one query plan (and the comparison it is a side of) asks for. Those that depend on the
-    model, `time_grain:fiscal_bucket` and `filters.values:<x>`, are added by `refusal`."""
+    model, `time_grain:fiscal_bucket`, `rank.partition_by:not_grouped` and `filters.values:<x>`, are added by
+    `refusal`."""
     ops = set(_walk(ir))
     if combine is not None:
         ops |= {"combine", *_walk(combine, "combine.")}
@@ -412,6 +432,10 @@ def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
 def _model_operations(ir: IRv1, info: policy.ModelInfo) -> Iterable[str]:
     if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
         yield "time_grain:fiscal_bucket"
+    if ir.rank is not None and ir.view in info.views:
+        bucket = (ir.time and ir.time.time_dim) or info.views[ir.view].ext.default_time_dim
+        if set(ir.rank.partition_by) - {*ir.dimensions, *([bucket] if ir.time_grain else [])}:
+            yield "rank.partition_by:not_grouped"
     defaults = [df.filter for df in info.views[ir.view].ext.default_filters] if ir.view in info.views else []
     for f in [*ir.filters, *defaults]:                  # the default filters of the view go through the same filter
         if (f.op in ("gt", "gte", "lt", "lte") and len(f.values) != 1) or (f.op in ("eq", "in") and not f.values):

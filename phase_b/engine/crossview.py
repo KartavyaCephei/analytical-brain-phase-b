@@ -4,7 +4,9 @@
 - `form_c`: the Form C stitch text over already compiled and SEC-3 checked side SQL. Pure.
 - `run_crossview`: per-side authorization (SEC-14), compile each side through the engine, stitch, SEC-3 on the
   stitched text, run through the gateway, ops in SQL or on engine totals, truncation guard.
-- `python_merge`: the 7A.5 step 4 fallback, only when no side is truncated.
+- `_rows_apart`: a grouped compare with a stock measure (v1.1 MEA-5). A snapshot query cannot be a CTE of the stitch, so
+  every side runs alone and `python_merge` joins the complete results. `_finish` is the same for both ways.
+- `python_merge`: the 7A.5 step 4 join, only when no side is truncated.
 
 Conventions (owner decisions, 19 Dec 2026):
 - a = the first compared side that is not the baseline; b = the side at `baseline_side_index`.
@@ -25,6 +27,8 @@ Conventions (owner decisions, 19 Dec 2026):
   they have its filters, dates, row security and grouping. Form C carries them to the end of the stitched row, where
   they are checked and removed. No extra statement; a side without a guard column keeps its SQL. The totals are
   guarded by engine.run. Both paths then compare the units of the sides (unit_guard.joined_code).
+- Two periods over time (`by_position`, v1.1 CMP-5): the dates of the sides differ, so Form C cannot join them. Each
+  side is one complete engine query; code joins them on the other keys and the position of the bucket in its period.
 - A failure while the stitch is built, or a rank / order_by that names no stitched column, is a status error
   with a stable code; run_crossview does not raise for it."""
 from __future__ import annotations
@@ -32,7 +36,8 @@ from __future__ import annotations
 import asyncio
 import operator
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -42,9 +47,10 @@ from sqlglot.dialects.tsql import TSQL
 from sqlglot.tokens import TokenType
 
 from phase_b.config import LIMITS
-from phase_b.contracts.ir import Having, IRv1
+from phase_b.contracts.ir import Having, IRv1, Rank
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.user import UserContext
+from phase_b.engine.bucket_position import bucket_offset, buckets_of
 from phase_b.engine import calc, capabilities, deferred, rls, unit_guard
 from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
@@ -62,6 +68,7 @@ _FISCAL_SENSITIVE = frozenset({"quarter", "half", "year"})
 _SAME_UNIT_OPS = ("diff", "abs_diff", "pct_diff", "sum")
 _DERIVED_OPS = ("diff", "abs_diff", "pct_diff", "ratio")     # ir.Derived: rank.by / order_by / having
 SIDE_NAMES = "abcdefghijklmnopqrstuvwxyz"
+SIDE_BUCKET = "bucket"                  # `by_position`: the date column of each side is "a:bucket", "b:bucket"
 
 
 class CrossViewRefusal(Exception):
@@ -383,6 +390,9 @@ class CrossViewResult:
     units: dict[str, tuple[str, ...]] = field(default_factory=dict)  # guarded measure -> units of the whole result
 
 
+_SNAPSHOT = ": latest snapshot "         # the engine's note of the day used: "<measure>: latest snapshot <day>"
+
+
 class _ResultError(Exception):
     """A stitched result that cannot be ranked or ordered as asked: mapped to status error with `code`."""
 
@@ -427,8 +437,10 @@ def _measure_type(info: policy.ModelInfo, mid: str, dialect: str) -> str:
 
 async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, user: UserContext,
                         ctx: GatewayContext, *, today=None, requested_grain: str | None = None,
-                        card: bool = False) -> CrossViewResult:
-    """`card`: this result is everything the user sees; no separate breakdown of a side follows (REQ-1)."""
+                        card: bool = False, by_position: bool = False) -> CrossViewResult:
+    """`card`: this result is everything the user sees; no separate breakdown of a side follows (REQ-1).
+    `by_position`: time buckets are matched by their place in the period of their side, not by date (CMP-5). The sides
+    come from period_sides.split_compare: exact dates, no limit, a missing side stays blank."""
     idx = list(combine.side_indices)
     # ---- 1. authorization of EVERY side before anything is compiled or computed (SEC-14)
     try:
@@ -459,6 +471,8 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
     info = policy.get_model(manifest)
     if d.case in (1, 3):
         return await _run_totals(engine, sides, combine, user, ctx, today, d, info)
+    if by_position and d.time_grain is not None:
+        return await _run_by_position(engine, sides, combine, user, ctx, today, d, info)
     return await _run_stitched(engine, sides, combine, user, ctx, today, d, info, policies)
 
 
@@ -481,6 +495,15 @@ def _add_notes(res: CrossViewResult, notes) -> None:
     res.notes += [n for n in notes if n not in res.notes]
 
 
+def _add_snapshot_note(res: CrossViewResult, side_notes: list[list[str]]) -> None:
+    """MEA-6: one more note when the sides read different snapshot days; flow/notes.py shows it. Per side: the day, or
+    the first and the last one (a time trend has one for each bucket)."""
+    days = [sorted({n.split(_SNAPSHOT)[1] for n in notes if _SNAPSHOT in n}) for notes in side_notes]
+    texts = [" to ".join(dict.fromkeys((d[0], d[-1]))) for d in days if d]
+    if len({tuple(d) for d in days if d}) > 1:
+        res.notes.append(f"different snapshot days: {' and '.join(texts)}")
+
+
 def _needs_one_unit(sides, combine: CrossFactCombine) -> bool:
     """CUR-5: the sides are combined by an op, or a side is ranked or ordered by value."""
     return bool(combine.ops) or any(unit_guard.needs_one_unit(sides[i]) for i in combine.side_indices)
@@ -499,7 +522,7 @@ def _units_refused(res: CrossViewResult, sides, combine, found: list) -> bool:
 async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, info) -> CrossViewResult:
     """Cases 1 and 3: one ungrouped scalar engine query per view (7A.3); the ops on those engine totals only."""
     res = CrossViewResult("ok", case=d.case, missing_key_policy=combine.missing_key_policy)
-    found = []
+    found, side_notes = [], []
     for i in combine.side_indices:
         ir = _strip(sides[i], dimensions=[], time_grain=None, order_by=[], limit=None)
         er = await engine.run(ir, user, ctx, today=today)
@@ -511,11 +534,13 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
             return res
         res.statements += 1
         _add_notes(res, er.notes)
+        side_notes.append(er.notes)
         found.append(er.guard_units)
         row = er.rows[0] if er.rows else None
         res.side_totals[i] = {m: (row[er.columns.index(m)] if row is not None else None) for m in ir.measures}
     if _units_refused(res, sides, combine, found):          # before any derived value
         return res
+    _add_snapshot_note(res, side_notes)
     if combine.ops:
         a, b = _ab(combine)
         vals = {i: _num(res.side_totals[i][sides[i].measures[0]]) for i in (a, b)}
@@ -556,17 +581,116 @@ def _guard_type(guard_id: str, dialect: str) -> str:
     return "NVARCHAR(4000)" if dialect == "tsql" else "TEXT"
 
 
+@dataclass(frozen=True)
+class _Layout:
+    """The columns of the joined rows: keys, the measures of each side, the flags in_<side>, the ops."""
+    slots: list[list[str]]
+    names: str
+    key_cols: list[str]
+    columns: list[str]
+    ops: list[str]
+    first_meas: dict[int, int]                  # side index -> its first measure column
+    flag_at: int
+    rank: Rank | None
+    rank_at: int | None
+    order_cols: list[tuple[int, bool]]
+
+
+def _layout(info, sides, combine, d: Dispatch) -> _Layout:
+    """Raises _ResultError for a rank or an order that the joined rows cannot follow."""
+    idx = list(combine.side_indices)
+    slots = _key_slots(info, [sides[i] for i in idx])
+    order = d.shared_keys
+    nk, names = len(order) + (1 if d.time_grain else 0), SIDE_NAMES[:len(idx)]
+    key_cols = [sides[idx[0]].dimensions[slots[0].index(k)] for k in order]
+    if d.time_grain:
+        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{d.time_grain}")
+    meas_cols = [f"{n}:{m}" for n, i in zip(names, idx) for m in sides[i].measures]
+    flag_cols = [f"in_{n}" for n in names]
+    ops = _all_ops(sides, combine)
+    columns = [*key_cols, *meas_cols, *flag_cols, *ops]
+    key_at = []                                     # per side: its member id -> stitched key position
+    for pos, i in enumerate(idx):
+        m = {sides[i].dimensions[slots[pos].index(k)]: j for j, k in enumerate(order)}
+        if d.time_grain:
+            m[_time_dim(info, sides[i])] = nk - 1
+        key_at.append(m)
+    first_meas = {}
+    p = nk
+    for i in idx:
+        first_meas[i] = p
+        p += len(sides[i].measures)
+    # the rank of every compared side: all set ranks must be equal (never one picked), as for order_by
+    ranked = [(n, sides[i].rank) for n, i in zip(names, idx) if sides[i].rank is not None]
+    if any(r != ranked[0][1] for _, r in ranked):
+        raise _ResultError("rank_conflict")
+    rank_side, rank = ranked[0] if ranked else (None, None)
+    rank_at = _rank_column(rank, columns, meas_cols, key_cols, rank_side) if rank is not None else None
+    order_cols = _order_columns(sides, idx, names, columns, key_at)
+    return _Layout(slots, names, key_cols, columns, ops, first_meas, p, rank, rank_at, order_cols)
+
+
+async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, info,
+                      res: CrossViewResult) -> list[tuple] | None:
+    """MEA-5: every side runs alone, as a normal question with its own row security and guard, and the complete results
+    are joined by key. Rows as the stitch gives them: keys, measures of each side, in_<side> flags. None: refused or
+    failed, `res` says why."""
+    idx = list(combine.side_indices)
+    slots = _key_slots(info, [sides[i] for i in idx])
+    side_rows, found, side_notes = [], [], []
+    for pos, i in enumerate(idx):
+        ir = _strip(sides[i], time_grain=d.time_grain)
+        er = await engine.run(ir, user, ctx, today=today)
+        if er.truncated or er.error_code == "semi_additive_inner_truncated":
+            res.status, res.error_code, res.truncated_sides = "not_covered", "cross_fact_truncated_v1_1", [i]
+            return None
+        if er.status not in ("ok", "empty"):
+            _fail(res, i, er.status, er.error_code)
+            return None
+        res.statements += 1
+        _add_notes(res, er.notes)
+        side_notes.append(er.notes)
+        found.append(er.guard_units)
+        wanted = [ir.dimensions[slots[pos].index(k)] for k in d.shared_keys]
+        if d.time_grain:                            # the one column that is neither a dimension nor a measure
+            wanted += [c for c in er.columns if c not in {*ir.dimensions, *ir.measures}]
+        if er.rows and (len(wanted) != len(d.shared_keys) + bool(d.time_grain)
+                        or any(er.columns.count(c) != 1 for c in [*wanted, *ir.measures])):
+            _fail(res, i, "error", "crossview_side_sql_failed")
+            return None
+        at = [er.columns.index(c) for c in [*wanted, *ir.measures]] if er.rows else []
+        side_rows.append([tuple(r[j] for j in at) for r in er.rows])
+    if _units_refused(res, sides, combine, found):          # before any derived value
+        return None
+    _add_snapshot_note(res, side_notes)
+    n_keys, widths = len(d.shared_keys) + bool(d.time_grain), [len(sides[i].measures) for i in idx]
+    try:
+        rows = python_merge(side_rows, [False] * len(idx), n_keys, widths)
+    except CrossViewRefusal as e:
+        res.status, res.error_code = "not_covered", e.code
+        return None
+    if combine.missing_key_policy == "zero_fill":           # as form_c, but a missing stock value is never 0
+        at = n_keys
+        for pos, (i, width) in enumerate(zip(idx, widths)):
+            if info.metric_ext(sides[i].measures[0]).additivity != "semi_additive":
+                rows = [r if r[pos - len(idx)] else r[:at] + (0,) * width + r[at + width:] for r in rows]
+            at += width
+    return rows
+
+
 async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, info, policies) -> CrossViewResult:
-    """Case 2: truncation probe, compile each side, Form C, SEC-3 on the stitched text, one gateway statement."""
+    """Case 2: truncation probe, compile each side, Form C, SEC-3 on the stitched text, one gateway statement. With a
+    stock measure: no probe and no stitch, the rows come from `_rows_apart`."""
     idx = list(combine.side_indices)
     dialect = engine.dialect
     res = CrossViewResult("ok", case=2, missing_key_policy=combine.missing_key_policy, grain_rollup=d.grain_rollup)
     side_irs = {i: _strip(sides[i], time_grain=d.time_grain) for i in idx}
+    apart = any(capabilities.measure_type(info, m, dialect) == "stock" for i in idx for m in sides[i].measures)
 
     # ---- truncation guard: a side cut by its own limit is never stitched (7A.5 step 4, 14.3 #9)
     for i in idx:
         ir = side_irs[i]
-        if ir.limit is None:
+        if ir.limit is None or apart:
             continue
         probe = await engine.run(ir.model_copy(update={"limit": ir.limit + 1}), user, ctx, today=today)
         if probe.status not in ("ok", "empty"):
@@ -590,40 +714,24 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     for i in idx:
         lim = row_limit if side_irs[i].limit is None else side_irs[i].limit + 1
         side_irs[i] = side_irs[i].model_copy(update={"limit": lim})
-    over = [i for i in idx if side_irs[i].limit > LIMITS.semi_additive_inner_cap]
+    over = [i for i in idx if side_irs[i].limit > LIMITS.semi_additive_inner_cap and not apart]
     if over:
         res.status, res.error_code, res.truncated_sides = "not_covered", "cross_fact_truncated_v1_1", over
         return res
 
     # ---- the stitched key columns, the ops and the rank / order targets: checked before anything runs
-    slots = _key_slots(info, [sides[i] for i in idx])
-    order = d.shared_keys
-    nk, names = len(order) + (1 if d.time_grain else 0), SIDE_NAMES[:len(idx)]
-    key_cols = [sides[idx[0]].dimensions[slots[0].index(k)] for k in order]
-    if d.time_grain:
-        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{d.time_grain}")
-    meas_cols = [f"{n}:{m}" for n, i in zip(names, idx) for m in sides[i].measures]
-    flag_cols = [f"in_{n}" for n in names]
-    ops = _all_ops(sides, combine)
-    columns = [*key_cols, *meas_cols, *flag_cols, *ops]
-    key_at = []                                     # per side: its member id -> stitched key position
-    for pos, i in enumerate(idx):
-        m = {sides[i].dimensions[slots[pos].index(k)]: j for j, k in enumerate(order)}
-        if d.time_grain:
-            m[_time_dim(info, sides[i])] = nk - 1
-        key_at.append(m)
-    # the rank of every compared side: all set ranks must be equal (never one picked), as for order_by
-    ranked = [(n, sides[i].rank) for n, i in zip(names, idx) if sides[i].rank is not None]
-    if any(r != ranked[0][1] for _, r in ranked):
-        res.status, res.error_code = "error", "rank_conflict"
-        return res
-    rank_side, rank = ranked[0] if ranked else (None, None)
     try:
-        rank_at = _rank_column(rank, columns, meas_cols, key_cols, rank_side) if rank is not None else None
-        order_cols = _order_columns(sides, idx, names, columns, key_at)
+        lay = _layout(info, sides, combine, d)
+        if d.time_grain and lay.rank is None and not lay.order_cols:     # a trend without an order of its own: by date
+            lay = replace(lay, order_cols=[(len(lay.key_cols) - 1, False)])
     except _ResultError as e:
         res.status, res.error_code = "error", e.code
         return res
+    slots, order, flag_at = lay.slots, d.shared_keys, lay.flag_at
+
+    if apart:
+        rows = await _rows_apart(engine, sides, combine, user, ctx, today, d, info, res)
+        return res if rows is None else _finish(res, rows, lay, sides, combine, info)
 
     # ---- compile every side (RLS inside, SEC-3 per side in the engine)
     side_sql: list[SideSql] = []
@@ -683,12 +791,6 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
         return res
 
     rows = [tuple(r) for r in er.rows]
-    first_meas = {}
-    p = nk
-    for i in idx:
-        first_meas[i] = p
-        p += len(sides[i].measures)
-    flag_at = p
     # a side with its own limit that reached it now (data changed after the probe): refused, never stitched
     cut = [i for pos, i in enumerate(idx) if sum(1 for r in rows if r[flag_at + pos]) > cap[i]]
     if cut:
@@ -706,7 +808,14 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
         p = end
     if _units_refused(res, sides, combine, found):
         return res
-    rows = [r[:flag_at + len(idx)] for r in rows]
+    return _finish(res, [r[:flag_at + len(idx)] for r in rows], lay, sides, combine, info)
+
+
+def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combine, info) -> CrossViewResult:
+    """The ops, the group filters, the rank and the order on the complete joined rows (keys, measures, flags)."""
+    idx = list(combine.side_indices)
+    nk, names, key_cols, columns, ops = len(lay.key_cols), lay.names, lay.key_cols, lay.columns, lay.ops
+    first_meas, flag_at, rank = lay.first_meas, lay.flag_at, lay.rank
     if any(any(k is None for k in r[:nk]) and sum(r[flag_at:flag_at + len(idx)]) > 1 for r in rows):
         res.null_handling.append("Rows with an empty (NULL) key on several sides are matched as one key.")
     kw = None
@@ -733,14 +842,98 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     perm = list(range(len(rows)))
     rank_n: dict[int, int] = {}
     if rank is not None:
-        perm, rank_n = rank_rows(rows, rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
+        perm, rank_n = rank_rows(rows, lay.rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
         columns = [*columns, "rank"]
-    perm = _order(rows, perm, order_cols)
+    perm = _order(rows, perm, lay.order_cols)
     res.columns = columns
     res.rows = [rows[j] + ((rank_n[j],) if rank is not None else ()) for j in perm]
     res.row_labels = {pos: labels[j] for pos, j in enumerate(perm) if labels[j]}
     res.status = "ok" if res.rows else "empty"
     res.side_status = {i: "ok" for i in idx}
+    return res
+
+
+# ================================================================ two periods over time (v1.1 CMP-5)
+def _bucket_day(value) -> date | None:
+    return value.date() if isinstance(value, datetime) else value
+
+
+async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch, info) -> CrossViewResult:
+    """Case 2 for sides with their own dates. Each side runs alone and must be complete; the rows are joined on the
+    dimensions and the position of the bucket. The time key column becomes one date column for each side (None: the
+    period of that side has no such bucket)."""
+    idx = list(combine.side_indices)
+    res = CrossViewResult("ok", case=2, missing_key_policy=combine.missing_key_policy, grain_rollup=d.grain_rollup)
+    times = [sides[i].time for i in idx]
+    periods = [(t.start, t.end) if t is not None and t.kind == "absolute" else None for t in times]
+    if None in periods and any(t != times[0] for t in times):       # no first day to count from
+        res.status, res.error_code = "not_covered", "incompatible_grain"
+        return res
+    try:
+        lay = _layout(info, sides, combine, d)
+    except _ResultError as e:
+        res.status, res.error_code = "error", e.code
+        return res
+
+    side_rows, found, side_notes = [], [], []       # each row: dimensions in key order, bucket, measures
+    for pos, i in enumerate(idx):
+        ir = _strip(sides[i], time_grain=d.time_grain, order_by=[], limit=None)
+        er = await engine.run(ir, user, ctx, today=today)
+        if er.error_code == "semi_additive_inner_truncated":
+            res.truncated_sides.append(i)
+            continue
+        if er.status not in ("ok", "empty"):
+            return _fail(res, i, er.status, er.error_code)
+        res.statements += 1
+        res.side_status[i] = er.status
+        _add_notes(res, er.notes)
+        side_notes.append(er.notes)
+        found.append(er.guard_units)
+        if er.truncated:
+            res.truncated_sides.append(i)
+        extra = [c for c in er.columns if c not in {*ir.dimensions, *ir.measures}]
+        if er.rows and len(extra) != 1:
+            return _fail(res, i, "error", "crossview_side_sql_failed")
+        members = [ir.dimensions[lay.slots[pos].index(k)] for k in d.shared_keys]
+        at = [er.columns.index(c) for c in (*members, *extra, *ir.measures)] if er.rows else []
+        side_rows.append([tuple(r[j] for j in at) for r in er.rows])
+    if res.truncated_sides:
+        res.status, res.error_code = "not_covered", "cross_fact_truncated_v1_1"
+        return res
+    if _units_refused(res, sides, combine, found):
+        return res
+    _add_snapshot_note(res, side_notes)
+
+    nd, cal = len(d.shared_keys), info.tenant.calendar
+    days = [_bucket_day(r[nd]) for rows in side_rows for r in rows if r[nd] is not None]
+    if None in periods:                             # all time on every side: count from the first bucket of all
+        periods = [(min(days), max(days) + timedelta(days=1))] * len(idx) if days else []
+    grids = [buckets_of(*p, d.time_grain, cal) for p in periods] or [[]] * len(idx)
+    try:
+        placed = [[(*r[:nd], None if r[nd] is None else bucket_offset(r[nd], p[0], d.time_grain, cal), *r[nd + 1:])
+                   for r in rows] for rows, p in zip(side_rows, periods)] if periods else side_rows
+        # the names alone first: "abc" in one month and "ABC" in another month are still not told apart by guess
+        merge_rows([list(dict.fromkeys(r[:nd] for r in rows)) for rows in placed], nd, [True] * len(idx))
+        rows = merge_rows(placed, nd + 1, [True] * len(idx), [len(sides[i].measures) for i in idx])
+    except ValueError:                              # a key that is not the start of a bucket of the period
+        return _fail(res, idx[0], "error", "crossview_stitch_failed")
+    except MergeRefusal as e:
+        res.status, res.error_code = "not_covered", e.code
+        return res
+    # one line shows every bucket of the periods, blank without data; not when a filter may have removed the bucket
+    filtered = any(sides[i].having or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
+                   for i in idx)
+    if rows and not nd and not filtered:
+        have = {r[0] for r in rows}
+        width = lay.flag_at - 1
+        rows += [(n, *[None] * width, *[0] * len(idx)) for n in range(max(map(len, grids))) if n not in have]
+    series = {key: n for n, key in enumerate(dict.fromkeys(r[:nd] for r in rows))}
+    rows.sort(key=lambda r: (series[r[:nd]], r[nd] is None, r[nd] or 0))        # time order, line by line
+
+    res = _finish(res, rows, lay, sides, combine, info)
+    dates = [dict(enumerate(grid)) for grid in grids]
+    res.columns = [*res.columns[:nd], *(f"{n}:{SIDE_BUCKET}" for n in lay.names), *res.columns[nd + 1:]]
+    res.rows = [(*r[:nd], *(g.get(r[nd]) for g in dates), *r[nd + 1:]) for r in res.rows]
     return res
 
 
@@ -822,10 +1015,11 @@ def _order(rows, perm: list[int], order_cols: list[tuple[int, bool]]) -> list[in
 
 
 # ================================================================ Python merge (7A.5 step 4)
-def python_merge(side_rows: list[list[tuple]], side_truncated: list[bool], key_count: int) -> list[tuple]:
+def python_merge(side_rows: list[list[tuple]], side_truncated: list[bool], key_count: int,
+                 widths: list[int] | None = None) -> list[tuple]:
     """7A.5 step 4: allowed only when no side is truncated; else CrossViewRefusal(cross_fact_truncated_v1_1). Keys
     are matched by merge_keys.merge_rows (CMP-8), which refuses keys that differ only by case or end spaces."""
     try:
-        return merge_rows(side_rows, key_count, [not t for t in side_truncated])
+        return merge_rows(side_rows, key_count, [not t for t in side_truncated], widths)
     except MergeRefusal as e:
         raise CrossViewRefusal(e.code, e.detail) from e

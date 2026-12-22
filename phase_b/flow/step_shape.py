@@ -107,7 +107,8 @@ class _GatewaySource:
     def rows(self, run: QueryRun) -> list[dict]:
         """The engine rows as dicts. With a time grain, the time bucket column is renamed to TIME_KEY: the column
         named by the time dimension id (the engine names it after the time member); without a time_dim in the IR,
-        the one column that is neither a measure nor a dimension. Otherwise no rename (B10 then fails the run)."""
+        the one column that is neither a measure (shown or only ranked by) nor a dimension. Otherwise no rename (B10
+        then fails the run)."""
         ir = run.ir
         cols = list(self._columns)
         if ir is not None and ir.time_grain is not None:
@@ -115,7 +116,7 @@ class _GatewaySource:
             if tdim and cols.count(tdim) == 1:
                 time_col = tdim
             else:
-                known = {*ir.measures, *ir.dimensions}
+                known = {*ir.measures, *ir.dimensions, *([ir.rank.by] if ir.rank else [])}
                 extra = [c for c in cols if c not in known]
                 time_col = extra[0] if not tdim and len(extra) == 1 else None
             if time_col is not None:

@@ -2,6 +2,8 @@
 doing?", spec 14.4) and the LLM view of earlier session turns (no SQL, no parameters: the LLM never sees them)."""
 from __future__ import annotations
 
+from phase_b.config import LIMITS
+from phase_b.flow import followup
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.index import policy
 
@@ -28,9 +30,12 @@ def _with_base(card: dict) -> dict:
 
 
 def turns_for_llm(turns: list[dict]) -> list[dict]:
-    """Earlier turns as B4 may see them: the IRs, statuses and labels; of each run only its id."""
+    """Earlier turns as B4 may see them: the IRs, statuses and labels; of each run only its id. Only the newest ones,
+    so that the prompt does not grow with the session; and the turn that a follow-up builds on, however old."""
+    base = next((t for t in reversed(turns) if followup.active_cards([t])), None)
+    newest = turns[-LIMITS.max_turns_for_llm:]
     out = []
-    for t in turns:
+    for t in newest if base is None or any(t is base for t in newest) else [base, *newest]:
         if "cards" not in t:
             out.append(t)
             continue

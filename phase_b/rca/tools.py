@@ -100,6 +100,11 @@ def _sides(rc: RcaContext, measures: list[str], dims: list[str]) -> list[IRv1] |
     return split_compare(ir, rcmp)[0]
 
 
+def periods_of(rc: RcaContext) -> list[TimeRange]:
+    """The two periods with exact dates, the asked one first; empty without two periods."""
+    return [side.time for side in _sides(rc, rc.baseline.measures, []) or ()]
+
+
 def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None) -> int:
     """params are never kept: a deny-rule value is a bind parameter and must not reach the answer card.
     Returns the index of the run, so that the tool can add the observation numbers (_numbers)."""

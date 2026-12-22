@@ -13,7 +13,7 @@ import pandas as pd
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
 from phase_b.contracts.s1_ext import LocaleConfig
 from phase_b.flow import fmt
-from phase_b.flow.b10_shape import TIME_KEY
+from phase_b.flow.b10_shape import TIME_KEY, baseline_col
 
 
 def value_text(v, locale: LocaleConfig | None, *, compact: bool = False) -> str:
@@ -63,7 +63,11 @@ def chart_plan(spec: VisualSpec, locale: LocaleConfig | None) -> ChartPlan | Non
         x = TIME_KEY
     else:
         x = None
-    y = [c for c in d.columns if c != x]
+    before = baseline_col(TIME_KEY)
+    if x == TIME_KEY and before in d.columns:       # two periods: the axis has both dates of each pair
+        at = d.columns.index(x), d.columns.index(before)
+        frame[x] = [f"{r[at[0]] or '-'} / {r[at[1]] or '-'}" for r in d.rows]
+    y = [c for c in d.columns if c not in (x, before)]
     if not y:                                                       # no value column left: nothing to draw
         return None
     tooltip = {c: [value_text(v, locale) for v in frame[c].astype(object).where(frame[c].notna(), None)]

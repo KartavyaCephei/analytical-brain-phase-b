@@ -56,6 +56,12 @@ def test_an_invented_number_or_name_beside_a_name_fails(text):
     assert not ok(text, WARDS)
 
 
+def test_a_sentence_that_breaks_off_fails():
+    out = result("North had 60. South had 30... wait", NSE)
+    assert [(f.reason, f.sentence) for f in out.failures] == [("unfinished_sentence", 1)]
+    assert ok("Other ... had 60.", facts(cats(("Other ...", D(60)), ("South", D(30)))))
+
+
 def test_every_category_with_digits_passes_and_a_wrong_number_beside_it_fails():
     pairs = [(f"{a} {i}{b}", D(1000 + 37 * i)) for i in range(1, 9) for a, b in (("Ward", "B"), ("Unit", "-X"), ("Q", ""))]
     found = facts(cats(*pairs))
@@ -197,6 +203,13 @@ def test_a_number_of_the_question_passes_as_it_is():
     found = facts(cats(("North", D(60)), ("South", D(30)), ir={"rank": Rank(by=M, n=2)}))
     assert ok("The top 5 groups are shown.", found, questions={5})
     assert not ok("The top 5 groups are shown.", found) and not ok("It rose 5%.", found, questions={5})
+
+
+def test_a_number_of_the_question_is_never_a_value():
+    assert not ok("North had 75.", NSE, questions={75}) and not ok("Amount was 75.", NSE, questions={75})
+    assert ok("North is above 50.", NSE, questions={50}) and not ok("South is above 50.", NSE, questions={50})
+    assert ok("South and East are below 50.", NSE, questions={50}) and not ok("North had more than 75.", NSE, questions={75})
+    assert ok("North led in the last 30 days.", NSE, questions={30})
 
 
 def test_the_top_n_of_the_plan_is_only_a_count():

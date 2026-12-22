@@ -718,18 +718,23 @@ def limits_set(**kw):
 # ---------------------------------------------------------------- B1
 @pytest.mark.parametrize("rule", ["latest_snapshot", "last"])
 @pytest.mark.parametrize("snap_first", [False, True])
-def test_review_b1_a_stitched_side_with_a_semi_additive_measure_is_refused_and_nothing_is_stitched(beta, gw_spy, rule, snap_first):
-    """Review B1: case 2 (view_b by entity_key vs view_d measure_h by entity_key), rule latest_snapshot (fixture) and
-    `last` (clone): a stitched side that carries a semi-additive measure is refused, status not_covered /
-    semi_additive_cross_view_v1_1; no rows, no stitched statement, no crash, never ok. Both side orders."""
+def test_review_b1_a_side_with_a_semi_additive_measure_is_joined_by_key_and_never_stitched(beta, gw_spy, fixture_beta,
+                                                                                           rule, snap_first):
+    """Review B1, changed by v1.1 MEA-5: case 2 (view_b by entity_key vs view_d measure_h by entity_key), rule
+    latest_snapshot (fixture) and `last` (clone). A snapshot query cannot be stitched: each side is one statement and
+    the joined rows equal hand-written SQL. Both side orders."""
     pack = beta if rule == "latest_snapshot" else clone_pack(beta, last_rule)[:2]
     sides = [ir_b(dims=[EK_B]), ir_d(dims=[EK_D])]
     if snap_first:
         sides.reverse()
     res = cv(pack, sides, combine(shared=SHARED, ops=["ratio"]))
-    assert (res.status, res.error_code) == ("not_covered", "semi_additive_cross_view_v1_1")
-    assert res.rows == [] and res.derived_metrics == {}
-    assert not any("stitched" in s for s in gw_spy)
+    day = "SELECT MAX(x.snap_date) FROM wh_b.snap_b x" + (" WHERE x.entity_key = s.entity_key" if rule == "last" else "")
+    parts = [dict(ref(fixture_beta, "SELECT entity_key, SUM(amount_b) FROM wh_b.flows_b WHERE channel_b IS NOT NULL GROUP BY 1")),
+             dict(ref(fixture_beta, f"SELECT entity_key, SUM(balance_b) FROM wh_b.snap_b s WHERE snap_date = ({day}) GROUP BY 1"))]
+    a, b = reversed(parts) if snap_first else parts
+    assert (res.status, res.case, res.statements) == ("ok", 2, 2)
+    assert {r[0]: r[1:5] for r in res.rows} == {k: (a.get(k), b.get(k), int(k in a), int(k in b)) for k in {*a, *b}}
+    assert len(res.rows) == len({*a, *b}) and len(gw_spy) == 2 and not any("stitched" in s for s in gw_spy)
 
 
 def test_review_b1_control_the_engine_totals_still_work_with_a_semi_additive_measure(beta):

@@ -51,20 +51,23 @@ from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
-from phase_b.flow.b10_shape import derived_key, period_text
+from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
 from phase_b.flow.b5_clarify import ClarifyAnswer
 from phase_b.flow.routes import DistinctValuesSource
 from phase_b.flow.steps import (AnswerStep, CardVisualsStep, Narration, NarrateStep, NumberCheckStep, SessionStore,
                                 ShapedRun, ShapeStep, TraceSink)
+from phase_b.flow.text_repair import drop_parts
 from phase_b.gateway import turn_counter
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy, s2
 from phase_b.index.s2 import LiveLookup
 from phase_b.llm.base import LLM
+from phase_b.llm.recording import TURN_LOG, recorded
+from phase_b.llm.usage import UsageLog
 from phase_b.rca.loop import WhyResult, run_why
-from phase_b.rca.tools import RcaContext
+from phase_b.rca.tools import RcaContext, periods_of
 
 _NOT_COVERED = frozenset(get_args(NotCoveredReason))
 _OK_RUN = ("ok", "empty")
@@ -213,6 +216,7 @@ class _Turn:
     bases: dict[str, b6_resolve.ResolvedIR] = field(default_factory=dict)      # card with one plan -> what a follow-up starts from
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
     choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
+    question: str = ""              # for the writer and its check
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -292,22 +296,29 @@ async def _compared(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved
     code = capabilities.refusal(ir, None, t.ctx.manifest, t.deps.engine.dialect)
     if ir.compare.kind == "segments" and ir.compare.filter_left == ir.compare.filter_right:
         code = code or capabilities.SINGLE_VIEW_COMPARE         # both sides are the same data
+    elif ir.compare.kind != "segments" and ir.time_grain and None in (resolved.compare.current, resolved.compare.previous):
+        code = code or "incompatible_grain"                     # all time has no first bucket to count from
     if code is not None:
         return _run_of(sq, i, ir, "not_covered", code=code), None
     ordered = ir                    # without an order of its own, a breakdown shows the largest current values first
-    if ir.dimensions and ir.rank is None and not ir.order_by:
+    if ir.dimensions and ir.rank is None and not ir.order_by and ir.time_grain is None:      # a trend: time order
         ordered = ir.model_copy(update={"order_by": [(ir.measures[0], "desc")]})
     sides, combine = split_compare(ordered, resolved.compare)
     run, _, shaped = await _joined(t, sq, i, ir, sides, combine, lambda res: to_compare_rows(res, ir), resolved,
-                                   engine_notes)
+                                   engine_notes, by_position=True, requested_grain=ir.time_grain)
     return run, shaped
 
 
 async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: list[IRv1], combine: CrossFactCombine,
-                  table: Callable, resolved, engine_notes: list[str]):
+                  table: Callable, resolved, engine_notes: list[str], **how):
     """Run the sides as one result. Returns (run, CrossViewResult, ShapedRun | None). `ir`: the IR of the run;
-    `table`: CrossViewResult -> (columns, rows) for shape."""
-    res = await run_crossview(t.deps.engine, sides, combine, t.ctx.user, t.gctx, today=resolved.today, card=True)
+    `table`: CrossViewResult -> (columns, rows) for shape; `how`: more arguments of run_crossview."""
+    res = await run_crossview(t.deps.engine, sides, combine, t.ctx.user, t.gctx, today=resolved.today, card=True, **how)
+    if res.case == 2 and ir.time_grain is not None and res.columns and not how.get("by_position"):
+        # the joined time column is "<time dimension>.<grain after the roll-up>"; B10 knows it as TIME_KEY
+        at = len(ir.dimensions)
+        ir = ir.model_copy(update={"time_grain": res.columns[at].rsplit(".", 1)[1]})
+        res = dataclasses.replace(res, columns=[*res.columns[:at], TIME_KEY, *res.columns[at + 1:]])
     run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params, statements=res.statements,
                   code=res.error_code)
     engine_notes += res.notes
@@ -651,7 +662,7 @@ async def _why_card(t: _Turn, sq: PlannedSubQuestion, base: IRv1, today) -> tupl
                      clarify_question=Q_WHY_BASELINE, clarify_options=options), []
     rc = RcaContext(engine=t.deps.engine, ctx=t.ctx, gctx=t.gctx, loop=asyncio.get_running_loop(), baseline=base,
                     today=today, runs=[])
-    res = await run_why(rc, sq.question_span, t.deps.llm)
+    res = await run_why(rc, sq.question_span, recorded(t.deps.llm, "why"))
     t.why_usage.append(res)
     await t.span("b11", sub_question_id=sq.sub_question_id, status=res.status, partial_reason=res.partial_reason,
                  steps=res.steps, llm_calls=res.llm_calls)
@@ -669,15 +680,30 @@ async def _why_card(t: _Turn, sq: PlannedSubQuestion, base: IRv1, today) -> tupl
     if res.answer is None:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_WHY_PARTIAL}), runs
     # the B11 findings are the narrative of the card (no second narration); the number check as on every card
-    text = "\n".join(res.answer.findings)
+    shaped = _why_shaped(rc, runs)
+    t.shaped.update(shaped)
     try:
-        good = t.deps.number_check.check(t.ctx, text, runs, _why_shaped(runs))
+        text = await _good_findings(t, res.answer.findings, runs, shaped)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
         await t.span("narrate_error", sub_question_id=sq.sub_question_id, **_exc_fields(e))
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED}), runs
-    if not good:
+    if text is None:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK}), runs
     return card.model_copy(update={"narrative": text}), runs
+
+
+async def _good_findings(t: _Turn, findings: list[str], runs: list[QueryRun], shaped: dict[str, ShapedRun]) -> str | None:
+    """TXT-20: a finding that fails the number check goes, with the next one when that points back to it. None: none is
+    left."""
+    async def good(text: str) -> bool:
+        return await asyncio.to_thread(t.deps.number_check.check, t.ctx, text, runs, shaped, t.question)
+
+    text = "\n".join(findings)
+    if await good(text):
+        return text
+    failed = [i for i, finding in enumerate(findings) if not await good(finding)]
+    text = "\n".join(drop_parts(findings, failed))
+    return text if text.strip() and await good(text) else None
 
 
 def _offer(t: _Turn, code: str | None, ir: IRv1) -> str | None:
@@ -686,10 +712,11 @@ def _offer(t: _Turn, code: str | None, ir: IRv1) -> str | None:
     return unit_guard.offer(code, model, policy.allowed_members(model, t.ctx.user), ir)
 
 
-def _why_shaped(runs: list[QueryRun]) -> dict[str, ShapedRun]:
+def _why_shaped(rc: RcaContext, runs: list[QueryRun]) -> dict[str, ShapedRun]:
     """B11 runs carry no rows: their observation numbers are in derived_metrics, which the number check reads
-    from each ShapedRun.run. One ShapedRun per run, with no rows."""
-    return {r.run_id: ShapedRun(run=r, rows=[], subtitle="", measure_label=", ".join(r.ir.measures), unit=None,
+    from each ShapedRun.run. One ShapedRun per run, with no rows; the subtitle has both periods."""
+    periods = " compared with ".join(period_text((p.start, p.end)) for p in periods_of(rc))
+    return {r.run_id: ShapedRun(run=r, rows=[], subtitle=periods, measure_label=", ".join(r.ir.measures), unit=None,
                                 dimension_label=None) for r in runs}
 
 
@@ -806,7 +833,7 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     sq_id = card.sub_question_id
     started = time.monotonic()
     try:
-        narration = await t.deps.narrate.narrate(t.ctx, card, runs, shaped)
+        narration = await t.deps.narrate.narrate(t.ctx, card, runs, shaped, t.question)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
         await t.span("b12", sub_question_id=sq_id, status="error", ms=_ms(started), llm_calls=0,
                      **_exc_fields(e))
@@ -814,7 +841,7 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     t.narrations.append(narration)
     text = narration.text if narration.text and narration.text.strip() else None
     await t.span("b12", sub_question_id=sq_id, status="ok" if text else "no_text", ms=_ms(started),
-                 llm_calls=narration.llm_calls, error_code=None if text else (narration.reason or "no_text"))
+                 llm_calls=narration.llm_calls, error_code=narration.reason or (None if text else "no_text"))
     if text is None:            # nothing for B13 to check
         await t.span("b13", sub_question_id=sq_id, status="skipped", ms=0)
         if card.narrative_notice or card.status not in ("ok", "partial"):
@@ -824,7 +851,7 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
                                        "narrative_notice": narration.notice or NOTICE_NARRATIVE_FAILED})
     started = time.monotonic()
     try:
-        good = t.deps.number_check.check(t.ctx, text, runs, shaped)
+        good = await asyncio.to_thread(t.deps.number_check.check, t.ctx, text, runs, shaped, t.question)
     except Exception as e:      # noqa: BLE001 - the data stays; the summary is lost
         await t.span("b13", sub_question_id=sq_id, status="error", ms=_ms(started), **_exc_fields(e))
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
@@ -887,7 +914,7 @@ async def _plan(t: _Turn, question: str, steps_ms: dict, *, session_ir_active: b
                             **_not_covered_fields(pack.reason, None))]
     started = time.monotonic()
     tools = make_tools(deps.store_connect, ctx, t.live, deps.embed_fn)
-    res = await b4_plan.plan(question, pack, ctx, deps.llm, tools)
+    res = await b4_plan.plan(question, pack, ctx, recorded(deps.llm, "plan"), tools)
     t.choice_notes = res.notes
     steps_ms["b4"] = int((time.monotonic() - started) * 1000)
     await t.span("b4", status=res.status, error_code=res.error_code, ms=steps_ms["b4"])
@@ -912,6 +939,15 @@ def _metrics(b4, narrations: list[Narration], statements: int, runs: list[QueryR
         latency_ms=int((time.monotonic() - started) * 1000), per_step_ms=dict(steps_ms))
 
 
+async def _llm_spans(t: _Turn) -> None:
+    """LOG-1: one span for each LLM call of the turn; LOG-5: usage that the provider did not give is unknown, not 0."""
+    log = TURN_LOG.get()
+    for c in log.calls() if log is not None else ():
+        await t.span(f"llm_{c.step}", status="ok" if c.status == "ok" else "error", error_code=None if c.status == "ok" else c.status,
+                     model=c.model or None, attempt=c.attempt, ms=c.ms, tokens_in=c.tokens_in, tokens_out=c.tokens_out,
+                     cost_usd=c.cost_usd, usage_unknown=True if None in (c.tokens_in, c.tokens_out, c.cost_usd) else None)
+
+
 async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, session_id,
                   cards: list[AnswerCard], runs: list[QueryRun], overflow: list[str], b4, steps_ms: dict,
                   started: float) -> TurnResponse:
@@ -929,6 +965,7 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
                                        runs_by_card=runs_by_card, overflow_clauses=overflow, metrics=metrics,
                                        shaped=t.shaped if t is not None else None)
     if t is not None:
+        await _llm_spans(t)
         await t.span("answer", cards=len(cards), statements=statements)
         try:
             await asyncio.to_thread(deps.session.save_turn, ctx, session_id=session_id, turn_id=turn_id,
@@ -959,6 +996,7 @@ async def _ask_full_question(t: _Turn, question: str) -> AnswerCard:
 async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str | None, steps_ms: dict,
                         started: float, *, session_ir_active: bool = False) -> TurnResponse:
     deps, turn_id = t.deps, t.turn_id
+    t.question = question
     b4, refusal = await _plan(t, question, steps_ms, session_ir_active=session_ir_active)
     if refusal is not None:
         return await _finish(deps, t, turn_id, trace_id, session_id, refusal, [], [], None, steps_ms, started)
@@ -984,6 +1022,7 @@ async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str 
 
 async def run_turn(token: str, question: str, session_id: str | None, *,
                    deps: TurnDeps) -> TurnResponse:
+    TURN_LOG.set(UsageLog())
     started, steps_ms = time.monotonic(), {}
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex          # server-made, before B4
     now = deps.now()
@@ -1033,6 +1072,7 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
     """Resume a paused card. `session_id` is the caller's session (S9): the clarify state cannot hold it (its
     contract forbids extra keys), so it is passed here and B1 loads it as in run_turn (B1 reads only this user's
     turns of that session)."""
+    TURN_LOG.set(UsageLog())
     started, steps_ms = time.monotonic(), {}
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex
     now = deps.now()
@@ -1068,6 +1108,7 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
             return await finish([_refused_card(span, "error", sq_id)])
         return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started,
                                    session_ir_active=res.paused_ir is not None)
+    t.question = span
     # run_option: B6 -> B7 (final IR, clarify_base = the paused IR; B7 ALWAYS runs on resume) -> run
     why = res.route == "why"
     sq = PlannedSubQuestion(sub_question_id=sq_id, question_span=span, route=res.route, query_plans=[res.ir],

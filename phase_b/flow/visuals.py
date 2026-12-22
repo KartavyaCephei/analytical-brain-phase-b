@@ -159,7 +159,9 @@ def _breakdown_kind(sr, limits) -> tuple[str, list[str]]:
 
 
 def _side_charts(sr, pr, dim) -> list[VisualSpec]:
-    """A joined breakdown: the sides of one unit in one chart."""
+    """A joined breakdown or trend: the sides of one unit in one chart."""
+    trend = sr.run.shape == "time_series"
+    partial = sr.run.rows_meta.partial_period_buckets if trend and sr.run.rows_meta else ()
     units: dict[str, list] = {}
     for c in _sides_of(sr):
         units.setdefault(c.unit or c.member_id, []).append(c)
@@ -167,8 +169,9 @@ def _side_charts(sr, pr, dim) -> list[VisualSpec]:
     for cols in units.values():
         title = None if len({c.member_id for c in _sides_of(sr)}) == 1 else " / ".join(c.name for c in cols) \
             + (f" ({cols[0].unit})" if cols[0].unit else "")
-        out.append(_spec("bar_grouped" if len(cols) > 1 else "bar_h", sr, pr, dimension=dim, title=title,
-                         series=[c.key for c in cols], measure=cols[0].member_id))
+        out.append(_spec("line" if trend else "bar_grouped" if len(cols) > 1 else "bar_h", sr, pr, title=title,
+                         dimension=None if trend else dim, series=[c.key for c in cols], measure=cols[0].member_id,
+                         partial=partial))
     return out
 
 
@@ -179,7 +182,11 @@ def _charts_of(sr, limits) -> list[VisualSpec]:
         return []
     dim = _dims(sr)[0] if _dims(sr) else None
     if shape == "time_series":
+        if _sides_of(sr):
+            return _side_charts(sr, pr, dim)
         m = _measure(sr)
+        if _compare(sr) and dim:
+            return []                   # one line for each side cannot show several categories: the table has them
         series = [m, baseline_col(m)] if _compare(sr) else [m]
         return [_spec("line", sr, pr, series=series,
                       partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ())]
@@ -290,6 +297,8 @@ def _items_for(sr, limits, with_derived) -> tuple[list[_Item], list[_Item]]:
     if sr.run.shape == "scalar":
         return [_Item(c, [sr]) for c in _scalar_cards(sr, with_derived)], []
     charts = _charts_of(sr, limits)
+    if not charts and sr.run.shape == "time_series" and _compare(sr) and len(sr.rows) > 1:
+        return [], []                   # a card would show the first bucket only
     if not charts:
         return [_Item(c, [sr]) for c in _scalar_cards(sr, _compare(sr) is not None)], []
     return [], [_Item(c, [sr]) for c in charts]
@@ -322,10 +331,12 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         if key in seen:
             continue
         seen.add(key)
-        if sr.run.shape in _TABLE_SHAPES:
+        keys = len(_dims(sr)) + (sr.run.ir.time_grain is not None)
+        if sr.run.shape in _TABLE_SHAPES or (sr.run.shape == "ranking" and keys > 1):     # a bar has one name
             out.tables.append(_table(sr))
             continue
-        if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)):
+        if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)) or \
+                sr.run.shape == "time_series" and _compare(sr):
             out.tables.append(_table(sr))       # both values and every change: a chart holds only a part of them
         k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived)
         kpis += k

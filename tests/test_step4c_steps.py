@@ -79,7 +79,7 @@ def test_protocol_names_and_methods_exist():
         assert inspect.iscoroutinefunction(getattr(getattr(s, fake)(), method)), fake     # these three are async
     assert not inspect.iscoroutinefunction(s.FakeNumberCheck().check)
     assert list(inspect.signature(s.FakeShape().shape).parameters) == ["ctx", "gctx", "run", "rows", "columns", "resolved"]
-    assert list(inspect.signature(s.FakeNarrate().narrate).parameters) == ["ctx", "card", "runs", "shaped"]
+    assert list(inspect.signature(s.FakeNarrate().narrate).parameters) == ["ctx", "card", "runs", "shaped", "question"]
     span = inspect.signature(s.ListTraceSink().span).parameters
     for name in ("tenant_id", "turn_id", "step", "sub_question_id", "run_id"):
         assert name in span, name
@@ -110,7 +110,7 @@ def test_fake_shape_scalar_for_one_row_without_dimension_else_breakdown():
 
 def test_other_fakes_do_nothing_but_record():
     s = _steps()
-    nar = asyncio.run(s.FakeNarrate().narrate(None, _card(), [], {}))
+    nar = asyncio.run(s.FakeNarrate().narrate(None, _card(), [], {}, "q"))
     assert isinstance(nar, s.Narration) and nar.text is None and nar.llm_calls == 0
     assert s.FakeNumberCheck().check(None, "text", [], {}) is True
     resp = asyncio.run(s.FakeAnswer().build(ctx=None, turn_id="t", trace_id="x", cards=[_card()], runs_by_card={},
@@ -181,14 +181,14 @@ def test_run_turn_calls_shape_narrate_number_check_answer_save_trace_in_order(wo
             return await super().shape(ctx, gctx, run, rows, columns, resolved)
 
     class Narrate(s.FakeNarrate):
-        async def narrate(self, ctx, card, runs, shaped):
+        async def narrate(self, ctx, card, runs, shaped, question=""):
             # a text, so B13 has something to check (with no text the number check is skipped since the
             # 19 Dec 2026 narration fix, and the card gets a notice)
             events.append("narrate")
             return s.Narration(text="A summary.", llm_calls=1)
 
     class Check(s.FakeNumberCheck):
-        def check(self, ctx, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped, question=""):
             events.append("number_check")
             return super().check(ctx, narrative, runs, shaped)
 

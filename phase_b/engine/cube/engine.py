@@ -114,10 +114,12 @@ class CubeEngine:
         predicate, the time range and the view's default filters stay. `guard`: its hidden columns are added to the
         query; `execute` checks and removes them."""
         manifest = self._manifest(ctx, user)
-        ir = _rank_order_first(ir)
         code = deferred.single_view_code(ir, manifest, self.dialect)    # not built: refused before any Cube request
         if code is not None:
             raise EngineRefusal("not_covered", code)
+        if ir.rank is not None and policy.get_model(manifest).kinds.get(ir.rank.by, "measure") != "measure":
+            raise EngineRefusal("error", "rank_by_unknown", ir.rank.by)
+        ir = _with_rank(ir)
         try:
             query = translate.ir_to_cube_query(ir, manifest, today=today, slice_filters=slice_filters,
                                                timezone=user.timezone, dialect=self.dialect)
@@ -189,10 +191,12 @@ class CubeEngine:
                   today=None) -> EngineResult:
         """Run one IR. A result is never cut silently (B2): the statement asks for ONE row more than may be returned
         (n = the IR limit, held to gateway_row_limit - 1, or gateway_row_limit - 1 without one); when that row comes
-        back the result is cut to n rows and marked `truncated`."""
+        back the result is cut to n rows and marked `truncated`. A measure that only ranks is a column of the result:
+        B10 ranks by it and removes it."""
         n = _row_cap(None if ir.rank is not None else ir.limit)   # a rank: B10 cuts N with the rank mode, not here
+        asked = _with_rank(ir)
         try:
-            guard = self.guard_plan(ir, user, ctx)
+            guard = self.guard_plan(asked, user, ctx)
             hidden = {} if guard is None else {"guard": guard}      # no guard column: the same call as before
             cq = await asyncio.to_thread(self.compile, ir.model_copy(update={"limit": n + 1}), user, ctx,
                                          slice_filters=slice_filters, today=today, **hidden)
@@ -200,12 +204,15 @@ class CubeEngine:
             return EngineResult([], [], e.status, e.code)
         res = await self.execute(cq, ctx)
         cut = res.status == "ok" and len(res.rows) > n
+        if cut and ir.rank is not None and (ir.rank.partition_by or ir.time_grain or asked.measures != ir.measures):
+            return dataclasses.replace(res, rows=[], columns=[], status="not_covered", error_code="rank_incomplete",
+                                       row_units={}, guard_units={})        # MEA-8
         if guard is not None and guard.one_for_all and (cut or (ir.having and res.status in ("ok", "empty"))):
             # CUR-5: the rows that are cut away or that a group filter hides were compared too, so the same question
             # without the groups needs one unit (the time grain goes in a second step: a stock measure reads other
             # rows without it)
             grain = ir.time_grain if ir.dimensions or ir.having else None
-            whole = await self.run(ir.model_copy(update={
+            whole = await self.run(asked.model_copy(update={
                 "dimensions": [], "time_grain": grain, "rank": None, "share": None, "having": [],
                 "order_by": [(ir.measures[0], "desc")] if grain else [], "limit": None}),
                 user, ctx, slice_filters=slice_filters, today=today)
@@ -229,6 +236,11 @@ class CubeEngine:
                 return EngineResult([], list(cq.columns), "error", "semi_additive_inner_truncated", cq.sql, cq.params)
             days = sorted({_iso(r[-1]) for r in rows if r[-1] is not None}) if cq.semi.notes_for else []
             notes = [f"{m}: latest snapshot {d}" for d in days for m in cq.semi.notes_for]
+            for at, m in enumerate(cq.semi.days_for, 1 - k):
+                used = {r[at] for r in rows if r[at]}
+                if used:
+                    counts = " to ".join(str(n) for n in sorted({min(used), max(used)}))
+                    notes.append(f"{m}: average over {counts} snapshot days")
             rows = [tuple(r[:-k]) for r in rows]
         columns, units, found = list(cq.columns), {}, {}
         if cq.guard is not None:                                # cached rows pass here too
@@ -240,14 +252,15 @@ class CubeEngine:
                             row_units=units, guard_units=found)
 
 
-def _rank_order_first(ir: IRv1) -> IRv1:
-    """A Top N orders by its measure on EVERY path (the semi-additive outer query builds its ORDER BY from
-    ir.order_by only): rank.by first, then the IR's own order on other members."""
+def _with_rank(ir: IRv1) -> IRv1:
+    """A Top N reads its measure, also when it is not shown, and orders by it on EVERY path (the semi-additive outer
+    query builds its ORDER BY from ir.order_by only): rank.by first, then the IR's own order on other members."""
     r = ir.rank
     if r is None or "." not in r.by:
         return ir
     rest = [(m, d) for m, d in ir.order_by if m != r.by]
-    return ir.model_copy(update={"order_by": [(r.by, r.direction), *rest]})
+    return ir.model_copy(update={"measures": list(dict.fromkeys([*ir.measures, r.by])),
+                                 "order_by": [(r.by, r.direction), *rest]})
 
 
 def _row_cap(limit: int | None) -> int:

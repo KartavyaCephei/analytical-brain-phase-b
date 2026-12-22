@@ -1,12 +1,16 @@
-"""Semi-additive measures (Step 3c, owner decision 19 Dec 2026): `last` and `latest_snapshot`.
+"""Semi-additive measures (Step 3c, owner decision 19 Dec 2026; v1.1 MEA-1, MEA-2): `last`, `latest_snapshot`, `first`
+and `avg`.
 
-Cube only COMPILES. A semi-additive measure is translated as the plain SUM it is made of; summing it over snapshot
-dates is WRONG. So the engine never sends that query. It asks Cube for the SUM at the native (day) grain, with the
-entity grain key added for `last` (`prepare`), and wraps Cube's SQL, unchanged, in two CTEs of a hand-built outer
-query (`build`, SEC-1: the text is built here, never produced by rewriting an AST). The outer query picks the rows:
+Cube only COMPILES. A semi-additive measure is translated as the plain SUM or COUNT it is made of; summing it over
+snapshot dates is WRONG. So the engine never sends that query. It asks Cube for it at the native (day) grain, with the
+entity grain key added for `last` and `first` (`prepare`), and wraps Cube's SQL, unchanged, in two CTEs of a
+hand-built outer query (`build`, SEC-1: the text is built here, never produced by rewriting an AST). The outer query picks the rows:
 
 - `last`: per entity (the dataset's grain keys minus the time dimension), the row on its own last snapshot day inside
   the bucket (the whole range without a time grain), then SUM over the entities;
+- `first`: the same with the entity's own first snapshot day;
+- `avg`: the average of the daily totals of the output row over the days of the bucket that have a value. A missing day
+  is not 0 and not counted; the number of days is disclosed;
 - `latest_snapshot`: ONE shared day = the latest snapshot day that exists inside the bucket (the whole range without
   a grain), after RLS and filters; SUM of the values on that day only. An entity with no row on that day adds
   nothing. The day is disclosed (`SemiMeta` -> EngineResult.notes).
@@ -31,10 +35,11 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.engine.base import SemiMeta
 from phase_b.index import policy
+from phase_b.s1.measure_shapes import SEMI_ADDITIVE_RULES
 
 _DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-_RULES = ("last", "latest_snapshot")
-_PK_MAX, _PK_N = "pk__max", "pk__n"
+_PER_ENTITY = ("last", "first")
+_PK_DAY, _PK_N = "pk__day", "pk__n"
 _INNER, _PICK, _LIMITED = "cq__inner", "cq__pick", "cq__limited"
 _GUARD_AGG = {"lo": "MIN", "hi": "MAX", "blank": "SUM"}       # unit_guard.PARTS over the picked rows
 
@@ -52,7 +57,7 @@ class Plan:
     measure_members: tuple[str, ...]      # Cube members, e.g. "view_d.snap_b__measure_h"
     time_member: str                      # Cube member of the time dimension
     grain: str | None                     # the grain the caller asked for (None = whole range)
-    entity_members: tuple[str, ...]       # `last`: members that identify an entity (may be added to the query)
+    entity_members: tuple[str, ...]       # `last`, `first`: members that identify an entity (may be added to the query)
     extra_members: tuple[str, ...]        # the subset that was added by prepare (not asked by the caller)
     ir_dimensions: tuple[str, ...]
     order_by: tuple[tuple[str, str], ...]
@@ -84,7 +89,7 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
         raise SemiRefusal("semi_additive_mixed_with_other_measures", ", ".join(ir.measures))
     ds_set = {m.split(".", 1)[0] for m in sem}
     rules = {info._m.metric_ext[m].semi_additive_rule for m in sem}
-    if len(ds_set) != 1 or len(rules) != 1 or not rules <= set(_RULES):
+    if len(ds_set) != 1 or len(rules) != 1 or not rules <= set(SEMI_ADDITIVE_RULES):
         raise SemiRefusal("semi_additive_mixed_rules_or_datasets", ", ".join(sem))
     ds, rule, view = next(iter(ds_set)), next(iter(rules)), ir.view
     _, built = tr._to_cube(manifest, dialect)
@@ -111,7 +116,7 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
 
     entity_members: list[str] = []
     extra: list[str] = []
-    if rule == "last":
+    if rule in _PER_ENTITY:
         time_cols = {tr._is_plain_column(f["expression"]["sql"]) for f in info._m.ds[ds].get("fields", [])
                      if info.kinds.get(f"{ds}.{f['name']}") == "time_dimension"}
         for key in info._m.ds_ext[ds].grain_keys:
@@ -186,12 +191,17 @@ def _ir_id(member: str) -> str:
 _COMPARE = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "neq": "<>"}
 
 
+def _value(plan: Plan, alias: str, dialect: str) -> str:
+    """The measure over the picked rows. 1.0: T-SQL cuts the average of whole numbers to a whole number."""
+    return f"AVG(1.0 * {_q(alias, dialect)})" if plan.rule == "avg" else f"SUM({_q(alias, dialect)})"
+
+
 def _having_sql(plan: Plan, out_alias: dict[str, str], n_params: int, dialect: str) -> str:
     """The group filters on the picked rows. A blank value stays only under "not equal". A result whose inner rows
     reached the cap keeps its rows, so that `execute` still sees the hidden row count and refuses it."""
     conds = []
     for k, (mid, op, _) in enumerate(plan.having, n_params + 1):
-        value = f"SUM({_q(out_alias[mid], dialect)})"
+        value = _value(plan, out_alias[mid], dialect)
         bound = f"CAST(@_{k} AS DECIMAL(38, 10))" if dialect == "tsql" else f"CAST(${k} AS numeric)"
         cond = f"{value} {_COMPARE[op]} {bound}"
         conds.append(f"({cond} OR {value} IS NULL)" if op == "neq" else cond)
@@ -212,7 +222,7 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
     day_q = _q(day, dialect)
     bucket = _bucket(day_q, plan.grain, dialect, plan.week_start)
     ent_q = [_q(a, dialect) for a, m in items if m in plan.entity_members]
-    part = ", ".join([*([bucket] if plan.grain else []), *(ent_q if plan.rule == "last" else [])])
+    part = ", ".join([*([bucket] if plan.grain else []), *(ent_q if plan.rule in _PER_ENTITY else [])])
     select, ids = [], []
     for alias, member in items:
         a = _q(alias, dialect)
@@ -225,7 +235,7 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
             out_alias[_ir_id(member)] = oa
             ids.append(_ir_id(member))
         elif member in plan.measure_members:
-            select.append(f"SUM({a}) AS {a}")
+            select.append(f"{_value(plan, alias, dialect)} AS {a}")
             out_alias[_ir_id(member)] = alias
             ids.append(_ir_id(member))
         elif member in plan.guard_members:                    # the guard reads exactly the rows the measure reads
@@ -240,7 +250,9 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
             ids.append(_ir_id(member))
     tail = [f"MAX({_q(_PK_N, dialect)}) AS {_q(_PK_N, dialect)}"]
     if plan.rule == "latest_snapshot":
-        tail.append(f"MAX({_q(_PK_MAX, dialect)}) AS {_q(_PK_MAX, dialect)}")
+        tail.append(f"MAX({_q(_PK_DAY, dialect)}) AS {_q(_PK_DAY, dialect)}")
+    days_for = plan.measure_ids if plan.rule == "avg" else ()
+    tail += [f"COUNT({_q(out_alias[m], dialect)}) AS {_q(f'pk__days{i}', dialect)}" for i, m in enumerate(days_for)]
     order = []
     for mid, direction in plan.order_by:
         if mid in out_alias:
@@ -253,12 +265,14 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
     group_sql = f" GROUP BY {', '.join(groups)}" if groups else ""
     if plan.having:
         group_sql += _having_sql(plan, out_alias, len(compiled.params), dialect)
+    pick = "MIN" if plan.rule == "first" else "MAX"
+    picked = f"{day_q} IS NOT NULL" if plan.rule == "avg" else f"{day_q} = {_q(_PK_DAY, dialect)}"
     head = (f"WITH {_INNER} AS ({compiled.sql}), "
-            f"{_PICK} AS (SELECT {_INNER}.*, MAX({day_q}) OVER ({'PARTITION BY ' + part if part else ''}) AS {_q(_PK_MAX, dialect)}, "
+            f"{_PICK} AS (SELECT {_INNER}.*, {pick}({day_q}) OVER ({'PARTITION BY ' + part if part else ''}) AS {_q(_PK_DAY, dialect)}, "
             f"COUNT(*) OVER () AS {_q(_PK_N, dialect)} FROM {_INNER})")
 
     def body(top: str) -> str:
-        return (f"SELECT {top}{', '.join([*select, *tail])} FROM {_PICK} WHERE {day_q} = {_q(_PK_MAX, dialect)}"
+        return (f"SELECT {top}{', '.join([*select, *tail])} FROM {_PICK} WHERE {picked}"
                 f"{group_sql}{order_sql}")
 
     if plan.limit is not None and dialect == "tsql":
@@ -268,5 +282,5 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
     else:
         sql = f"{head} {body('')}" + (f" LIMIT {int(plan.limit)}" if plan.limit is not None else "")
     meta = SemiMeta(cap=LIMITS.semi_additive_inner_cap, notes_for=plan.measure_ids if plan.rule == "latest_snapshot" else (),
-                    tail=len(tail))
+                    tail=len(tail), days_for=days_for)
     return sql, tuple(ids), meta

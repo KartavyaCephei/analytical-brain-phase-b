@@ -49,21 +49,24 @@ def _close(part: tuple) -> tuple:
     return part
 
 
-def merge_rows(sides: list[list[tuple]], key_count: int, complete: list[bool]) -> list[tuple]:
+def merge_rows(sides: list[list[tuple]], key_count: int, complete: list[bool],
+               widths: list[int] | None = None) -> list[tuple]:
     """Each side's rows are (keys..., measures...), one row per key. Output, in first-seen order: the keys as
     first seen, each side's measures in side order (None when the side lacks the key, never 0), then the presence
-    flags 1 / 0. A side with no rows contributes no measure columns (its width is unknown), only its flag."""
+    flags 1 / 0. `widths`: the number of measures of each side; without it a side with no rows contributes no measure
+    columns (its width is unknown), only its flag."""
     if len(sides) != len(complete):
         raise ValueError("one complete flag per side")
     cut = [i for i, c in enumerate(complete) if not c]
     if cut:
         raise MergeRefusal("cross_fact_truncated_v1_1", f"truncated sides: {cut}")
-    widths = []
+    found = []
     for s, rows in enumerate(sides):
         w = {len(r) - key_count for r in rows}
-        if len(w) > 1 or any(x < 0 for x in w):
+        if len(w) > 1 or any(x < 0 for x in w) or (widths and w - {widths[s]}):
             raise MergeRefusal("merge_width_mismatch", f"rows of side {s} differ in width")
-        widths.append(w.pop() if w else 0)
+        found.append(w.pop() if w else 0)
+    widths = widths or found
 
     merged: dict[tuple, tuple[tuple, dict[int, tuple]]] = {}        # exact key -> (keys as seen, side -> measures)
     for s, rows in enumerate(sides):

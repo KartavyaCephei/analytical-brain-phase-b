@@ -63,7 +63,7 @@ class UsageLLM(f.SeqLLM):
 
 
 def _narrate(step, w, card, runs, shaped):
-    return asyncio.run(step.narrate(w.ctx, card, runs, shaped))
+    return asyncio.run(step.narrate(w.ctx, card, runs, shaped, ""))
 
 
 def test_protocol_isinstance():

@@ -226,9 +226,16 @@ def _year_back(d: date, unit: str | None) -> date:
     return d - timedelta(days=364) if unit == "week" else _add_months(d, -12)
 
 
+def _whole_months(start: date, end: date) -> int:
+    """How many calendar months the dates cover exactly; 0 = they start or end inside a month."""
+    return (end.year - start.year) * 12 + end.month - start.month if start.day == end.day == 1 else 0
+
+
 @_guarded
 def resolve_compare(compare: Compare, tr: TimeRange | None, cal: CalendarConfig,
                     today: date) -> ResolvedCompare:
+    """The dates of both periods. A finished period is compared with the full period before it, also when the two have
+    different lengths (owner, 22 Dec 2026); an open one with the same number of days, unless the full one is asked."""
     kind, mode = compare.kind, compare.compare_mode
     if kind == "arbitrary_periods":
         if compare.period_a is None or compare.period_b is None:
@@ -240,8 +247,13 @@ def resolve_compare(compare: Compare, tr: TimeRange | None, cal: CalendarConfig,
         return ResolvedCompare(kind, mode, None if sp is None else (sp.start, sp.end), None)
     if sp is None:
         raise ResolveError("compare_needs_time_range")
+    finished = sp.end <= today and sp.end == sp.full_end
+    if finished:
+        mode = "full_prior_period"
     if kind == "previous_period":
-        if sp.unit is None:
+        if sp.unit is None and finished and _whole_months(sp.start, sp.end):
+            ps = _add_months(sp.start, -_whole_months(sp.start, sp.end))
+        elif sp.unit is None:
             ps = sp.start - (sp.end - sp.start)
         else:
             ps = _shift(sp.start, sp.unit, -sp.m)
@@ -301,6 +313,8 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     explicit = ir.time is not None
     eff, applied = apply_defaults(ir, ctx)
     cmp_ = resolve_compare(eff.compare, eff.time, cal, today) if eff.compare else None
+    if cmp_ is not None and cmp_.mode != eff.compare.compare_mode:  # "how made" shows what was done
+        eff = eff.model_copy(update={"compare": eff.compare.model_copy(update={"compare_mode": cmp_.mode})})
     if cmp_ is not None and cmp_.kind == "arbitrary_periods":       # period A is the period of the plan, no default
         own = eff.compare.period_a.time_dim or eff.time.time_dim
         eff, explicit = eff.model_copy(update={"time": exact_range(cmp_.current, own)}), True

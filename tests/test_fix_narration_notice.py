@@ -31,15 +31,15 @@ class _T:
     def __init__(self, narration=None, check=True, narrate_raises=False):
         self.spans: list[tuple[str, dict]] = []
         self.narrations: list = []
-        self.ctx = SimpleNamespace(tenant_id="t")
+        self.ctx, self.question = SimpleNamespace(tenant_id="t"), ""
 
-        async def narrate(ctx, card, runs, shaped):
+        async def narrate(ctx, card, runs, shaped, question=""):
             if narrate_raises:
                 raise RuntimeError("boom")
             return narration
 
         self.deps = SimpleNamespace(narrate=SimpleNamespace(narrate=narrate),
-                                    number_check=SimpleNamespace(check=lambda ctx, text, runs, shaped: check))
+                                    number_check=SimpleNamespace(check=lambda ctx, text, runs, shaped, question="": check))
 
     async def span(self, step, **kw):
         self.spans.append((step, kw))

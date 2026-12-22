@@ -19,7 +19,7 @@ NotCoveredReason = Literal[
     "date_diff_not_modeled", "forecast_not_supported", "action_not_supported",
     "language_not_supported", "deferred_feature", "no_matching_member",
     "merge_key_ambiguous", "mixed_currency", "mixed_unit", "unknown_currency", "unknown_unit",
-    "filter_values_unclear"]
+    "filter_values_unclear", "rank_incomplete"]
 
 Route = Literal["data", "why", "explain", "catalog_overview", "distinct_values", "acknowledge",
                 "clarify", "not_covered"]

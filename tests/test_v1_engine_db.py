@@ -121,8 +121,8 @@ def test_b3_a_top_n_survives_a_result_cut_at_the_row_cap(world, monkeypatch):
 
 def test_b3_an_unsupported_rank_is_refused_before_any_statement(world):
     name, eng, tenant, dsn, d, f = world
-    res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by=f["measure"], n=2, partition_by=[f["dim"]])))
-    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:rank_partition")
+    res = _run(eng, tenant, f, _breakdown(f, rank=Rank(by="diff", n=2)))
+    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:rank_by_derived")
 
 
 # ================================================================ B5: time filters that lost values

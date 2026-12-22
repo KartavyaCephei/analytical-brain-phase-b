@@ -434,15 +434,15 @@ def test_compare_periods_equals_the_reference(hx, bg_loop):
     assert rc.runs and all(isinstance(r, QueryRun) and r.purpose == "rca_step" and r.status == "ok" for r in rc.runs)
 
 
-def test_compare_periods_previous_period_uses_the_same_elapsed_days_as_b6(hx, bg_loop):
-    """The baseline compare is previous_period (same_elapsed_days): today 2025-03-15, last completed month = Feb 2025
-    (28 days) against Jan 1 - Jan 28 (NOT the whole January)."""
+def test_compare_periods_previous_period_uses_the_dates_of_b6(hx, bg_loop):
+    """The baseline compare is previous_period: today 2025-03-15, last completed month = Feb 2025 against the whole
+    January, also when January is longer (owner, 22 Dec 2026)."""
     ta = TimeRange(kind="relative", unit="month", n=1, anchor="completed")
     base = IRv1(view=hx.w.view, measures=[hx.w.measure], time=ta, filters=_filters(hx),
                 compare=Compare(kind="previous_period", ops=["diff", "pct_diff"]))
     out, rc = call(hx, bg_loop, "compare_periods", {"measure": hx.w.measure}, base=base)
     a = ref_sum(hx, _r(hx).amt, (date(2025, 2, 1), date(2025, 3, 1)))
-    b = ref_sum(hx, _r(hx).amt, (date(2025, 1, 1), date(2025, 1, 29)))
+    b = ref_sum(hx, _r(hx).amt, (date(2025, 1, 1), date(2025, 2, 1)))
     assert out["a"] == pytest.approx(a) and out["b"] == pytest.approx(b)
     assert out["diff"] == pytest.approx(a - b)
 
@@ -853,7 +853,7 @@ class SpyCheck:
     def __init__(self, result=True):
         self.result, self.calls = result, []
 
-    def check(self, ctx, narrative, runs, shaped):
+    def check(self, ctx, narrative, runs, shaped, question=""):
         self.calls.append((narrative, list(runs), dict(shaped)))
         return self.result
 
@@ -872,8 +872,8 @@ def _why_plan_f(hx, *, with_compare=True, steps=(), **llm_kw):
     return hx.llm
 
 
-# NOW = 2025-03-15, previous_period same_elapsed_days: A = Feb 2025, B = Jan 1 - Jan 28
-E2E_PA, E2E_PB = (date(2025, 2, 1), date(2025, 3, 1)), (date(2025, 1, 1), date(2025, 1, 29))
+# NOW = 2025-03-15, previous_period of a finished month: A = Feb 2025, B = Jan 2025
+E2E_PA, E2E_PB = (date(2025, 2, 1), date(2025, 3, 1)), (date(2025, 1, 1), date(2025, 2, 1))
 
 
 def test_b1_an_ok_why_card_has_the_findings_as_narrative_and_runs_with_the_reference_numbers(hx):

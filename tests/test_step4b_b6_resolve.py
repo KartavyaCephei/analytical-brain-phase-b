@@ -207,6 +207,26 @@ def test_previous_period_full_prior_period():
         _rng("2025-02-01", "2025-03-01")
 
 
+def _dates(start, end):
+    return TimeRange(kind="absolute", start=D(start), end=D(end))
+
+
+@pytest.mark.parametrize("kind,time,today,expected", [
+    # February (28 days) against all of January, asked in words or as dates
+    ("previous_period", _rel("month", 1, "completed"), "2025-03-15", ("2025-01-01", "2025-02-01")),
+    ("previous_period", _dates("2025-02-01", "2025-03-01"), "2025-03-15", ("2025-01-01", "2025-02-01")),
+    ("previous_period", _dates("2025-04-01", "2025-07-01"), "2025-07-01", ("2025-01-01", "2025-04-01")),
+    ("same_period_last_year", _rel("month", 1, "completed"), "2025-03-15", ("2024-02-01", "2024-03-01")),
+    ("same_period_last_year", _dates("2025-02-01", "2025-03-01"), "2025-03-15", ("2024-02-01", "2024-03-01")),
+    # dates inside a month: the same number of days before
+    ("previous_period", _dates("2025-02-03", "2025-02-13"), "2025-03-15", ("2025-01-24", "2025-02-03")),
+    # the last day of February is not over: still the same number of days
+    ("previous_period", _rel("month", 1, "to_date"), "2025-02-28", ("2025-01-01", "2025-01-29")),
+])
+def test_a_finished_period_is_compared_in_full_and_an_open_one_by_days(kind, time, today, expected):
+    assert b6.resolve_compare(Compare(kind=kind), time, calendar("alpha"), D(today)).previous == _rng(*expected)
+
+
 def test_compare_current_range_is_returned_and_arbitrary_periods():
     cal = calendar("alpha")
     r = b6.resolve_compare(Compare(kind="previous_period"), _rel("month", 1, "to_date"), cal,

@@ -78,8 +78,8 @@ def test_fake_shape_wraps_query_run_and_preserves_rows_by_column(rows):
 def test_protocols_fakes_and_new_signatures():
     cases = [
         (steps.ShapeStep, steps.FakeShape(), "shape", ["ctx", "gctx", "run", "rows", "columns", "resolved"], True),
-        (steps.NarrateStep, steps.FakeNarrate(), "narrate", ["ctx", "card", "runs", "shaped"], True),
-        (steps.NumberCheckStep, steps.FakeNumberCheck(), "check", ["ctx", "narrative", "runs", "shaped"], False),
+        (steps.NarrateStep, steps.FakeNarrate(), "narrate", ["ctx", "card", "runs", "shaped", "question"], True),
+        (steps.NumberCheckStep, steps.FakeNumberCheck(), "check", ["ctx", "narrative", "runs", "shaped", "question"], False),
         (steps.CardVisualsStep, steps.FakeCardVisuals(), "build", ["ctx", "card", "shaped"], False),
     ]
     for proto, fake, method, names, is_async in cases:
@@ -146,7 +146,7 @@ class Recorder:
         self.visuals.append((ctx.user.user_id, built, shaped))
         return built
 
-    async def narrate(self, ctx, card, runs, shaped):
+    async def narrate(self, ctx, card, runs, shaped, question=""):
         self.events.append((ctx.user.user_id, card.sub_question_id, "narrate"))
         self.narrations.append((ctx.user.user_id, card, runs, shaped))
         if self.barrier is not None:
@@ -155,7 +155,7 @@ class Recorder:
             await asyncio.wait_for(self.barrier.wait(), timeout=5)
         return steps.Narration(text="Verified")
 
-    def check(self, ctx, narrative, runs, shaped):
+    def check(self, ctx, narrative, runs, shaped, question=""):
         assert ctx.user.user_id                 # Q1: the turn's LoadedContext (tenant locale) reaches the check
         self.checks.append((narrative, runs, shaped))
         return True

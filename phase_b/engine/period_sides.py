@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import CrossFactCombine
-from phase_b.engine.crossview import CrossViewResult
-from phase_b.flow.b10_shape import baseline_col, derived_key
+from phase_b.engine.crossview import SIDE_BUCKET, CrossViewResult
+from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
 from phase_b.flow.b6_resolve import ResolvedCompare, exact_range
 
 DEFAULT_OPS = ("diff", "pct_diff")          # CMP-3: no op asked
@@ -35,10 +35,14 @@ def split_compare(ir: IRv1, compare: ResolvedCompare) -> tuple[list[IRv1], Cross
 
 def to_compare_rows(res: CrossViewResult, ir: IRv1) -> tuple[list[str], list[tuple]]:
     """Columns: the dimensions, each `<measure>`, each `<measure>__baseline`, each `<op>:<measure>`. A category on one
-    side only keeps None on the other side (CMP-4)."""
+    side only keeps None on the other side (CMP-4). A trend has the time bucket after the dimensions, and the bucket
+    of the baseline period beside it (CMP-9); two segments have the same dates, so one column."""
     names = {**{f"a:{m}": m for m in ir.measures}, **{f"b:{m}": baseline_col(m) for m in ir.measures},
              **{op: derived_key(op, ir.measures[0]) for op in ir.compare.ops or DEFAULT_OPS}}
     if res.case == 2:
+        names[f"a:{SIDE_BUCKET}"] = TIME_KEY
+        if ir.compare.kind != "segments":
+            names[f"b:{SIDE_BUCKET}"] = baseline_col(TIME_KEY)
         keep = [i for i, c in enumerate(res.columns) if c in ir.dimensions or c in names]
         return [names.get(res.columns[i], res.columns[i]) for i in keep], \
             [tuple(r[i] for i in keep) for r in res.rows[:ir.limit]]

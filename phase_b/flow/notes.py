@@ -12,6 +12,8 @@ from phase_b.flow.disclosures import NOTE, SIDE_IR
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 _SNAP = re.compile(r"latest snapshot (\d{4}-\d{2}-\d{2})")
+_SIDES = re.compile(r"different snapshot days: (.+)")
+_DAYS = re.compile(r"average over (\d+(?: to \d+)?) snapshot days")
 MAX_USER_TEXT = 80
 
 
@@ -39,8 +41,13 @@ def dropped_note(given: Iterable[str], question: str = "") -> dict[str, str]:
 
 
 def snapshot_note(engine_notes: Iterable[str]) -> dict[str, str]:
-    days = list(dict.fromkeys(m.group(1) for n in engine_notes if (m := _SNAP.search(n))))
-    return {f"{NOTE}latest_snapshot": ", ".join(days)} if days else {}
+    """The snapshot day used, the days of two compared sides when they differ, and the number of days of an average."""
+    engine_notes, out = list(engine_notes), {}
+    for code, pattern in (("latest_snapshot", _SNAP), ("snapshot_days_differ", _SIDES), ("snapshot_days", _DAYS)):
+        found = list(dict.fromkeys(m.group(1) for n in engine_notes if (m := pattern.search(n))))
+        if found:
+            out[f"{NOTE}{code}"] = ", ".join(found)
+    return out
 
 
 def default_notes(applied: Iterable[str], time_text: str) -> dict[str, str]:

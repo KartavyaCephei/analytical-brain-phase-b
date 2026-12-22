@@ -153,7 +153,7 @@ class SpyNarrate:
         self.calls: list[tuple] = []
         self.usage = usage
 
-    async def narrate(self, ctx, card, runs, shaped):
+    async def narrate(self, ctx, card, runs, shaped, question=""):
         self.calls.append((card.sub_question_id, list(runs)))
         return self.usage or Narration(text=None)
 

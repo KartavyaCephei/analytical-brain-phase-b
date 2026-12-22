@@ -17,6 +17,7 @@ Unknown and hidden values give the same text: the pipeline passes only the value
 No rows are handled here (4d's card-visuals step builds visuals and tables)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Mapping
@@ -116,15 +117,18 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     datasets = [ds for v in views if v in info.views for ds in _datasets_of(info, v)]
     defs: dict[str, str] = {}
     for i in irs:
-        for mid in i.measures:
+        for mid in [*i.measures, *([i.rank.by] if i.rank and "." in i.rank.by else [])]:   # a measure that only ranks
             f = info.field(mid) or {}
             defs.setdefault(mid, f.get("description") or display_name(info, mid))
     loc = info.tenant.locale
     texts = _notes_of(runs, ctx)
-    if any(i.share is not None and i.share.remainder_row for i in irs) and any(
-            r.status in ("ok", "partial") for r in own):
-        if _TEXTS["remainder"].format(v="") not in texts:
-            texts.append(_TEXTS["remainder"].format(v=""))
+    if any(r.status in ("ok", "partial") for r in own):
+        for i in irs:
+            if i.share is not None and i.share.remainder_row:
+                additive = info.metric_ext(i.share.measure).additivity == "additive"
+                text = _TEXTS["remainder" if additive else "remainder_not_added"]
+                if text not in texts:
+                    texts.append(text)
     for ds in dict.fromkeys(datasets):
         n = _repeated_rows(info, ds)
         if n:
@@ -185,7 +189,7 @@ def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:
 
 
 class AnswerBuilder:
-    def __init__(self, *, summarize: Callable[[LoadedContext, list[AnswerCard]], Awaitable[tuple[str | None, Narration]]] | None = None,
+    def __init__(self, *, summarize: Callable[..., Awaitable[tuple[str | None, Narration]]] | None = None,
                  number_check: NumberCheckStep | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  max_charts: int | None = None):
@@ -206,12 +210,22 @@ class AnswerBuilder:
         summary = None
         ran = [c for c in out if any(r.status in ("ok", "empty") for r in runs_by_card.get(c.sub_question_id, []))]
         if self._summarize is not None and len(ran) >= 2 and ctx is not None:
-            text, usage = await self._summarize(ctx, out)
+            try:
+                text, usage = await self._summarize(ctx, out, runs_by_card, shaped or {})
+            except Exception as e:      # noqa: BLE001 - the cards stay; the summary is lost
+                log.warning("b14 turn summary failed: %s", type(e).__name__)
+                text, usage = None, Narration(text=None)
             metrics = metrics.model_copy(update={          # the summary call is counted even if its text is withheld
                 "llm_calls": metrics.llm_calls + usage.llm_calls, "tokens_in": metrics.tokens_in + usage.tokens_in,
                 "tokens_out": metrics.tokens_out + usage.tokens_out, "cost_usd": metrics.cost_usd + usage.cost_usd})
             all_runs = [r for rs in runs_by_card.values() for r in rs]
-            if text and (self._check is None or self._check.check(ctx, text, all_runs, shaped or {})):
+            try:
+                good = bool(text) and (self._check is None or await asyncio.to_thread(self._check.check, ctx, text, all_runs,
+                                                                                      shaped or {}))
+            except Exception as e:      # noqa: BLE001 - as above
+                log.warning("b14 turn summary check failed: %s", type(e).__name__)
+                good = False
+            if good:
                 summary = text
             elif text:
                 log.warning("b14 turn summary dropped: failed the number check")

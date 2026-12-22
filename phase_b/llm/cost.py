@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from phase_b import config
+from phase_b.llm.base import LLMError
 
 
 class UnknownModelPrice(ValueError):
@@ -25,7 +26,7 @@ def cost_usd(model: str, tokens_in: int, tokens_out: int) -> float:
 
 
 class CountingLLM:
-    """Wraps an LLM and sums tokens and cost of every call that returned (retries included)."""
+    """Wraps an LLM and sums tokens and cost of every call (retries included), also of a failed one that reports them."""
     def __init__(self, llm: Any) -> None:
         self._llm = llm
         self.tokens_in = 0
@@ -37,7 +38,16 @@ class CountingLLM:
         return getattr(self._llm, "llm_adapter", "")
 
     async def run(self, **kw):
-        res = await self._llm.run(**kw)
+        try:
+            res = await self._llm.run(**kw)
+        except LLMError as e:
+            if e.result is not None:
+                self._add(e.result, kw)
+            raise
+        self._add(res, kw)
+        return res
+
+    def _add(self, res, kw: dict) -> None:
         t_in, t_out = res.input_tokens or 0, res.output_tokens or 0
         self.tokens_in += t_in
         self.tokens_out += t_out
@@ -45,4 +55,3 @@ class CountingLLM:
             self.cost_usd += res.reported_cost_usd      # provider-reported (SDK); no table needed
         else:
             self.cost_usd += cost_usd(kw.get("model") or res.llm_model, t_in, t_out)
-        return res

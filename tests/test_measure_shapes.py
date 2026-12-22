@@ -41,7 +41,8 @@ def with_metric(sql: str, additivity: str, rule: str | None = None) -> tuple[dic
 # ---------------------------------------------------------------- the shared list
 def test_the_list_names_each_supported_shape_with_a_description_and_examples():
     s = _shapes()
-    assert set(s.SHAPES) == {"aggregate", "scaled_sum", "composite", "semi_additive_sum"}
+    assert set(s.SHAPES) == {"aggregate", "scaled_sum", "combined_sum", "composite", "semi_additive_sum",
+                             "semi_additive_count"}
     assert all(isinstance(text, str) and text for text in s.SHAPES.values())
     assert {kind for kind, *_ in s.SUPPORTED_EXAMPLES} == set(s.SHAPES)
     assert s.REFUSAL_CODE == "measure_shape_not_supported"
@@ -88,7 +89,8 @@ def test_the_translator_compiles_every_supported_shape(dialect, kind, sql, addit
 
 
 @pytest.mark.parametrize("dialect", DIALECTS)
-@pytest.mark.parametrize("sql,additivity,rule,reason", _unsupported())
+@pytest.mark.parametrize("sql,additivity,rule,reason", [        # the contract itself refuses an unknown rule
+    p for p in _unsupported() if p.values[3] != "semi_additive_rule_not_supported"])
 def test_the_translator_skips_exactly_the_refused_shapes_with_the_same_reason(dialect, sql, additivity, rule,
                                                                              reason):
     d, mid = with_metric(sql, additivity, rule)

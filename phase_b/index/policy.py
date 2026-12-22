@@ -12,7 +12,7 @@ from typing import Literal
 
 from phase_b.contracts.s1_ext import DimensionExt
 from phase_b.contracts.user import UserContext
-from phase_b.s1 import loader
+from phase_b.s1 import loader, measure_shapes
 from phase_b.s1.lineage import Lineage
 
 NON_EQUALITY_OPS = frozenset({"neq", "not_in", "gte", "lte", "between"})
@@ -29,6 +29,9 @@ class ModelInfo:
         doc = {k: v for k, v in doc.items() if not k.startswith("_")}   # e.g. _load_report
         self.doc = doc
         m = loader._Model(doc)
+        for mid, ext in m.metric_ext.items():       # MEA-3: whoever reads this model must never add its group values
+            if ext.additivity == "additive" and not measure_shapes.summable(m.metrics[mid]["expression"]["sql"]):
+                m.metric_ext[mid] = ext.model_copy(update={"additivity": "non_additive"})
         self._m = m
         self.tenant = m.tenant
         self.views = {v.name: v for v in m.views}

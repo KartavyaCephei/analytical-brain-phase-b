@@ -38,11 +38,11 @@ def test_turn_summary_only_when_verified(fx, pb_db):
     cs = [card("sq_1"), card("sq_2")]
     rb = {"sq_1": [run(fx)], "sq_2": [run(fx, "sq_2", "r2")]}
 
-    async def summ(ctx, cards):
+    async def summ(ctx, cards, runs_by_card, shaped):
         return "Summary text.", Narration(text="x", llm_calls=1, tokens_in=10, tokens_out=4, cost_usd=0.5)
 
     class Bad:
-        def check(self, ctx, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped, question=""):
             return False
     ok = build(b14_answer.AnswerBuilder(summarize=summ, number_check=FakeNumberCheck()), ctx, cs, rb)
     bad = build(b14_answer.AnswerBuilder(summarize=summ, number_check=Bad()), ctx, cs, rb)
@@ -130,7 +130,7 @@ def test_a_second_card_that_did_not_run_does_not_trigger_the_summary(fx, pb_db):
     ctx = make_ctx(fx, pb_db)
     called = []
 
-    async def summ(ctx, cards):
+    async def summ(ctx, cards, runs_by_card, shaped):
         called.append(1)
         return "S", Narration(text="S", llm_calls=1)
     cs = [card("sq_1"), card("sq_2", status="policy_denied")]

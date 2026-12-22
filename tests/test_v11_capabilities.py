@@ -32,7 +32,7 @@ RUN = asyncio.run
 ROOT = Path(cap.__file__).resolve().parents[1]
 RATIO, STOCK, STOCK_KEY, TIME = "flows_b.ratio_b", "snap_b.measure_h", "snap_b.entity_key", "flows_b.date_b"
 ROWS = [*cap.TABLE.items(), *cap.CONFLICTS.items()]
-MODEL_OPS = {"time_grain:fiscal_bucket", "filters.values:several_dates", "filters.values:unclear"}            # added by cap.refusal
+MODEL_OPS = {"time_grain:fiscal_bucket", "rank.partition_by:not_grouped", "filters.values:several_dates", "filters.values:unclear"}            # added by cap.refusal
 OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
 
 
@@ -133,9 +133,14 @@ EXAMPLES = {
     "rank.by:not_selected": dict(rank=Rank(by="flows_b.measure_e", n=3)),
     "rank.by:derived": dict(rank=Rank(by="diff", n=3)),
     "rank.partition_by": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
+    "rank.partition_by:not_grouped": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
     "share": dict(share=Share(measure=MD, by=EK_B)),
     "order_by:derived": dict(order_by=[("diff", "desc")]),
     frozenset({"compare", "time_grain"}): dict(compare=Compare(kind="previous_period"), time_grain="month"),
+    frozenset({"compare", "rank.by:not_selected"}): dict(rank=Rank(by="flows_b.measure_e", n=3)),
+    frozenset({"rank.partition_by", "share"}): dict(rank=Rank(by=MD, n=3, partition_by=[EK_B]), share=Share(measure=MD, by=EK_B)),
+    frozenset({"rank", "time_grain", "share"}): dict(rank=Rank(by=MD, n=3), time_grain="month",
+                                                     share=Share(measure=MD, by=EK_B)),
     frozenset({"rank", "time_grain"}): dict(rank=Rank(by=MD, n=3), time_grain="month"),
     frozenset({"limit", "dimensions"}): dict(limit=3),
     frozenset({"limit", "time_grain"}): dict(limit=3, time_grain="month"),
@@ -243,16 +248,16 @@ def test_a_feature_turned_off_refuses_with_its_code_and_enters_the_prompt(monkey
 
 
 def test_one_entry_switches_a_capability_on(monkeypatch):
-    ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES["rank.partition_by"])
-    text = cap.REFUSALS[cap.RANK_PARTITION].planner
-    assert cap.refusal(ir, None, doc("beta"), "postgres") == cap.RANK_PARTITION and text in _prompt()
-    monkeypatch.setitem(cap.TABLE, "rank.partition_by", cap._all(cap.On(cap.RANK_PARTITION)))
+    ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES["having.measure:not_selected"])
+    text = cap.REFUSALS[cap.HAVING_NOT_SELECTED].planner
+    assert cap.refusal(ir, None, doc("beta"), "postgres") == cap.HAVING_NOT_SELECTED and text in _prompt()
+    monkeypatch.setitem(cap.TABLE, "having.measure:not_selected", cap._all(cap.On(cap.HAVING_NOT_SELECTED)))
     assert cap.refusal(ir, None, doc("beta"), "postgres") is None and text not in _prompt()
-    name = "semi_additive_rule:first"
+    name = "min_group_size"
     code = cap.setting(name)
     monkeypatch.setitem(cap.MODEL_SETTINGS, name, cap.On(code))
     assert cap.setting(name) is None
-    monkeypatch.setattr(config, "FEATURES_OFF", frozenset({"semi_additive_first"}))
+    monkeypatch.setattr(config, "FEATURES_OFF", frozenset({"k_anonymity"}))
     assert cap.setting(name) == code
 
 

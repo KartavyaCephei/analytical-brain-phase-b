@@ -50,10 +50,14 @@ def test_equal_rows_keep_input_order():
     assert rank_rows(rows, 1, Rank(by="amount", n=2), []) == ([0, 1, 2], {0: 1, 1: 1, 2: 1})
 
 
-def test_blank_ties_at_cut_are_kept_except_row_number():
-    rows = [(5,), (None,), (None,)]
-    assert rank_rows(rows, 0, Rank(by="amount", n=2), []) == ([0, 1, 2], {0: 1, 1: 2, 2: 2})
-    assert rank_rows(rows, 0, Rank(by="amount", n=2, rank_mode="dense_rank"), []) == (
-        [0, 1, 2], {0: 1, 1: 2, 2: 2})
-    assert rank_rows(rows, 0, Rank(by="amount", n=2, rank_mode="row_number"), []) == (
-        [0, 1], {0: 1, 1: 2})
+@pytest.mark.parametrize("mode", ["rank", "dense_rank", "row_number"])
+def test_blanks_fill_free_places_and_never_go_past_n(mode):
+    rank = Rank(by="amount", n=2, rank_mode=mode)
+    assert rank_rows([(None,), (5,), (None,)], 0, rank, []) == ([1, 0], {1: 1, 0: 2})
+    assert rank_rows([(5,), (5,), (None,)], 0, rank, [])[0] == [0, 1]
+    assert rank_rows([(None,), (None,), (None,)], 0, rank, [])[0] == [0, 1]
+
+
+def test_blanks_that_are_kept_have_the_number_of_sql_rank():
+    """RANK() OVER (ORDER BY amount DESC NULLS LAST): equal blanks share a number."""
+    assert rank_rows([(5,), (None,), (None,)], 0, Rank(by="amount", n=3), []) == ([0, 1, 2], {0: 1, 1: 2, 2: 2})

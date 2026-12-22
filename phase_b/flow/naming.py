@@ -96,7 +96,8 @@ def with_period(ir: IRv1, resolved) -> IRv1:
         ir = ir.model_copy(update={"time": TimeRange(kind="absolute", start=time.start, end=time.end, time_dim=dim)})
     previous = getattr(getattr(resolved, "compare", None), "previous", None)
     if previous is not None and ir.compare is not None:
-        base = TimeRange(kind="absolute", start=previous[0], end=previous[1])
+        own = ir.compare.period_b.time_dim if ir.compare.period_b is not None else None
+        base = TimeRange(kind="absolute", start=previous[0], end=previous[1], time_dim=own)
         ir = ir.model_copy(update={"compare": ir.compare.model_copy(update={"period_b": base})})
     return ir
 
@@ -155,13 +156,20 @@ def _column(info, irs: list[IRv1], key: str) -> tuple[ColumnInfo, str | None]:
     def owner(mid: str) -> IRv1 | None:
         return ir or next((i for i in irs if mid in i.measures), None)
 
-    if member == TIME_KEY:
-        dim = (irs[0].time.time_dim if irs[0].time else None) or info.views[irs[0].view].ext.default_time_dim
-        return made(dim, display_name(info, dim), None, "time", None)
+    baseline_text = ""
     if member.endswith(_BASELINE):
+        of = owner(member.removesuffix(_BASELINE)) or irs[0]
+        baseline_text = ", ".join(filter(None, ("baseline", _side_text(info, of, True))))
+    if member.removesuffix(_BASELINE) == TIME_KEY:          # a trend of two periods has the dates of both (CMP-9)
+        own = irs[0].compare.period_b if baseline_text and irs[0].compare else None
+        dim = next((t.time_dim for t in (own, irs[0].time) if t is not None and t.time_dim), None) \
+            or info.views[irs[0].view].ext.default_time_dim
+        name = display_name(info, dim) + (f" ({baseline_text})" if baseline_text else "")
+        column, view = made(dim, name, None, "time", None, baseline=bool(baseline_text))
+        return replace(column, baseline=bool(baseline_text)), view
+    if baseline_text:
         mid = member.removesuffix(_BASELINE)
-        text = ", ".join(filter(None, ("baseline", _side_text(info, owner(mid) or irs[0], True))))
-        return made(mid, f"{display_name(info, mid)} ({text})", fixed_unit(info, mid), "derived", owner(mid),
+        return made(mid, f"{display_name(info, mid)} ({baseline_text})", fixed_unit(info, mid), "derived", owner(mid),
                     baseline=True)
     op, sep, mid = member.partition(":")
     if sep:

@@ -7,19 +7,20 @@ Pure code. A fact that is not valid is not made:
 - an amount of a guarded measure without one currency / unit gets no fact that uses two rows;
 - no % change against a zero baseline or over a sign change (engine/calc.py); a measure that changes in percentage
   points gets differences in "pp" and no % change;
-- no change or extreme that a partial time bucket (still open, or cut by the range) could turn around.
+- no change or extreme that a partial time bucket (still open, or cut by the range) could turn around;
+- in a trend of two periods each value has the bucket of its own period.
 Percentages are fractions with unit "pct", as in calc.py. The same input gives the same ids and order."""
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 from phase_b.engine import calc
 from phase_b.engine.crossview import _op_kwargs
-from phase_b.flow.b10_shape import Shaper, baseline_col, derived_key, split_derived_key
+from phase_b.flow.b10_shape import TIME_KEY, Shaper, baseline_col, derived_key, split_derived_key
 
 if TYPE_CHECKING:
     from phase_b.flow.naming import ColumnInfo
@@ -59,6 +60,8 @@ class _Row:
     end: date | None
     partial: bool
     remainder: bool
+    before: tuple[date, date] | None = None     # a trend of two periods: the bucket of the baseline period
+    before_partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,8 @@ class _Run:
         self.info, self.sr, self.run, self.ir = info, sr, sr.run, sr.run.ir
         self.keys = {k for r in sr.rows for k in r}
         self.measures = [c for c in sr.columns if c.kind == "measure" and c.key in self.keys]
-        self.dims = [c for c in sr.columns if c.kind in ("dimension", "time") and c.key in self.keys]
+        self.dims = [c for c in sr.columns if c.kind in ("dimension", "time") and c.key in self.keys and not c.baseline]
+        self.before = next((c for c in sr.columns if c.key == baseline_col(TIME_KEY) and c.key in self.keys), None)
         self.timed = any(c.kind == "time" for c in self.dims)
         self.scalar = not self.dims
         self.out: list[tuple[int, Fact]] = []
@@ -106,8 +110,9 @@ class _Run:
 
         ir, meta, rank, share = self.ir, self.run.rows_meta, self.ir.rank, self.ir.share
         self.truncated = bool(meta and meta.truncated)
-        # calc.share_top_n: exactly n kept rows, then the remainder as the last row
-        remainder = bool(share and share.remainder_row and rank and len(sr.rows) == rank.n + 1)
+        # calc.share_top_n: the kept rows (n, or more with ties), then the remainder as the last row
+        kept = rank and (meta.row_count if meta and meta.ties_extend_beyond_n else rank.n)
+        remainder = bool(share and share.remainder_row and rank and len(sr.rows) == kept + 1)
         items = len(sr.rows) - remainder
         self.stitched_rank = "rank" in self.keys
         self.cut = bool(self.truncated or ir.having or self.stitched_rank
@@ -128,17 +133,27 @@ class _Run:
             if grain and value is not None:
                 start = Shaper._bucket_key(value)
                 end = calc._next_bucket(start, grain)
-                text = start.isoformat()
-                meta = self.run.rows_meta
-                partial = meta is not None and text in meta.partial_period_buckets \
-                    or c.period is not None and (start < c.period[0] or end > c.period[1])
-                subject.append((c.name, text))
+                partial = self._partial(start, end, c)
+                subject.append((c.name, start.isoformat()))
+                continue
+            if grain and self.before is not None:       # only the baseline period has this bucket
                 continue
             blank = value is None or str(value).strip() == ""
             text = self.info.tenant.locale.null_display_label if blank else str(value)
             subject.append((c.name, text))
             series.append((c.name, text))
-        return _Row(tuple(subject), tuple(series), start, end, partial, remainder)
+        first = data.get(self.before.key) if self.before is not None else None
+        if first is None:
+            return _Row(tuple(subject), tuple(series), start, end, partial, remainder)
+        first = Shaper._bucket_key(first)
+        before = first, calc._next_bucket(first, self.ir.time_grain)
+        return _Row(tuple(subject), tuple(series), start, end, partial, remainder, before,
+                    self._partial(*before, self.before))
+
+    def _partial(self, start: date, end: date, column: ColumnInfo) -> bool:
+        meta = self.run.rows_meta
+        return meta is not None and start.isoformat() in meta.partial_period_buckets \
+            or column.period is not None and (start < column.period[0] or end > column.period[1])
 
     def _guard(self, column: ColumnInfo) -> str | None:
         ext = self.info.metric_ext(column.member_id)
@@ -274,6 +289,9 @@ class _Run:
     def _ranks(self, column: ColumnInfo, items: list[_Point]) -> None:
         if len(items) < 2 or not self._from_top(column):
             return
+        rank = self.ir.rank             # asked: the place inside a group, or by a measure that is not shown
+        if rank is not None and (rank.partition_by or "." in rank.by and rank.by not in self.ir.measures):
+            return
         tier = _ASKED if self.ir.rank is not None else _OTHER
         ordered = sorted(items, key=lambda p: p.value, reverse=True)
         for p in ordered:
@@ -317,8 +335,7 @@ class _Run:
         base = next((c for c in self.sr.columns if c.key == key and key in self.keys), None)
         if base is None or not self._known(base):
             return
-        period = None if self.timed else base.period     # the baseline dates of one bucket are not known
-        previous = [_Point(v, row, data, period) for data, row in zip(self.sr.rows, self.rows)
+        previous = [_Point(v, *self._before(row, data, column, base)) for data, row in zip(self.sr.rows, self.rows)
                     if (v := _number(data.get(key))) is not None]
         self._values(base, previous, "baseline")
         if not self._known(column) or base.unit != column.unit:
@@ -328,7 +345,7 @@ class _Run:
         changes = []
         for p in points:
             before = _number(p.data.get(key))
-            if before is None or p.row.partial or p.row.remainder:
+            if before is None or p.row.partial or p.row.before_partial or p.row.remainder:
                 continue
             diff = calc.apply_op("diff", p.value, before, **kwargs)
             pct = calc.apply_op("pct_diff", p.value, before, **kwargs)
@@ -341,6 +358,16 @@ class _Run:
             changes.append((diff.value, p))
         if len(changes) > 1 and not self.cut:
             self._rise_and_fall(column.name, self._difference_unit(column), column.side, changes, "vs baseline")
+
+    def _before(self, row: _Row, data: dict, column: ColumnInfo, base: ColumnInfo):
+        """(row, data, period) of a baseline value. In a trend its bucket is the one of its own period, not of `row`."""
+        if not self.timed:
+            return row, data, base.period
+        if row.before is not None:
+            subject = (*row.series, (self.before.name, row.before[0].isoformat()))
+            return replace(row, subject=subject), data, _clip(*row.before, base.period)
+        same = self.ir.compare is not None and self.ir.compare.kind == "segments"
+        return row, data, _clip(row.start, row.end, column.period) if same else None
 
     # ------------------------------------------------------------ values the engine derived from two sides
     @staticmethod
@@ -390,7 +417,7 @@ class _Run:
             changes = []
             for data, row in zip(self.sr.rows, self.rows):
                 value = _number(data.get(key))
-                if value is None or row.partial:
+                if value is None or row.partial or row.before_partial:
                     continue
                 point = _Point(value, row, data, _clip(row.start, row.end, None))
                 self._add(_ASKED, kind, value, units[op], measure, subject=row.subject, period=point.period,

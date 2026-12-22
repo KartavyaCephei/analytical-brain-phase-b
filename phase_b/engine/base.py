@@ -17,10 +17,12 @@ Status = Literal["ok", "empty", "policy_denied", "schema_drift", "not_covered", 
 class SemiMeta:
     """A semi-additive query (semi_additive.py): the SQL ends with `tail` hidden columns that `execute` strips.
     The first one is the row count of the inner Cube query (refused when it reaches `cap`: Cube cut the rows), the
-    second (only for latest_snapshot) is the snapshot day used, disclosed as a note for each measure in `notes_for`."""
+    second (only for latest_snapshot) is the snapshot day used, disclosed as a note for each measure in `notes_for`.
+    `avg` has instead one column for each measure in `days_for`: the number of snapshot days with a value."""
     cap: int
     notes_for: tuple[str, ...] = ()
     tail: int = 1
+    days_for: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

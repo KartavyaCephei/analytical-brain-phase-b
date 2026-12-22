@@ -39,8 +39,8 @@ def test_adapter_matches_the_answer_builder_signature():
     from phase_b.flow.step_narrate import TurnSummarizer
     s = TurnSummarizer(UsageLLM())
     assert inspect.iscoroutinefunction(s.__call__)
-    assert list(inspect.signature(s).parameters) == ["ctx", "cards"]
-    text, usage = asyncio.run(s(None, []))
+    assert list(inspect.signature(s).parameters) == ["ctx", "cards", "runs_by_card", "shaped"]
+    text, usage = asyncio.run(s(None, [], {}, {}))
     assert text is None and isinstance(usage, Narration) and usage.llm_calls == 0
 
 
@@ -79,10 +79,10 @@ def test_a_summary_that_fails_the_number_check_is_dropped(fx, pb_db):
     llm = UsageLLM("Gamma is 999.")
 
     class Bad:
-        def check(self, ctx, narrative, runs, shaped):
+        def check(self, ctx, narrative, runs, shaped, question=""):
             return False
     cs = [_with_text(card("sq_1"), "Alpha is 5."), _with_text(card("sq_2"), "Beta is 7.")]
     rb = {"sq_1": [run(fx)], "sq_2": [run(fx, "sq_2", "r2")]}
     resp = build(b14_answer.AnswerBuilder(summarize=_summarizer(llm), number_check=Bad()), ctx, cs, rb)
     assert resp.turn_summary is None
-    assert resp.metrics.llm_calls == 2          # the call was paid for
+    assert resp.metrics.llm_calls == 3          # 1 before, the summary and its one retry (TXT-21): all are paid for

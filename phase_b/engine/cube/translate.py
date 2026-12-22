@@ -18,11 +18,12 @@ Measures (CEPHEI additivity):
   the ratio of the totals;
 - an additive SUM scaled by a numeric constant (`SUM(col) / 1000`, `SUM(col) * 0.001`: a unit conversion) becomes
   `type: number` over one hidden SUM helper, so the constant is applied after the grouping exactly as in the model's
-  SQL (also its integer division, per dialect). Any other additive expression that mixes aggregates is skipped;
-- semi_additive measures (`last`, `latest_snapshot`; first / avg are refused by the loader) are translated as the
-  plain SUM they are made of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
-  asks Cube for the SUM at the native (day) grain and picks the snapshot rows in a hand-built outer query
-  (phase_b.engine.semi_additive). A semi-additive measure whose expression is not a plain SUM is skipped;
+  SQL (also its integer division, per dialect). A sum or difference of additive aggregates (`SUM(a) - SUM(b)`) gets
+  one hidden helper for each aggregate, like a ratio. Any other additive expression that mixes aggregates is skipped;
+- semi_additive measures (last, latest_snapshot, first, avg) are translated as the plain SUM or COUNT they are made
+  of. A bare SUM over snapshot dates is WRONG, so the engine never sends that query: it
+  asks Cube for it at the native (day) grain and picks the snapshot rows in a hand-built outer query
+  (phase_b.engine.semi_additive). A semi-additive measure whose expression is not a plain SUM or COUNT is skipped;
 - everything not translatable is listed in `skipped`, never silently turned into something else.
 
 Hidden members: `public: false` only hides a member from Cube's /meta listing; Cube still lets a view include
@@ -144,13 +145,13 @@ class _Build:
         meta = {"additivity": ext.additivity, **({"unit": ext.unit} if ext.unit else {}),
                 **({"semi_additive_rule": ext.semi_additive_rule} if ext.additivity == "semi_additive" else {})}
         tree = shape.tree
-        if shape.kind in ("aggregate", "semi_additive_sum"):
+        if shape.kind in ("aggregate", "semi_additive_sum", "semi_additive_count"):
             top = tree
             while isinstance(top, exp.Paren):
                 top = top.this
             self.kind[mid] = "measure"
             return [self._aggregate(top, name, meta)]
-        # scaled_sum / composite: a number measure over hidden helper measures (never re-summed)
+        # scaled_sum / combined_sum / composite: a number measure over hidden helper measures (never re-summed)
         return self._number(tree, list(tree.find_all(exp.AggFunc)), name, mid, meta)
 
     def _number(self, tree, aggs: list, name: str, mid: str, meta: dict) -> list[dict]:

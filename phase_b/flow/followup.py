@@ -53,7 +53,7 @@ def usable_turns(ctx, now: datetime) -> list[dict]:
 def active_cards(turns: list[dict]) -> list[dict]:
     """The data cards that ran in the newest turn that has one. A failed follow-up never becomes the base."""
     for turn in reversed(turns):
-        cards = [c for c in turn.get("cards", []) if c["route"] == "data" and c["status"] in _GOOD]
+        cards = [c for c in turn.get("cards", []) if c.get("route") == "data" and c.get("status") in _GOOD]
         if cards:
             return cards
     return []
@@ -98,6 +98,8 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
     elif e.op == "set_time_grain":
         if d["having"] and e.grain != d["time_grain"]:
             raise EditRefused("group_filter")            # the filter would read other groups
+        if d["rank"] is not None and e.grain != d["time_grain"]:
+            raise EditRefused("rank_or_share")           # it would rank other groups
         d["time_grain"] = e.grain
     elif e.op in ("add_filter", "replace_filter"):
         if e.op == "replace_filter":

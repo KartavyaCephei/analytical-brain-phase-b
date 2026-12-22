@@ -370,6 +370,15 @@ def test_gap_fill_additive_is_zero(name):
     assert march[m] == 0 and march[m] is not None
 
 
+@pytest.mark.parametrize("cut", ["row_limit", "own_limit"])
+def test_a_trend_cut_by_a_limit_is_not_filled(name, cut):
+    """A month without a row may be one that the limit removed: 0 would be false."""
+    m = w.measure(name)
+    ir = _ts_ir(name) if cut == "row_limit" else _ts_ir(name).model_copy(update={"limit": 4})
+    out, _, calc, _ = shape(name, ir, _ts_rows(name, m), run_kw={"truncated": cut == "row_limit"})
+    assert calc.calls_of("gap_fill") == [] and len(out.rows) == 4 and all(r[m] for r in out.rows)
+
+
 def test_gap_fill_range_comes_from_the_resolved_ir_not_the_ir(name):
     """A relative IR range: the resolved dates reach calc."""
     m = w.measure(name)

@@ -30,7 +30,7 @@ class Narration:
     tokens_out: int = 0
     cost_usd: float = 0.0
     notice: str | None = None       # shown on the card when there is no text
-    reason: str | None = None       # why there is no text (trace only, e.g. too_long, check_failed_narrative)
+    reason: str | None = None       # why there is no text or a repaired one (trace only, e.g. too_long)
 
 
 @dataclass(frozen=True)
@@ -83,17 +83,19 @@ class CardVisualsStep(Protocol):
 @runtime_checkable
 class NarrateStep(Protocol):
     """Implemented by 4e (B12). Async, non-blocking. It may call the LLM; every call must be
-    reported in the returned Narration (calls, tokens, cost). No warehouse access."""
+    reported in the returned Narration (calls, tokens, cost). No warehouse access. `question`: what the user asked
+    (all of it; card.question_span is the part of this card)."""
     async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun],
-                      shaped: Mapping[str, ShapedRun]) -> Narration: ...
+                      shaped: Mapping[str, ShapedRun], question: str) -> Narration: ...
 
 
 @runtime_checkable
 class NumberCheckStep(Protocol):
-    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O. `ctx` is the turn's
-    LoadedContext: numbers are parsed with the tenant locale (owner Q1, 19 Dec 2026)."""
+    """Implemented by 4e (B13). Sync, code only: no LLM, no warehouse, no blocking I/O. It can take seconds:
+    the caller runs it in a thread. `ctx` is the turn's LoadedContext: numbers are parsed with the tenant locale (owner Q1,
+    19 Dec 2026). `question`: the text may repeat its numbers."""
     def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
-              shaped: Mapping[str, ShapedRun]) -> bool: ...
+              shaped: Mapping[str, ShapedRun], question: str = "") -> bool: ...
 
 
 @runtime_checkable
@@ -143,13 +145,13 @@ class FakeCardVisuals:
 
 class FakeNarrate:
     async def narrate(self, ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun],
-                      shaped: Mapping[str, ShapedRun]) -> Narration:
+                      shaped: Mapping[str, ShapedRun], question: str) -> Narration:
         return Narration(text=None)
 
 
 class FakeNumberCheck:
     def check(self, ctx: LoadedContext, narrative: str | None, runs: list[QueryRun],
-              shaped: Mapping[str, ShapedRun]) -> bool:
+              shaped: Mapping[str, ShapedRun], question: str = "") -> bool:
         return True
 
 

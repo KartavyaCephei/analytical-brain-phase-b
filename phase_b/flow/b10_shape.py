@@ -10,16 +10,17 @@ statement goes through the injected engine source, which counts and refuses at t
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
 from typing import Any
 
 from phase_b.config import LIMITS
-from phase_b.contracts.ir import IRv1
+from phase_b.contracts.ir import IRv1, Rank
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
 from phase_b.engine.crossview import _op_kwargs
+from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
@@ -173,15 +174,16 @@ class Shaper:
         if run.rows_meta is None:
             run = run.model_copy(update={"rows_meta": RowsMeta(
                 row_count=len(rows), truncated=False, grand_total=None)})
-        # B3: a single-view Top N (a share cuts N in calc.share_top_n). A cross-view run also reaches B10 with its side's
-        # rank (partitioned, by a derived op, or by a measure that is no stitched column): crossview ranked it; no cut
-        if ir.rank is not None and ir.share is None and self._single_view_rank(ir.rank, rows):
-            try:
-                rows, meta = self._rank_cut(ir.rank, rows, run.rows_meta)
-            except _ShareUnsupported as e:
-                return ShapedRun(run=run.model_copy(update={"status": "error", "error_code": e.code}), rows=[],
-                                 narrate=False, **common)
+        # a cross-view run (columns "a:<measure>", or a rank by a derived op) also has a rank: crossview applied it
+        if ir.rank is not None and "." in ir.rank.by and not any(split_side(k)[0] for k in rows[0]):
+            if ir.rank.by not in rows[0]:
+                failed = run.model_copy(update={"status": "error", "error_code": RANK_BY_NOT_IN_ROWS})
+                return ShapedRun(run=failed, rows=[], narrate=False, **common)
+            rows, meta = self._rank_cut(ir, rows, run.rows_meta)
             run = run.model_copy(update={"rows_meta": meta})
+        elif ir.rank is not None:
+            run = run.model_copy(update={"rows_meta": run.rows_meta.model_copy(update={
+                "ties_extend_beyond_n": self._beyond_n(ir.rank, rows)})})
         notices: list[str] = []
         aux: list[QueryRun] = []
         meta = run.rows_meta
@@ -199,11 +201,19 @@ class Shaper:
                 err = run.model_copy(update={"status": "error", "error_code": code})
                 return ShapedRun(run=err, rows=rows, notices=notices, aux_runs=aux, **common)
         derived, labels = self._derived(ir, rows, kind)
-        rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
+        if ir.time_grain is not None and resolved.compare is not None:
+            rows, meta, no_data, codes = self._pair_fixes(run, resolved, ir, rows, meta)
+            labels = {**labels, **{f"{NOTE}{code}": ir.time_grain for code in codes}}
+        else:
+            rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
         if ir.having and (ir.share is not None or meta.grand_total is not None):         # FLT-3
             labels = {**labels, f"{NOTE}total_before_group_filter": ""}
         if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
             labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
+        if meta.ties_extend_beyond_n:
+            labels = {**labels, f"{NOTE}rank_ties": str(ir.rank.n)}
+        if ir.rank is not None and ir.time_grain is not None:
+            labels = {**labels, f"{NOTE}rank_periods": ""}
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
                                      "derived_labels": labels})
         return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux,
@@ -271,12 +281,11 @@ class Shaper:
         denominator = (total or {}).get(share.measure)
         if denominator is None:
             raise _NoDenominator
-        rows = self._rank_order(ir, rows)
         label = self.info.tenant.locale.remainder_label
         m, dim = share.measure, share.by
         ext = self.info.metric_ext(m)
         shares = self.calc.share_top_n(
-            [(r[dim], r[m]) for r in rows], denominator, ir.rank.n if ir.rank else None,
+            [(r[dim], r[m]) for r in rows], denominator, meta.row_count if ir.rank else None,
             remainder_row=share.remainder_row, remainder_label=label,
             additive=ext is not None and ext.additivity == "additive", truncated=meta.truncated)
         # Calc returns the retained rows in input order, followed by any remainder.
@@ -289,57 +298,38 @@ class Shaper:
         return meta, out
 
     @staticmethod
-    def _rank_order(ir: IRv1, rows: list[dict]) -> list[dict]:
-        """The single-view engine does not apply ir.rank, so a share Top N sorts by rank.by and
-        rank.direction first (None last). The sort is stable: ties keep engine order whatever
-        rank_mode says. A rank.by that is no row column cannot be applied: error."""
-        rank = ir.rank
-        if rank is None:
-            return rows
-        if not any(rank.by in r for r in rows):
-            raise _ShareUnsupported(RANK_BY_NOT_IN_ROWS)
-        present = [r for r in rows if r.get(rank.by) is not None]
-        missing = [r for r in rows if r.get(rank.by) is None]
-        return sorted(present, key=lambda r: r[rank.by], reverse=rank.direction == "desc") + missing
-
-    @staticmethod
-    def _single_view_rank(rank, rows: list[dict]) -> bool:
-        """The single-view engine builds only a Top N by one selected measure (deferred.single_view_code refuses the
-        rest), so it is exactly: no partition, a member id, and a column of the rows."""
-        return not rank.partition_by and "." in rank.by and any(rank.by in r for r in rows)
+    def _group_of(rank: Rank, row: dict) -> tuple:
+        """The group of a row to rank in. A time dimension is in the rows as its bucket."""
+        return tuple(row.get(m if m in row else TIME_KEY) for m in rank.partition_by)
 
     @classmethod
-    def _rank_cut(cls, rank, rows: list[dict], meta: RowsMeta) -> tuple[list[dict], RowsMeta]:
-        """Top N of a single-view ranking (B3). The rows are ordered by rank.by and rank.direction (None last; the
-        engine already ordered them, the sort keeps that). rank_mode (spec L10, default RANK): row_number keeps N
-        rows; rank keeps every row tied with the N-th; dense_rank keeps the rows of the N best distinct values. More
-        than N rows sets ties_extend_beyond_n (B14 says so). The engine ordered by rank.by, so a result it cut at the
-        row cap still holds the true top N: truncated is cleared when N fits in the returned rows."""
-        ordered = cls._rank_order(SimpleNamespace(rank=rank), rows)
-        n, by = rank.n, rank.by
-        if rank.rank_mode == "row_number" or len(ordered) <= n:
-            kept = ordered[:n]
-        elif rank.rank_mode == "rank":
-            edge = ordered[n - 1].get(by)
-            kept = ordered[:n] + [r for r in ordered[n:] if edge is not None and r.get(by) == edge]
-        else:                                                           # dense_rank: N distinct non-NULL values
-            values: list = []
-            for r in ordered:
-                v = r.get(by)
-                if v is not None and v not in values:
-                    values.append(v)
-            top = values[:n]
-            kept = [r for r in ordered if r.get(by) is not None and r.get(by) in top]
-            if len(top) < n:                                            # fewer values than N: NULL rows last
-                kept += [r for r in ordered if r.get(by) is None][:n - len(top)]
-        # rows left over AND N real values kept: the returned rows covered the whole top N. A result cut in SQL may
-        # have NULLs first (Postgres DESC, T-SQL ASC), so fewer than N real values keeps it disclosed as cut.
-        real = sum(1 for r in kept if r.get(by) is not None)
-        fits = len(kept) < len(ordered) and real >= n
-        update = {"ties_extend_beyond_n": len(kept) > n, "row_count": len(kept)}
-        if fits:
+    def _beyond_n(cls, rank: Rank, rows: list[dict]) -> bool:
+        """Ties gave a group more than N rows (B14 says so)."""
+        return any(count > rank.n for count in Counter(cls._group_of(rank, r) for r in rows).values())
+
+    @classmethod
+    def _rank_cut(cls, ir: IRv1, rows: list[dict], meta: RowsMeta) -> tuple[list[dict], RowsMeta]:
+        """Top N of one view (B3, MEA-7), with the rank mode of L10 (engine/ranking.py). One group follows the other, in
+        the asked order, else by name or date. A measure that only ranks is removed. For a share the rows that are left
+        out follow the kept ones (meta.row_count), because they make the remainder."""
+        rank, order = ir.rank, dict(ir.order_by)
+        table = [(r[rank.by], *cls._group_of(rank, r)) for r in rows]
+        group_at = {m: at for at, m in enumerate(rank.partition_by, 1)}
+        kept, _ = rank_rows(table, 0, rank, list(group_at.values()))
+        for m in reversed([*(m for m in order if m in group_at), *(m for m in group_at if m not in order)]):
+            kept = _sorted_nulls_last(table, kept, group_at[m], order.get(m) == "desc")
+        out = sorted(set(range(len(rows))) - set(kept))
+        shown = [rows[j] for j in kept]
+        update = {"ties_extend_beyond_n": cls._beyond_n(rank, shown), "row_count": len(kept)}
+        # The engine ordered by rank.by. A value left out proves that a result cut at the row cap holds the true top N.
+        # A blank proves nothing: the database may put blanks first.
+        if ir.share is None and any(table[j][0] is not None for j in out):
             update["truncated"] = False
-        return kept, meta.model_copy(update=update)
+        if ir.share is not None:
+            shown += [rows[j] for j in out]
+        if rank.by not in ir.measures:
+            shown = [{k: v for k, v in r.items() if k != rank.by} for r in shown]
+        return shown, meta.model_copy(update=update)
 
     # ------------------------------------------------------------ derived metrics
     def _derive(self, ops, measure: str, current, baseline, metrics, labels) -> None:
@@ -386,8 +376,11 @@ class Shaper:
         fill_until = as_of
         main = ir.time.time_dim if ir.time is not None and ir.time.time_dim else \
             self.info.views[ir.view].ext.default_time_dim
-        if ir.having or any(f.member == main and f.op != "is_not_null" for f in ir.filters):
-            # a bucket that is not in the rows may have been removed by a filter: filling it would show a false 0
+        joined = any(split_side(k)[0] for k in rows[0])         # "a:<measure>": no single measure to fill
+        cut = meta.truncated or ir.limit is not None and len(rows) >= ir.limit
+        if joined or cut or ir.having or ir.rank is not None or any(
+                f.member == main and f.op != "is_not_null" for f in ir.filters):
+            # a bucket that is not in the rows may have been removed (filter, rank, limit): filling shows a false 0
             keys = [self._bucket_key(r[TIME_KEY]) for r in rows]
             partial = self.calc.partial_periods(sorted(set(keys)), ir.time_grain, as_of, **calendar_kwargs)
             return [{**r, TIME_KEY: k.isoformat()} for r, k in zip(rows, keys)], \
@@ -424,6 +417,45 @@ class Shaper:
         meta = meta.model_copy(update={"gap_filled_buckets": filled,
                                        "partial_period_buckets": list(partial)})
         return out, meta, sorted(no_data)
+
+    def _pair_fixes(self, run, resolved, ir, rows, meta):
+        """A trend of two sides (CMP-5, CMP-6). The engine placed every bucket; nothing is filled here: a blank stays a
+        blank, and a bucket after data_as_of is "no data yet". Also returns the note codes that say why a row has no
+        change, or a change of unequal days."""
+        calendar, as_of, grain = self.info.tenant.calendar, self._as_of_date(run, resolved), ir.time_grain
+        two = ir.compare.kind != "segments"                         # two segments have one date for both sides
+        before = baseline_col(TIME_KEY) if two else TIME_KEY
+        rows = [{**r, **{k: None if r.get(k) is None else self._bucket_key(r[k]) for k in (TIME_KEY, before)}}
+                for r in rows]
+        no_data, seen, codes = set(), set(), set()
+
+        def days(start: date, period) -> tuple[int, bool]:
+            """(days of the bucket that the side holds, it is cut)."""
+            end = real_calc._next_bucket(start, grain)
+            low, high = max(start, period[0]), min(end, period[1], as_of + timedelta(days=1))
+            return (high - low).days, (low, high) != (start, end)
+
+        for r in rows:
+            for key, values in ((TIME_KEY, ir.measures), (before, [baseline_col(m) for m in ir.measures])):
+                if r[key] is not None:
+                    seen.add(r[key])
+                    if r[key] > as_of and all(r.get(v) is None for v in values):
+                        no_data.add(r[key])
+            missing = [(r.get(m) is None, r.get(baseline_col(m)) is None) for m in ir.measures]
+            if (r[TIME_KEY] is None) != (r[before] is None):
+                codes.add("periods_differ")
+            elif any(a != b for a, b in missing):
+                codes.add("one_side_only")
+            elif two and r[TIME_KEY] is not None and (False, False) in missing:
+                (now, now_cut), (then, then_cut) = (days(r[k], p) for k, p in (
+                    (TIME_KEY, resolved.compare.current), (before, resolved.compare.previous)))
+                if (now_cut or then_cut) and now != then:
+                    codes.add("uneven_buckets")
+        partial = self.calc.partial_periods(sorted(seen), grain, as_of, week_start=calendar.week_start,
+                                            fiscal_year_start_month=calendar.fiscal_year_start_month)
+        rows = [{**r, **{k: r[k] and r[k].isoformat() for k in (TIME_KEY, before)}} for r in rows]
+        return rows, meta.model_copy(update={"partial_period_buckets": list(partial)}), \
+            sorted(d.isoformat() for d in no_data), sorted(codes)
 
     @staticmethod
     def _as_of_date(run: QueryRun, resolved: ResolvedIR) -> date:

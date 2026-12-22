@@ -14,7 +14,10 @@ DISCLOSURE = "disclosure:"     # key prefix in HowMade.definitions (B14 -> respo
 TEXTS = {
     "filter_dropped": "{v} was not found and was left out",
     "remainder": "The remainder row is the sum of the dropped rows",
+    "remainder_not_added": "The remainder row has no value, because the values of this measure cannot be added together",
+    "snapshot_days": "Average of the daily totals; number of days with data: {v}",
     "latest_snapshot": "Snapshot date used: {v}",
+    "snapshot_days_differ": "The compared sides use different snapshot dates: {v}",
     "duplicate_chart": "A duplicate chart was dropped",
     "default_time_range": "Default time range applied: {v}",
     "all_time_default": "No date was given, so all time was used",
@@ -22,6 +25,13 @@ TEXTS = {
     "total_before_group_filter": "The total was taken before the filter on the value, so it includes the groups that "
                                  "are not shown",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
+    "rank_ties": "Rows with the same value share a place in the ranking, so there are more than {v}",
+    "rank_periods": "Periods without any data are not in the ranking",
+    "periods_differ": "The two periods do not have the same number of {v}s, so a {v} that is only in the longer one "
+                      "has no change",
+    "one_side_only": "A {v} with a value on one side only has no change",
+    "uneven_buckets": "The first or the last {v} has a different number of days on the two sides, so its change is not "
+                      "like for like",
     "default_measure": "Your words fit more than one measure, so the approved default was used: {v}",
 }
 # REQ-2: the sentence of each refusal code, from the capability table

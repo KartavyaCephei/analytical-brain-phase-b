@@ -267,14 +267,6 @@ def _m_kanon(doc, name):
     w.h.tenant(doc)["min_group_size"] = 5
 
 
-def _m_first(doc, name):
-    w.v_semi_additive(doc, w.W[name].measure, "first")
-
-
-def _m_avg(doc, name):
-    w.v_semi_additive(doc, w.W[name].measure, "avg")
-
-
 def _m_mask(doc, name):
     ds, f = w.W[name].dim.split(".")
     w.v_pii(doc, ds, f, "mask")
@@ -282,7 +274,7 @@ def _m_mask(doc, name):
 
 @pytest.mark.parametrize("mut,field", [
     (_m_retail, "retail_calendar"), (_m_kanon, "k_anonymity"),
-    (_m_first, "semi_additive_first"), (_m_avg, "semi_additive_avg"), (_m_mask, "pii_mask")])
+    (_m_mask, "pii_mask")])
 def test_deferred_feature_refused(app_conn, name, mut, field):
     doc, _ = _base(name, mut)
     x = w.W[name]
@@ -294,10 +286,10 @@ def test_deferred_feature_refused(app_conn, name, mut, field):
 
 
 def test_deferred_only_when_used(app_conn, name):
-    doc, _ = _base(name, _m_first, _m_mask)
+    doc, _ = _base(name, _m_mask)
     x = w.W[name]
     ctx = _ctx(doc, name)
-    # the first-rule measure and the masked dimension are not used
+    # the masked dimension is not used
     r = _run(app_conn, ctx, w.card(plans=[w.ir(x.view, [x.measure_2],
                                                dimensions=[x.other_dim])]))
     assert r.status == "ok"

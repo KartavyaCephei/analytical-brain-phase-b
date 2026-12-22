@@ -8,6 +8,7 @@ user may not see are dropped; rows are capped by gateway_row_limit (a cut sets `
 values are given (fail closed). Rows are never logged; turn.py removes `data` before S4."""
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Iterable, Mapping
@@ -15,7 +16,7 @@ from typing import Any, Iterable, Mapping
 from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
-from phase_b.flow.b10_shape import TIME_KEY
+from phase_b.flow.b10_shape import TIME_KEY, baseline_col
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
@@ -124,7 +125,15 @@ class _Values:
         present = {c for sr in runs for r in sr.rows for c in r}
         key = spec.dimension if spec.dimension else (TIME_KEY if TIME_KEY in present else None)
         cols = ([key] if key else []) + [c for c in (spec.series or [spec.measure]) if c in present]
-        return self._table(runs, cols)
+        before = baseline_col(TIME_KEY)
+        if key != TIME_KEY or not any(sr.run.ir is not None and sr.run.ir.compare for sr in runs):
+            return self._table(runs, cols)
+        if before in present:                       # a trend of two periods: both dates of each pair (CMP-9)
+            cols.insert(1, before)
+        # a line is in time order, also when the table has another order; the longer period has the last dates
+        def place(r):
+            return r.get(key) is None, r.get(key) or r.get(before) or ""
+        return self._table([dataclasses.replace(sr, rows=sorted(sr.rows, key=place)) for sr in runs], cols)
 
     def table(self, spec: TableSpec) -> TableSpec:
         data = self._table(self._runs([spec.run_id]), list(spec.columns))

@@ -8,7 +8,7 @@ expected.sql (named queries, written by hand, never copied from the engine).
 login, and drops database and login again, also when the build or the test fails."""
 from __future__ import annotations
 
-import importlib
+import importlib.util
 import re
 import uuid
 from contextlib import contextmanager
@@ -28,8 +28,27 @@ ROOT = Path(__file__).parent
 _QUERY = re.compile(r"^-- name: (\w+)[ \t]*$", re.MULTILINE)
 
 
+_outside: dict[str, Path] = {}          # a company outside this repository (scripts/accept_v11.py): name -> folder
+
+
+def add_company(name: str, folder: Path) -> None:
+    """Use the model.yaml, data.py and expected.sql of `folder` under this name."""
+    if name in NAMES:
+        raise ValueError(f"a company of this repository has the name {name}")
+    _outside[name] = Path(folder)
+
+
+def _folder(name: str) -> Path:
+    return _outside.get(name, ROOT / name)
+
+
 def data_of(name: str):
     """data.py of one company: SCHEMA, DDL, USERS, rows()."""
+    if name in _outside:
+        spec = importlib.util.spec_from_file_location(f"{__name__}_{name}_data", _outside[name] / "data.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
     if name not in NAMES:
         raise ValueError(f"unknown company: {name}")
     return importlib.import_module(f"{__name__}.{name}.data")
@@ -41,7 +60,7 @@ def tenant_of(name: str) -> str:
 
 
 def read_queries(name: str) -> dict[str, str]:
-    parts = _QUERY.split((ROOT / name / "expected.sql").read_text(encoding="utf-8"))
+    parts = _QUERY.split((_folder(name) / "expected.sql").read_text(encoding="utf-8"))
     keys = parts[1::2]
     if len(keys) != len(set(keys)):
         raise ValueError(f"{name}: a query name is used twice")
@@ -66,7 +85,7 @@ def load_company(name: str, conn: psycopg.Connection | None) -> Company:
     users = {key: UserContext(tenant_id=tenant_of(name), user_id=f"user_{key}", roles=list(roles),
                               attributes=attributes)
              for key, (roles, attributes) in data_of(name).USERS.items()}
-    return Company(name, h.read_doc(ROOT / name / "model.yaml"), users, read_queries(name), conn)
+    return Company(name, h.read_doc(_folder(name) / "model.yaml"), users, read_queries(name), conn)
 
 
 @contextmanager

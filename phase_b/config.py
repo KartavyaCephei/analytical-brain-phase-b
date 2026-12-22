@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, get_args
 
 from dotenv import load_dotenv
 
@@ -28,6 +29,12 @@ MODEL_TURN_SUMMARY = os.environ.get("MODEL_TURN_SUMMARY", "claude-haiku-5-5")
 LANGFUSE_ENABLED = bool(
     os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY")
 )
+# How the writer states a number (v1.1 spec 7.5). "free": the LLM writes it, code checks it. "markers": the LLM writes
+# {f1}, code writes the number; the filled text gets the same check. The owner chooses; then the other one is removed.
+NumberStyle = Literal["markers", "free"]
+NUMBER_STYLE: NumberStyle = os.environ.get("PHASE_B_NUMBER_STYLE", "free")
+if NUMBER_STYLE not in get_args(NumberStyle):
+    raise RuntimeError("PHASE_B_NUMBER_STYLE must be markers or free")
 MODEL_ESCALATION = os.environ.get("MODEL_ESCALATION") or None
 
 
@@ -83,6 +90,9 @@ JWT_PUBLIC_KEY = os.environ.get("PHASE_B_JWT_PUBLIC_KEY")
 ENGLISH_STOP_WORDS = frozenset(
     "a an and are as at be by do for from go he i if in is it me my no not of on or so the to "
     "up us we".split())
+# TXT-9: words of a question that asks for more than a short answer. English, as the product.
+EXPLANATION_WORDS = ("explain", "in detail", "detailed", "elaborate", "describe", "interpret", "walk me through",
+                     "tell me more", "what does it mean", "what does this mean")
 
 
 @dataclass(frozen=True)
@@ -100,15 +110,21 @@ class Limits:
     max_charts_per_card: int = 3
     max_charts_per_turn: int = 6
     max_narrative_tokens_per_card: int = 180
+    max_explained_narrative_tokens_per_card: int = 320   # TXT-9: the user asks for an explanation; provisional, owner to confirm
     max_why_narrative_tokens: int = 250
     max_synthesis_tokens: int = 80
     # spec 9.1: rows of a run in the B12 prompt (headline row + key rows); step 4e, owner to confirm
     narrative_prompt_rows: int = 3
     max_facts_per_card: int = 60          # TXT-4: facts given to the writer; provisional, owner to confirm
+    # the texts write a number from this size with the tenant's scale ("12.3 K"), a smaller one in full ("1,234");
+    # provisional, owner to confirm
+    compact_numbers_from: int = 10_000
+    # scripts/compare_text_methods.py makes no further LLM call when this much is spent; provisional, owner to confirm
+    compare_text_max_cost_usd: float = 0.50
     # TXT-15: "half", "twice" and "more than N" are right within this part of the stated amount (half: 0.45 to 0.55);
     # provisional, owner to confirm
     comparison_tolerance: float = 0.10
-    # a longer text is refused before it is checked: the check runs on the event loop; provisional, owner to confirm
+    # a longer text is refused before it is checked: the check of a long text is slow; provisional, owner to confirm
     max_checked_text_chars: int = 3000
     check_words_before_chars: int = 200     # how far before a number its words are read
     distinct_values_limit: int = 100
@@ -151,6 +167,7 @@ class Limits:
     gateway_row_limit: int = 1000
     result_cache_ttl_minutes: int = 30
     session_ttl_minutes: int = 30
+    max_turns_for_llm: int = 5                  # provisional: the newest turns that the planner sees
     clarify_ttl_minutes: int = 30
     # step 4c, owner 19 Dec: turn_statements rows (shared per-turn statement count) older than this are
     # deleted (turn_counter.cleanup); must be far above max_wall_clock_seconds. Provisional; owner to confirm.

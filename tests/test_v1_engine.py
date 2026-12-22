@@ -184,11 +184,7 @@ from phase_b.engine.cube import translate                           # noqa: E402
 
 
 @pytest.mark.parametrize("make,code", [
-    (lambda w: dict(rank=Rank(by=w.measure, n=3, partition_by=[w.dim]), dimensions=[w.dim]),
-     "deferred_feature:rank_partition"),
     (lambda w: dict(rank=Rank(by="diff", n=3), dimensions=[w.dim]), "deferred_feature:rank_by_derived"),
-    (lambda w: dict(rank=Rank(by=w.measure_2, n=3), dimensions=[w.dim]), "deferred_feature:rank_by_not_selected"),
-    (lambda w: dict(rank=Rank(by=w.measure, n=3), time_grain="month"), "deferred_feature:rank_with_time_grain"),
     (lambda w: dict(order_by=[("pct_diff", "desc")], dimensions=[w.dim]), "deferred_feature:order_by_derived"),
 ])
 def test_b3_a_rank_or_order_the_engine_cannot_apply_is_refused_loudly(name, make, code):

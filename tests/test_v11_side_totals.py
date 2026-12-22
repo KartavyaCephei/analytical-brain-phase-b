@@ -18,7 +18,6 @@ from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.plan import CrossFactCombine, PlannedSubQuestion
 from phase_b.engine.base import EngineResult
 from phase_b.flow import turn
-from phase_b.flow.b12_narrate import _run_payload
 from phase_b.flow.b13_check import check_card
 from phase_b.flow.b6_resolve import ResolvedRange
 from phase_b.flow.facts import build_facts
@@ -68,7 +67,7 @@ def answer(irs, values, *, ops=(), mutate=(), units=None, indices=None, baseline
     engine = Engine(ctx.manifest, values, units)
     seen = {}
 
-    async def narrate(c, card, runs, shaped):
+    async def narrate(c, card, runs, shaped, question=""):
         seen.update(shaped)
         return Narration(text="x")
 
@@ -81,7 +80,7 @@ def answer(irs, values, *, ops=(), mutate=(), units=None, indices=None, baseline
     deps = SimpleNamespace(engine=engine, shape=B10ShapeStep(engine, no_store), card_visuals=DefaultCardVisualsStep(),
                            narrate=SimpleNamespace(narrate=narrate),
                            number_check=SimpleNamespace(check=lambda *a: True))
-    t = SimpleNamespace(deps=deps, ctx=ctx, gctx=gctx_of(ctx), side_labels={}, shaped={}, narrations=[], span=span)
+    t = SimpleNamespace(deps=deps, ctx=ctx, gctx=gctx_of(ctx), side_labels={}, shaped={}, narrations=[], span=span, question="")
     indices = indices or list(range(len(irs)))
     combine = CrossFactCombine(side_indices=indices, ops=list(ops),
                                baseline_side_index=indices[1] if baseline is None else baseline)
@@ -100,11 +99,6 @@ def kpis(out):
     return [(k.title, k.subtitle, k.data.rows[0][0]) for k in out.card.kpi_cards]
 
 
-def payload_row(out):
-    row, = _run_payload(out.sr, LIMITS)["rows"]
-    return row
-
-
 def passes(out, text):
     return check_card(text, [out.sr], locale=out.info.tenant.locale).ok
 
@@ -118,9 +112,9 @@ def test_the_same_measure_over_two_periods_shows_both_numbers():
 
 
 def test_the_writer_gets_each_number_with_its_period():
-    row = payload_row(answer([side(NOW_), side(BEFORE)], TWO))
-    assert len(row) == 2
-    assert {v: (NOW_TEXT in k, BEFORE_TEXT in k) for k, v in row.items()} == {120.0: (True, False), 80.0: (False, True)}
+    out = answer([side(NOW_), side(BEFORE)], TWO)
+    found = {f.value: f.period for f in build_facts(out.info, [out.sr], limit=LIMITS.max_facts_per_card) if f.kind == "value"}
+    assert found == {120: NOW_, 80: BEFORE}
 
 
 def test_the_number_check_knows_both_numbers_and_both_years():
@@ -156,14 +150,12 @@ def test_a_measure_on_both_sides_and_one_more():
     out = answer([side(NOW_), side(BEFORE, M, N)], values)
     assert out.sr.rows == [{f"a:{M}": 120.0, f"b:{M}": 80.0, f"b:{N}": 7.0}]
     assert [(s, v) for _, s, v in kpis(out)] == [(NOW_TEXT, 120.0), (BEFORE_TEXT, 80.0), (BEFORE_TEXT, 7.0)]
-    assert sorted(payload_row(out).values()) == [7.0, 80.0, 120.0]
 
 
 def test_two_segments_in_one_period_stay_two_numbers():
     values = {(M, NOW_[0], "seg_1"): 5.0, (M, NOW_[0], "seg_2"): 9.0}
     out = answer([side(NOW_, seg="seg_1"), side(NOW_, seg="seg_2")], values, ops=["diff"])
     assert [v for *_, v in kpis(out)] == [5.0, 9.0, -4.0] and len({t for t, *_ in kpis(out)}) == 3
-    assert sorted(payload_row(out).values()) == [5.0, 9.0]
     found = build_facts(out.info, [out.sr], limit=50)
     assert [f.value for f in found if f.kind == "value"] == [5, 9]
     assert out.sr.subtitle == NOW_TEXT
@@ -240,7 +232,6 @@ def test_two_different_measures_stay_as_they_are():
     out = answer([side(NOW_), side(BEFORE, N)], {(M, NOW_[0], None): 120.0, (N, BEFORE[0], None): 7.0}, ops=["diff"])
     assert out.sr.rows == [{M: 120.0, N: 7.0}] and out.sr.subtitle == NOW_TEXT
     assert [v for *_, v in kpis(out)] == [120.0, 113.0]
-    assert sorted(payload_row(out).values()) == [7.0, 120.0]
 
 
 def test_the_values_never_leave_the_card_data():

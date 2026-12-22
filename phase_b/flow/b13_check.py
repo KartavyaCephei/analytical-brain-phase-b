@@ -354,6 +354,11 @@ def _plain_minus(work: str, babel_locale: str) -> str:
     return work
 
 
+def is_count(before: str, after: str) -> bool:
+    """The number counts what the user asked for: "the top 5", "the last 30 days". It is not a value of the result."""
+    return bool(_TOP_CUE.search(before) or _TIME_UNIT.match(after))
+
+
 def _question_values(question_numbers: Iterable[object], babel_locale: str) -> set[Decimal]:
     questions: set[Decimal] = set()
     for n in question_numbers:
@@ -376,6 +381,7 @@ class CheckResult:
     ok: bool
     failures: list[CheckFailure]
     sentences: list[tuple[int, int]] = field(default_factory=list)      # check_text: (start, end) by CheckFailure.sentence
+    stated: frozenset[int] = frozenset()        # check_text: the sentences that state a fact (a number or a comparison)
 
 
 def _numbers(work: str, locale: LocaleConfig, unit_symbols: set[str],
@@ -599,6 +605,9 @@ _IS_TOTAL = re.compile(r'(?<!\w)total(?:s|led|ed)?(?:\s+[^\W\d_]+)?(?:\s+(?:of|i
 _RATIO_CUE = _any_word('ratio|times|per|rate')
 _RANK_CUE = re.compile(r'(?:(?<!\w)(?:rank|ranks|ranked|ranking|place|position|number|no\.)|#)\s*$', re.IGNORECASE)
 _BOUND = re.compile(r'(?<!\w)(?:(more\s+than|over|above)|(?:less\s+than|fewer\s+than|under|below))\s+$', re.IGNORECASE)
+_THRESHOLD = re.compile(r'(?<!\w)(?:(more\s+than|over|above|at\s+least|exceed(?:s|ed|ing)?)|(?:less\s+than|fewer\s+than|under|below|'
+                        r'at\s+most|up\s+to))\s+$', re.IGNORECASE)
+_TIME_UNIT = re.compile(r'[\s-]+(?:day|week|month|quarter|year|hour|minute)s?(?!\w)', re.IGNORECASE)
 _ORDINALS = {w: i for i, w in enumerate('second third fourth fifth sixth seventh eighth ninth tenth'.split(), 2)}
 _SUPERLATIVE = re.compile(r'(?<!\w)(?<!at\s)(?:(' + '|'.join(_ORDINALS) + r')[\s-]+)?(?:(most(?!\s+(?:of|recent|likely))|largest|'
                           r'highest|biggest|greatest|leads|led|leading)|(least|smallest|lowest|fewest))(?!\w)', re.IGNORECASE)
@@ -683,6 +692,7 @@ class _FactText:
         self.guard, self.locale, self.facts, self.questions = name_guard, locale, facts, questions
         self.text, self.top_n = text, set(top_n)
         self.failures: list[CheckFailure] = []
+        self.stated: set[int] = set()
         self.id_dims: set[str] = set()
         self.dimensions = {d for f in facts for d, _ in f.subject} | {d for d, _ in subjects}
         self.units = name_guard.unit_words(locale, (f.unit for f in facts if f.unit not in ('pct', 'pp')))
@@ -822,10 +832,14 @@ class _FactText:
             for n in self.own_numbers:
                 reason = self._number(n)
                 if reason:
-                    self._fail(n.text + n.word, reason)
-            wrong = next((word for word, good in self._claims() if not good), None)     # one is enough to refuse it
-            if wrong is not None:
-                self._fail(wrong, 'comparison_not_in_facts')
+                    self._fail(self.work[n.match.start():n.end] + n.word, reason)
+                elif not (n.bare and n.value in self.questions):
+                    self.stated.add(index)
+            for word, good in self._claims():
+                self.stated.add(index)
+                if not good:                    # one is enough to refuse it
+                    self._fail(word, 'comparison_not_in_facts')
+                    break
         return self.failures
 
     def _fail(self, text: str, reason: str) -> None:
@@ -1011,7 +1025,8 @@ class _FactText:
         if any(re.search(r'(?<!\w)' + re.escape(d) + r'\s*[:=#]?\s*$', before, re.IGNORECASE) for d in self.id_dims):
             return 'unknown_identifier'
         if n.bare and end == n.match.end() and not ordinal:
-            if n.value in self.questions:
+            if n.value in self.questions and (is_count(before, after) or self._dimension_word(after) and not self._bound(start)
+                                              or self._threshold(n, before)):
                 return None
             if n.value in self.top_n and (_TOP_CUE.search(before) or self._dimension_word(after) and not self._bound(start)):
                 return None
@@ -1038,6 +1053,14 @@ class _FactText:
         good = any(self._kind_ok(n, f, direction, lead, own, after, bool(ordinal)) and self._belongs(f, start)
                    and self._gap_ok(f, start) for f in same)
         return None if good else 'number_of_another_fact'
+
+    def _threshold(self, n: _Number, before: str) -> bool:
+        """A limit of the question, "above 100", that a value of what the sentence names really passes. The number alone is
+        never enough: the question can be wrong ("did A have 75?")."""
+        limit, start = _THRESHOLD.search(before), n.match.start()
+        return limit is not None and any(
+            f.value is not None and (f.value >= n.value if limit[1] else f.value <= n.value)
+            for f in self.facts if f.kind == 'value' and self._unit_ok(n, f) and self._belongs(f, start))
 
     def _stated_move(self, pos: int, own: str, after: str) -> int:
         """+1 / -1 when the number is the size of a move: "the fall was in May, by 20", "a loss of 20", "a 20 drop"."""
@@ -1117,7 +1140,9 @@ class _FactText:
             here = self.work[self.clauses[max(ci - 1, 0)][0]:n.match.start()]
             mention, how = self._bind(_PERIOD, n.match.start())
             if fact.label == 'baseline':
-                return bool(_BASELINE_CUE.search(here) or _EARLIER.search(self._words(ci)) or mention is not None and how == 'own')
+                # "in February" can be the month of both periods: only a period with one meaning names the baseline
+                named = mention is not None and how == 'own' and len(mention.keys) == 1
+                return bool(_BASELINE_CUE.search(here) or _EARLIER.search(self._words(ci)) or named)
             return not (_EARLIER.search(self._words(ci)) or _EARLIER.search(here))
         return True
 
@@ -1308,11 +1333,22 @@ def _month_names(babel_locale: str) -> dict[str, int]:
     return {name.rstrip('.'): k for width in ('wide', 'abbreviated') for k, name in months[width].items()}
 
 
+def raw_names_in(text: str, raw_names: Iterable[str]) -> list[str]:
+    """TXT-16: the internal names in the text."""
+    raw = {n.casefold() for n in raw_names}
+    return [m.group() for m in re.finditer(r'\w+(?:\.\w+)*', text)
+            if raw & {m.group().casefold(), *m.group().casefold().split('.')}]
+
+
+_BROKEN_OFF = re.compile(r'\.{3}|…')             # the writer stopped in a sentence or corrects itself
+
+
 def check_text(text: str, facts: list[Fact], *, locale: LocaleConfig, names: frozenset[str],
                question_numbers: Iterable[object] = (), raw_names: Iterable[str] = (),
                subjects: Iterable[tuple[str, str]] = (), top_n: Iterable[int] = ()) -> CheckResult:
     """TXT-10 to TXT-16: every number, and every comparison word, must be stated by a fact.
 
+    A number of the question is right as a count or a limit, never as a value.
     A number must have the value, unit and kind of a fact, and that fact must belong to the category, period, side and
     measure that the sentence names for the number. When the sentence names none, the number alone decides.
     `names`: name_guard.protected_names. `raw_names`: internal names that no text may show. `subjects`: all
@@ -1328,7 +1364,9 @@ def check_text(text: str, facts: list[Fact], *, locale: LocaleConfig, names: fro
     failures = reader.check()
     raw = {n.casefold() for n in raw_names} - {c.casefold() for _, c in subjects}
     for index, (start, end) in enumerate(reader.sentences):
-        failures += [CheckFailure(m.group(), 'raw_name', index) for m in re.finditer(r'\w+(?:\.\w+)*', reader.work[start:end])
-                     if raw & {m.group().casefold(), *m.group().casefold().split('.')}]
+        failures += [CheckFailure(name, 'raw_name', index) for name in raw_names_in(reader.work[start:end], raw)]
+    known = {c for _, c in subjects} | {c for f in facts for _, c in f.subject} | names     # a category may have dots in its name
+    failures += [CheckFailure(m[0], 'unfinished_sentence', index) for index, (start, end) in enumerate(reader.sentences)
+                 if (m := _BROKEN_OFF.search(text[start:end])) and not any(m[0] in c for c in known)]
     failures.sort(key=lambda f: f.sentence)
-    return CheckResult(not failures, failures, reader.sentences)
+    return CheckResult(not failures, failures, reader.sentences, frozenset(reader.stated))

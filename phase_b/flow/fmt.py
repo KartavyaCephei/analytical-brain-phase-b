@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from babel import Locale
-from babel.dates import format_date
+from babel.dates import format_date, format_skeleton
 from babel.numbers import format_decimal
 
 from phase_b.contracts.s1_ext import LocaleConfig
@@ -38,6 +38,18 @@ def compact(v: float | int, cfg: LocaleConfig) -> str:
 
 def local_date(d: date, cfg: LocaleConfig) -> str:
     return format_date(d, format="medium", locale=_locale(cfg))
+
+
+def period(span: tuple[date, date], cfg: LocaleConfig) -> str:
+    """A period (end exclusive) in words: "2030", "February 2030", "5 February 2030", or "... to ..."."""
+    loc, (first, end) = _locale(cfg), span
+    last = end - timedelta(days=1)
+    if (first.month, first.day, end) == (1, 1, date(first.year + 1, 1, 1)):
+        return str(first.year)
+    months = first.day == 1 and end.day == 1
+    ends = [format_skeleton("yMMMM", d, locale=loc) if months else format_date(d, format="long", locale=loc)
+            for d in (first, last)]
+    return " to ".join(dict.fromkeys(ends))
 
 
 def localize_dates(text: str, cfg: LocaleConfig) -> str:

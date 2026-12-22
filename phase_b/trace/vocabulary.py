@@ -22,9 +22,10 @@ clarify_options_wrong_route clarify_patch_invalid not_covered_reason_wrong_route
 filter_on_measure shared_dimensions_mismatch default_kpi_not_a_measure
 invalid_clarify_state consume_failed expired already_used unknown_option
 invalid_option_patch restart free_text refused run_option cache_miss
-number_check check_failed_narrative llm_error no_text timeout too_long
+number_check check_failed_narrative check_failed_headline check_failed_summary llm_error no_text timeout too_long
+unknown_marker unfinished_sentence cause_not_known
 share_denominator_missing rank_partition_not_supported rank_by_not_in_rows
-rows_truncated between_reversed no_allowed_members internal_error
+rows_truncated periods_differ one_side_only uneven_buckets between_reversed no_allowed_members internal_error
 invalid_time_range compare_needs_time_range compare_needs_periods
 unknown_scale raw_id_mismatch invalid_number_format direction_sign_conflict number_not_in_card
 raw_id number_in_unknown_word unknown_identifier number_not_in_facts number_of_another_fact comparison_not_in_facts raw_name text_too_long
@@ -64,7 +65,7 @@ LOADER_CODES = LOADER_CODES | {"deferred_feature:semi_additive_first",
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
     GATEWAY_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
     set(capabilities.REFUSALS) | set(CONTRACT_HELP) |
-    {'pass', 'fail', 'skipped', 'no_text', 'error', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
+    {'pass', 'fail', 'skipped', 'no_text', 'error', 'cancelled', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
     'no_view', 'no_grant_with_values',
     # phase_b/rca/loop.py and phase_b/rca/tools.py partial stop reasons.
     'max_wall_clock_seconds', 'max_tool_steps', 'max_llm_calls',

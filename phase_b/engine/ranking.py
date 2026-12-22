@@ -13,8 +13,9 @@ def _sorted_nulls_last(rows: list[tuple], perm: list[int], at: int, desc: bool) 
 def rank_rows(rows: list[tuple], by: int, rank: Rank, partition: list[int]) -> tuple[list[int], dict[int, int]]:
     """Return kept row indexes in rank order and the rank number for each.
 
-    Sorting is stable, NULLs come last, and equal values at the cutoff are
-    retained for rank and dense_rank. Partitions follow first appearance.
+    Sorting is stable, and equal values at the cutoff are retained for rank and
+    dense_rank. NULLs come last and only fill the places that are still free up
+    to n: they never extend the result. Partitions follow first appearance.
     """
     groups: dict[tuple, list[int]] = {}
     for j, row in enumerate(rows):
@@ -28,7 +29,7 @@ def rank_rows(rows: list[tuple], by: int, rank: Rank, partition: list[int]) -> t
             if rows[j][by] != previous or rank.rank_mode == "row_number":
                 sparse, dense, previous = position, dense + 1, rows[j][by]
             number = {"rank": sparse, "dense_rank": dense, "row_number": position}[rank.rank_mode]
-            if number <= rank.n:
+            if number <= rank.n and (rows[j][by] is not None or position <= rank.n):
                 kept.append(j)
                 rank_n[j] = number
     kept.sort(key=lambda j: rank_n[j])

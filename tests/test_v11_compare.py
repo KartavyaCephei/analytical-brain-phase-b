@@ -5,7 +5,7 @@ Second part: the five made-up companies through the real engine; expected number
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -56,7 +56,7 @@ def run_plans(ctx, gctx, engine, irs, today, *, combine=None):
     """The card and the shaped runs, through B6 and turn._run_plans."""
     seen, resolved = {}, [b6_resolve.resolve_ir(ir, ctx, now=noon(today)) for ir in irs]
 
-    async def narrate(c, card, runs, shaped):
+    async def narrate(c, card, runs, shaped, question=""):
         seen.update(shaped)
         return Narration(text="x")
 
@@ -69,7 +69,7 @@ def run_plans(ctx, gctx, engine, irs, today, *, combine=None):
     deps = SimpleNamespace(engine=engine, shape=B10ShapeStep(engine, no_store), card_visuals=DefaultCardVisualsStep(),
                            narrate=SimpleNamespace(narrate=narrate),
                            number_check=SimpleNamespace(check=lambda *a: True))
-    t = SimpleNamespace(deps=deps, ctx=ctx, gctx=gctx, side_labels={}, shaped={}, narrations=[], span=span)
+    t = SimpleNamespace(deps=deps, ctx=ctx, gctx=gctx, side_labels={}, shaped={}, narrations=[], span=span, question="")
     sq = PlannedSubQuestion(sub_question_id="sq_1", question_span="q", route="data", query_plans=irs,
                             purposes=["comparison"] * len(irs), combine=combine)
     card, runs = asyncio.run(turn._run_plans(t, sq, [r.ir for r in resolved], resolved))
@@ -334,10 +334,9 @@ def refused(out, code):
     assert out.card.narrative_notice == disclosures.NOT_SUPPORTED[code]
 
 
-def test_a_trend_of_two_periods_is_refused_before_any_statement():
-    refused(pure(compare_ir(time_grain="month"), TOTALS), cap.COMPARE_TREND)
+def test_the_planner_is_not_told_that_a_comparison_is_refused():
     rules = cap.prompt_rules()
-    assert cap.REFUSALS[cap.COMPARE_TREND].planner in rules
+    assert cap.REFUSALS[cap.COMPARE_TREND].planner not in rules         # built: test_v11_compare_trend
     assert cap.REFUSALS[cap.SINGLE_VIEW_COMPARE].planner not in rules
 
 
@@ -482,8 +481,16 @@ def test_a_stock_total_a_negative_baseline_and_row_security(world):
     a, b = (on(d, "account_ref = 'AC-05'") for d in (D(2025, 3, 13), D(2025, 3, 10)))
     assert b < 0 < a and kpis(out) == [a, b, a - b, None] and "sign change" in out.card.kpi_cards[3].subtitle
 
-    out = ask(world, ir.model_copy(update={"dimensions": ["deposit_account.product_kind"]}))
-    assert (out.card.status, out.runs[0].error_code, out.runs[0].statements) == ("not_covered", cap.CROSS_STOCK_ROWS, 0)
+    # a breakdown (MEA-5): the balance of the last day of each period, 13 and 10 March
+    product, days = "deposit_account.product_kind", [(d, d + timedelta(days=1)) for d in (D(2025, 3, 13), D(2025, 3, 10))]
+    source = ("SUM(p.closing_balance)", "a.product_kind", "p.position_date", "wh_bank.daily_position p "
+              "LEFT JOIN wh_bank.deposit_account a ON a.account_ref = p.account_ref")
+    grouped = ir.model_copy(update={"dimensions": [product]})
+    out = ask(world, grouped)
+    equal(world, out, *days, grouped=True, source=source)
+    assert out.runs[0].derived_labels[f"{disclosures.NOTE}snapshot_days_differ"] == "2025-03-13 and 2025-03-10"
+    equal(world, ask(world, grouped, user="branch_officer"), *days, grouped=True, source=source,
+          where="p.booking_branch = 'BR-SUED'")
 
     lent = IRv1(view="lending", measures=["loan_book.principal_total"], dimensions=["branch_office.branch_label"],
                 compare=Compare(kind="arbitrary_periods", **{f"period_{k}": absolute(p) for k, p in
