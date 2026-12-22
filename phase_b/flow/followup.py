@@ -37,6 +37,8 @@ def base_of(resolved, ctx) -> dict | None:
     if resolved.time.start is not None:
         time = TimeRange(kind="absolute", start=resolved.time.start, end=resolved.time.end,
                          calendar=time.calendar, time_dim=time.time_dim)
+    elif resolved.time.source == "date_filter":
+        time = None                                      # a changed filter may bring the default time range back
     return ir.model_copy(update={"filters": [f for f in ir.filters if f not in fixed], "time": time}
                          ).model_dump(mode="json")
 
@@ -73,7 +75,8 @@ def _before(start: date, unit: str, n: int) -> date:
 
 def _apply_one(d: dict, e: FollowUpEdit) -> None:
     """One edit on the plan `d` (field -> value of an IRv1)."""
-    ranked = d["rank"] is not None or d["share"] is not None or (d["limit"] is not None and d["order_by"])
+    ranked = d["rank"] is not None or d["share"] is not None or d["having"] or \
+        (d["limit"] is not None and d["order_by"])
     if e.op == "set_grouping":
         if ranked and e.dimensions != d["dimensions"]:
             raise EditRefused("rank_or_share")           # "top 5" of another grouping is another question
@@ -93,6 +96,8 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
             raise EditRefused("no_period")
         d["time"] = t.model_copy(update={"start": _before(t.start, e.unit, e.n), "end": t.start})
     elif e.op == "set_time_grain":
+        if d["having"] and e.grain != d["time_grain"]:
+            raise EditRefused("group_filter")            # the filter would read other groups
         d["time_grain"] = e.grain
     elif e.op in ("add_filter", "replace_filter"):
         if e.op == "replace_filter":

@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
-from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.run import QueryRun
 
 _SAME_UNIT_OPS = frozenset({"diff", "abs_diff", "sum"})
@@ -44,6 +44,13 @@ def _label(info, member_id: str) -> str | None:
 def display_name(info, member_id: str) -> str:
     """NAM-2: the approved label, else the raw name made readable."""
     return _label(info, member_id) or readable(_raw_name(member_id))
+
+
+def filters_text(info, filters: Sequence[Filter]) -> str:
+    """The filters of one side of a comparison, in display names; "all" without a filter."""
+    texts = [f"{display_name(info, f.member)}{'' if f.op in ('eq', 'in') else ' ' + readable(f.op).lower()}"
+             + (f": {', '.join(map(str, f.values))}" if f.values else "") for f in filters]
+    return "; ".join(texts) or "all"
 
 
 def unique_names(items: Sequence[tuple[str, str | None, str | None]]) -> list[str]:
@@ -114,6 +121,19 @@ def _period(time: TimeRange | None) -> tuple[date, date] | None:
     return (time.start, time.end) if time is not None and time.kind == "absolute" else None
 
 
+def _side_text(info, ir: IRv1, baseline: bool) -> str:
+    """CMP-9: which side of the comparison of one query plan a column holds; "" when its dates are not resolved."""
+    from phase_b.flow.b10_shape import period_text
+
+    c = ir.compare
+    if c is None:
+        return ""
+    if c.kind == "segments":
+        return filters_text(info, c.filter_right if baseline else c.filter_left)
+    time = c.period_b if baseline else ir.time
+    return period_text(_period(time)) if time is not None and time.kind != "relative" else ""
+
+
 def _column(info, irs: list[IRv1], key: str) -> tuple[ColumnInfo, str | None]:
     """One column (its name not yet made unique) and the view it belongs to."""
     from phase_b.flow.b10_shape import TIME_KEY
@@ -140,7 +160,8 @@ def _column(info, irs: list[IRv1], key: str) -> tuple[ColumnInfo, str | None]:
         return made(dim, display_name(info, dim), None, "time", None)
     if member.endswith(_BASELINE):
         mid = member.removesuffix(_BASELINE)
-        return made(mid, f"{display_name(info, mid)} (baseline)", fixed_unit(info, mid), "derived", owner(mid),
+        text = ", ".join(filter(None, ("baseline", _side_text(info, owner(mid) or irs[0], True))))
+        return made(mid, f"{display_name(info, mid)} ({text})", fixed_unit(info, mid), "derived", owner(mid),
                     baseline=True)
     op, sep, mid = member.partition(":")
     if sep:
@@ -148,7 +169,9 @@ def _column(info, irs: list[IRv1], key: str) -> tuple[ColumnInfo, str | None]:
                     fixed_unit(info, mid) if op in _SAME_UNIT_OPS else None, "derived", owner(mid))
     kind = info.kinds.get(member)
     if kind == "measure":
-        return made(member, display_name(info, member), fixed_unit(info, member), "measure", owner(member))
+        text = "" if side else _side_text(info, owner(member) or irs[0], False)
+        return made(member, display_name(info, member) + (f" ({text})" if text else ""), fixed_unit(info, member),
+                    "measure", owner(member))
     if kind is not None or info.is_field(member):
         return made(member, display_name(info, member), None,
                     "time" if kind == "time_dimension" else "dimension", ir)

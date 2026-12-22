@@ -32,8 +32,8 @@ RUN = asyncio.run
 ROOT = Path(cap.__file__).resolve().parents[1]
 RATIO, STOCK, STOCK_KEY, TIME = "flows_b.ratio_b", "snap_b.measure_h", "snap_b.entity_key", "flows_b.date_b"
 ROWS = [*cap.TABLE.items(), *cap.CONFLICTS.items()]
-MODEL_OPS = {"time_grain:fiscal_bucket", "filters.values:several_dates"}            # added by cap.refusal
-OTHER_OPS = {"rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
+MODEL_OPS = {"time_grain:fiscal_bucket", "filters.values:several_dates", "filters.values:unclear"}            # added by cap.refusal
+OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
 
 
 # ================================================================ every contract value has a cell (CAP-3)
@@ -122,8 +122,12 @@ D = [date(2025, 1, 5), date(2025, 1, 9)]
 # operation or pair -> the part of a question that asks for it. A new refused entry needs its example here.
 EXAMPLES = {
     "time_grain:fiscal_bucket": dict(time_grain="quarter"),
-    "filters.values:several_dates": dict(filters=[Filter(member=TIME, op="in", values=D)]),
+    "filters.values:unclear": dict(filters=[Filter(member=TIME, op="gt", values=D)]),
     "having": dict(having=[Having(measure=MD, op="gt", values=[1.0])]),
+    **{f"having.measure:{op}": dict(having=[Having(measure=op, op="gt", values=[1.0])])
+       for op in ("diff", "abs_diff", "pct_diff", "ratio")},
+    "having.measure:not_selected": dict(having=[Having(measure="flows_b.measure_e", op="gt", values=[1.0])]),
+    "having.values:unclear": dict(having=[Having(measure=MD, op="gt", values=[1.0, 2.0])]),
     "compare": dict(compare=Compare(kind="previous_period")),
     "rank": dict(rank=Rank(by=MD, n=3)),
     "rank.by:not_selected": dict(rank=Rank(by="flows_b.measure_e", n=3)),
@@ -131,6 +135,7 @@ EXAMPLES = {
     "rank.partition_by": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
     "share": dict(share=Share(measure=MD, by=EK_B)),
     "order_by:derived": dict(order_by=[("diff", "desc")]),
+    frozenset({"compare", "time_grain"}): dict(compare=Compare(kind="previous_period"), time_grain="month"),
     frozenset({"rank", "time_grain"}): dict(rank=Rank(by=MD, n=3), time_grain="month"),
     frozenset({"limit", "dimensions"}): dict(limit=3),
     frozenset({"limit", "time_grain"}): dict(limit=3, time_grain="month"),
@@ -183,8 +188,6 @@ def test_a_refused_cell_gives_its_code_and_runs_nothing():
                 ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES[op])
                 if path == "same_view_compare":
                     ir = ir.model_copy(update={"compare": Compare(kind="previous_period")})
-                    # the compare is refused too; the first code in the order of REFUSALS is given
-                    codes = {min(*codes, cap.SINGLE_VIEW_COMPARE, key=list(cap.REFUSALS).index)}
                 for warehouse in ("postgres", "mssql"):
                     res = _single(ir, warehouse)
                     assert (res.status, {res.error_code}, res.rows) == ("not_covered", codes, []), (op, path)
@@ -193,8 +196,8 @@ def test_a_refused_cell_gives_its_code_and_runs_nothing():
 
 
 def test_several_refused_parts_give_the_same_first_code_as_v1_0():
-    parts = [("having", cap.HAVING), ("time_grain:fiscal_bucket", cap.FISCAL_BUCKETS),
-             ("filters.values:several_dates", cap.TIME_FILTER_MULTI_VALUE), ("compare", cap.SINGLE_VIEW_COMPARE),
+    parts = [("having.measure:diff", cap.HAVING_DERIVED), ("filters.values:unclear", cap.VALUES_UNCLEAR),
+             ("time_grain:fiscal_bucket", cap.FISCAL_BUCKETS),
              ("rank.by:derived", cap.RANK_BY_DERIVED), ("order_by:derived", cap.ORDER_BY_DERIVED)]
     for i, (_, code) in enumerate(parts):
         asked = {k: v for op, _ in parts[i:] for k, v in EXAMPLES[op].items()}
@@ -240,10 +243,10 @@ def test_a_feature_turned_off_refuses_with_its_code_and_enters_the_prompt(monkey
 
 
 def test_one_entry_switches_a_capability_on(monkeypatch):
-    ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES["having"])
-    text = cap.REFUSALS[cap.HAVING].planner
-    assert cap.refusal(ir, None, doc("beta"), "postgres") == cap.HAVING and text in _prompt()
-    monkeypatch.setitem(cap.TABLE, "having", cap._all(cap.On(cap.HAVING)))
+    ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES["rank.partition_by"])
+    text = cap.REFUSALS[cap.RANK_PARTITION].planner
+    assert cap.refusal(ir, None, doc("beta"), "postgres") == cap.RANK_PARTITION and text in _prompt()
+    monkeypatch.setitem(cap.TABLE, "rank.partition_by", cap._all(cap.On(cap.RANK_PARTITION)))
     assert cap.refusal(ir, None, doc("beta"), "postgres") is None and text not in _prompt()
     name = "semi_additive_rule:first"
     code = cap.setting(name)
@@ -261,7 +264,5 @@ def test_the_prompt_limits_come_from_the_table_only():
     for code in cap.refused_codes():
         assert cap.REFUSALS[code].planner in rules, code
     assert set(re.findall(r"^  - (\w+): ", rules, re.M)) <= set(get_args(NotCoveredReason))
-    # a comparison works with named query plans, so the planner is not told to write the refused form
-    assert "use named query plans and combine_request instead" in rules
     for name in _fixture_names():
         assert not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", rules), name

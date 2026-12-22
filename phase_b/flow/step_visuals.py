@@ -96,7 +96,7 @@ class _Values:
 
     def _table(self, runs: list[ShapedRun], columns: list[str]) -> VisualData:
         cols = self._keep(columns)
-        rows = [r for sr in runs for r in sr.rows]
+        rows = [{**sr.run.derived_metrics, **r} for sr in runs for r in sr.rows]
         cut = len(rows) > self.limit
         truncated = cut or any(sr.run.rows_meta is not None and sr.run.rows_meta.truncated for sr in runs)
         return VisualData(columns=cols,

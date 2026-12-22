@@ -38,7 +38,7 @@ class DeferredFeature(ResolveError):
 class ResolvedRange:
     start: date | None          # None, None = all time
     end: date | None
-    source: Literal["ir", "default_time_range", "all_time_default"]
+    source: Literal["ir", "default_time_range", "all_time_default", "date_filter"]      # date_filter: FLT-6
 
 
 @dataclass(frozen=True)
@@ -214,6 +214,13 @@ def resolve_time(tr: TimeRange, cal: CalendarConfig, today: date) -> Range | Non
     return None if sp is None else (sp.start, sp.end)
 
 
+def exact_range(period: Range | None, time_dim: str | None) -> TimeRange:
+    """Resolved dates as a time range of a query plan; None = all time."""
+    if period is None:
+        return TimeRange(kind="all_time", time_dim=time_dim)
+    return TimeRange(kind="absolute", start=period[0], end=period[1], time_dim=time_dim)
+
+
 # ---------- compare ----------
 def _year_back(d: date, unit: str | None) -> date:
     return d - timedelta(days=364) if unit == "week" else _add_months(d, -12)
@@ -250,6 +257,17 @@ def _view_ext(ctx: LoadedContext, view: str):
     return policy.get_model(ctx.manifest).views[view].ext
 
 
+def dates_of_filters(ir: IRv1, ext) -> TimeRange | None:
+    """FLT-6: without a time range, the user's date filter on the main time field of the view (`ext`) is the time
+    range: all time, limited by the filter. None: no such filter, the default time range of the view applies ("has a
+    date" names no date)."""
+    default = ext.default_time_range
+    main = (default.time_dim if default is not None else None) or ext.default_time_dim
+    if ir.time is None and any(f.member == main and f.op != "is_not_null" for f in ir.filters):
+        return TimeRange(kind="all_time", time_dim=main)
+    return None
+
+
 def apply_defaults(ir: IRv1, ctx: LoadedContext) -> tuple[IRv1, list[str]]:
     """Fill time from the view default and keep the non-overridable default filters (owner Q11).
     Both are recorded."""
@@ -257,7 +275,9 @@ def apply_defaults(ir: IRv1, ctx: LoadedContext) -> tuple[IRv1, list[str]]:
     applied: list[str] = []
     update: dict = {}
     if ir.time is None:
-        if ext.default_time_range is not None:
+        if (dates := dates_of_filters(ir, ext)) is not None:
+            update["time"] = dates
+        elif ext.default_time_range is not None:
             update["time"] = ext.default_time_range
             applied.append("default_time_range")
         else:
@@ -280,13 +300,17 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     today = local_today(now, tz)
     explicit = ir.time is not None
     eff, applied = apply_defaults(ir, ctx)
+    cmp_ = resolve_compare(eff.compare, eff.time, cal, today) if eff.compare else None
+    if cmp_ is not None and cmp_.kind == "arbitrary_periods":       # period A is the period of the plan, no default
+        own = eff.compare.period_a.time_dim or eff.time.time_dim
+        eff, explicit = eff.model_copy(update={"time": exact_range(cmp_.current, own)}), True
+        applied = [a for a in applied if a not in ("default_time_range", "all_time_default")]
     sp = _span(eff.time, cal, today)
     if explicit:
         source = "ir"
     else:
-        source = "default_time_range" if "default_time_range" in applied else "all_time_default"
+        source = next((a for a in applied if a in ("default_time_range", "all_time_default")), "date_filter")
     rr = ResolvedRange(None if sp is None else sp.start, None if sp is None else sp.end, source)
-    cmp_ = resolve_compare(eff.compare, eff.time, cal, today) if eff.compare else None
     return ResolvedIR(eff, tz, today, rr, cmp_, applied)
 
 

@@ -256,14 +256,12 @@ def test_rereview_r3_ratio_of_two_measures_without_a_unit_has_no_unit():
 from phase_b.contracts.ir import Having  # noqa: E402
 
 
-@pytest.mark.parametrize("measure", ["flows_b.measure_d", "pct_diff"], ids=["measure", "derived"])
 @pytest.mark.parametrize("on_side", [0, 1])
-def test_must_m1_dispatch_refuses_a_side_with_having(measure, on_side):
-    """Owner M1: IRv1.having is never applied, so any side IR with having is refused: CrossViewRefusal
-    deferred_feature:having (either side, measure or derived column)."""
+def test_must_m1_dispatch_refuses_a_side_with_having_on_a_measure_that_is_not_shown(on_side):
+    """Owner M1, v1.1 FLT-1: a group filter is built for the shown measures; any other one is refused, never dropped."""
     sides = [_ir("view_b", MB, dims=["flows_b.entity_key"]), _ir("view_c", MC, dims=["ledger_b.entity_key"])]
-    sides[on_side] = sides[on_side].model_copy(update={"having": [Having(measure=measure, op="gt", values=[0])]})
-    _refused(sides, _combine(["diff"], shared_dimensions=["dim_shared"]), doc("beta"), "deferred_feature:having")
+    sides[on_side] = sides[on_side].model_copy(update={"having": [Having(measure="flows_b.measure_e", op="gt", values=[0])]})
+    _refused(sides, _combine(["diff"], shared_dimensions=["dim_shared"]), doc("beta"), "deferred_feature:having_not_selected")
 
 
 # ================================================================ fiscal buckets refused until built (owner decision b)

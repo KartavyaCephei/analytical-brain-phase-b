@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Literal
 
 from phase_b.engine import calc
 from phase_b.engine.crossview import _op_kwargs
-from phase_b.flow.b10_shape import Shaper, baseline_col, split_derived_key
+from phase_b.flow.b10_shape import Shaper, baseline_col, derived_key, split_derived_key
 
 if TYPE_CHECKING:
     from phase_b.flow.naming import ColumnInfo
@@ -354,7 +354,8 @@ class _Run:
         # an op uses two sides; with more, the ShapedRun does not say which two
         if not sides or len(sides) > 2 or not all(self._known(c) for c in sides):
             return
-        if len(sides) < 2 and self._guard(sides[0]):
+        compared = baseline_col(sides[0].key) in self.keys
+        if len(sides) < 2 and self._guard(sides[0]) and not compared:
             return                                      # the other side's currency is not known
         exts = [self.info.metric_ext(c.member_id) for c in sides]
         same = len({c.unit for c in sides}) == 1
@@ -372,20 +373,23 @@ class _Run:
             ops["pct_diff"] = _OPS["diff"]
             if "diff" in self.keys or any(split_derived_key(k)[0] == "diff" for k in self.run.derived_metrics):
                 del ops["pct_diff"]
+        if compared:                                    # _against_baseline makes these from both values
+            ops = {op: v for op, v in ops.items() if op not in ("diff", "pct_diff")}
 
         for key, value in self.run.derived_metrics.items():
-            op, member = split_derived_key(key)
-            if op in ops and allowed[op] and baseline_col(member) not in self.keys:
+            op, _ = split_derived_key(key)
+            if op in ops and allowed[op]:
                 kind, label = ops[op]
                 self._add(_ASKED, kind, _number(value), units[op], measure,
                           label=self.run.derived_labels.get(key) or label)
 
         for op, (kind, label) in ops.items():            # one column per op on stitched rows
-            if op not in self.keys or not allowed[op]:
+            key = derived_key(op, sides[0].key) if compared else op
+            if key not in self.keys or key in self.run.derived_metrics or not allowed[op]:
                 continue
             changes = []
             for data, row in zip(self.sr.rows, self.rows):
-                value = _number(data.get(op))
+                value = _number(data.get(key))
                 if value is None or row.partial:
                     continue
                 point = _Point(value, row, data, _clip(row.start, row.end, None))

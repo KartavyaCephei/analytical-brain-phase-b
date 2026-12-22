@@ -44,9 +44,10 @@ from phase_b.contracts.plan import ClarifyOption, CrossFactCombine, NotCoveredRe
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.db import connect
-from phase_b.engine import unit_guard
+from phase_b.engine import capabilities, unit_guard
 from phase_b.engine.crossview import SIDE_NAMES, run_crossview
 from phase_b.engine.cube.engine import CubeEngine
+from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
@@ -269,35 +270,66 @@ def _derived_labels(res, combine) -> dict[str, str]:
 
 
 async def _cross(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved, engine_notes: list[str]):
-    """The cross-view run. Returns (run, CrossViewResult, ShapedRun | None). `resolved` is the B6 ResolvedIR of the
-    first side (the run's IR)."""
-    res = await run_crossview(t.deps.engine, irs, sq.combine, t.ctx.user, t.gctx, today=resolved.today, card=True)
+    """The cross-view run: query plans compared with each other. `resolved` is the B6 ResolvedIR of the first side (the
+    run's IR)."""
+    def table(res):
+        if res.case == 2:
+            return res.columns, res.rows
+        idx = sq.combine.side_indices       # cases 1 and 3: the engine total of each side, one row without groups
+        totals = tuple(res.side_totals.get(i, {}).get(m) for i in idx for m in irs[i].measures)
+        return _total_columns(irs, idx), [totals]
     # the run id uses the first side index, as the error path in _run_plans does: never a clash with a single plan
     first = sq.combine.side_indices[0]
-    run = _run_of(sq, first, irs[first], res.status, sql=res.sql, params=res.params,
-                  statements=res.statements, code=res.error_code)
+    # the group filters of every side limit the joined rows: B10 and the facts read them from the run
+    having = [h for i in sq.combine.side_indices for h in irs[i].having]
+    ir = irs[first].model_copy(update={"having": having})
+    return await _joined(t, sq, first, ir, irs, sq.combine, table, resolved, engine_notes)
+
+
+async def _compared(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
+                    engine_notes: list[str]) -> tuple[QueryRun, ShapedRun | None]:
+    """A comparison inside one query plan (CMP-1): two sides with exact dates. The run keeps the asked IR."""
+    code = capabilities.refusal(ir, None, t.ctx.manifest, t.deps.engine.dialect)
+    if ir.compare.kind == "segments" and ir.compare.filter_left == ir.compare.filter_right:
+        code = code or capabilities.SINGLE_VIEW_COMPARE         # both sides are the same data
+    if code is not None:
+        return _run_of(sq, i, ir, "not_covered", code=code), None
+    ordered = ir                    # without an order of its own, a breakdown shows the largest current values first
+    if ir.dimensions and ir.rank is None and not ir.order_by:
+        ordered = ir.model_copy(update={"order_by": [(ir.measures[0], "desc")]})
+    sides, combine = split_compare(ordered, resolved.compare)
+    run, _, shaped = await _joined(t, sq, i, ir, sides, combine, lambda res: to_compare_rows(res, ir), resolved,
+                                   engine_notes)
+    return run, shaped
+
+
+async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: list[IRv1], combine: CrossFactCombine,
+                  table: Callable, resolved, engine_notes: list[str]):
+    """Run the sides as one result. Returns (run, CrossViewResult, ShapedRun | None). `ir`: the IR of the run;
+    `table`: CrossViewResult -> (columns, rows) for shape."""
+    res = await run_crossview(t.deps.engine, sides, combine, t.ctx.user, t.gctx, today=resolved.today, card=True)
+    run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params, statements=res.statements,
+                  code=res.error_code)
     engine_notes += res.notes
     if res.status not in _OK_RUN:
         return run, res, None
     # one key for derived values (owner, 19 Dec 2026): the engine keys them by op; the run keys them by
     # b10_shape.derived_key(op, measure of the run's IR), the key visuals and B13 read
-    measure = irs[first].measures[0]
+    measure = ir.measures[0]
     metrics = {derived_key(op, measure): v for op, v in res.derived_metrics.items()}
-    labels = {derived_key(op, measure): text for op, text in _derived_labels(res, sq.combine).items()}
+    labels = {derived_key(op, measure): text for op, text in _derived_labels(res, combine).items()}
     run = run.model_copy(update={"derived_metrics": metrics, "derived_labels": labels})
-    to_shape = run
-    if res.case == 2:
-        rows, columns = res.rows, res.columns
-    else:       # cases 1 and 3: the engine total of each side, one row without groups
-        idx = sq.combine.side_indices
-        columns = _total_columns(irs, idx)
-        rows = [tuple(res.side_totals.get(i, {}).get(m) for i in idx for m in irs[i].measures)]
-        to_shape = run.model_copy(update={"ir": run.ir.model_copy(update={"dimensions": [], "time_grain": None})})
+    columns, rows = table(res)
+    to_shape = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(rows), truncated=len(rows) < len(res.rows),
+                                                            grand_total=None)})
+    if res.case != 2:
+        to_shape = to_shape.model_copy(update={"ir": ir.model_copy(update={"dimensions": [], "time_grain": None})})
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, to_shape, rows, columns, resolved)
     if res.units:       # CUR-6: a fixed symbol is never shown on numbers that have a currency of their own
         shaped = dataclasses.replace(shaped, unit=unit_guard.shown_unit(res.units, measure, shaped.unit))
     # the engine's cross-view values win over anything shape set; the ShapedRun carries the same run
-    final = shaped.run.model_copy(update={"ir": run.ir, "derived_metrics": metrics, "derived_labels": labels})
+    final = shaped.run.model_copy(update={"ir": ir, "derived_metrics": metrics,
+                                          "derived_labels": {**shaped.run.derived_labels, **labels}})
     return final, res, dataclasses.replace(shaped, run=final)
 
 
@@ -680,7 +712,8 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
         if i in skip:                                   # B6: no value matched, no statement runs for this plan
             jobs[i] = _empty_run(sq, i, ir)
         elif i not in cross_idx:
-            jobs[i] = _single(t, sq, i, ir, resolved[i], engine_notes)
+            run_plan = _single if ir.compare is None else _compared
+            jobs[i] = run_plan(t, sq, i, ir, resolved[i], engine_notes)
     results = dict(zip(jobs, await asyncio.gather(*jobs.values(), return_exceptions=True)))
     runs: list[QueryRun] = []
     shaped: dict[str, ShapedRun] = {}           # this card only; rows stay in memory (never stored or traced)

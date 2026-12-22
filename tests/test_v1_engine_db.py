@@ -146,16 +146,14 @@ def _time_run(world, flt):
                                      time=TimeRange(kind="all_time")))
 
 
-def test_b5_a_multi_value_time_filter_that_lost_values_is_refused(world):
+def test_b5_a_time_filter_with_several_dates_loses_no_value(world):
     from phase_b.contracts.ir import Filter
     name, eng, tenant, dsn, d, f = world
     member, col = TIME[name]
     days = _dates(dsn, d, f, name)
     res = _time_run(world, Filter(member=member, op="in", values=days[:2]))
-    engine_total = res.rows[0][0] if res.rows else None
-    # the message shows the value the engine gave and the reference (evidence of a lost value before the fix)
-    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:time_filter_multi_value"), (
-        res.status, engine_total, _total(dsn, d, f, f"{col} IN ('{days[0]}', '{days[1]}')"))
+    assert res.status == "ok"
+    assert res.rows[0][0] == _total(dsn, d, f, f"{col} IN ('{days[0]}', '{days[1]}')")
 
 
 @pytest.mark.parametrize("op", ["gt", "gte"])

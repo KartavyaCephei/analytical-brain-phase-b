@@ -33,9 +33,13 @@ DIALECTS: tuple[str, ...] = get_args(Dialect)
 
 PREFIX = "deferred_feature:"
 HAVING = PREFIX + "having"
+HAVING_DERIVED = PREFIX + "having_derived"
+HAVING_NOT_SELECTED = PREFIX + "having_not_selected"
 FISCAL_BUCKETS = PREFIX + "fiscal_buckets"
 TIME_FILTER_MULTI_VALUE = PREFIX + "time_filter_multi_value"
+VALUES_UNCLEAR = "filter_values_unclear"
 SINGLE_VIEW_COMPARE = PREFIX + "single_view_compare"
+COMPARE_TREND = PREFIX + "compare_trend"
 RANK = PREFIX + "rank"
 RANK_PARTITION = PREFIX + "rank_partition"
 RANK_BY_DERIVED = PREFIX + "rank_by_derived"
@@ -46,6 +50,7 @@ SHARE = PREFIX + "share"
 CROSS_VIEW = PREFIX + "cross_view"
 CROSS_OPS_SIDES = PREFIX + "cross_view_ops_many_sides"
 CROSS_SHARE = PREFIX + "cross_view_share"
+TOTALS_HAVING = PREFIX + "cross_view_totals_having"
 TOTALS_RANK = PREFIX + "cross_view_totals_rank"
 TOTALS_LIMIT = PREFIX + "cross_view_totals_limit"
 TOTALS_ORDER_BY = PREFIX + "cross_view_totals_order_by"
@@ -70,6 +75,13 @@ REFUSALS: dict[str, Refusal] = {
     # ---- parts of a query plan (TABLE, CONFLICTS): every one needs a planner text
     HAVING: Refusal("A filter on a calculated value is not supported yet.",
                     "a filter on the value of a measure (having)"),
+    HAVING_DERIVED: Refusal("A filter on a calculated difference or ratio is not supported yet.",
+                            "having on a calculated value such as diff in one query plan"),
+    HAVING_NOT_SELECTED: Refusal(
+        "A filter on a value that is not shown in the answer is not supported yet.",
+        "having on a measure that the query plan does not select: select that measure too"),
+    VALUES_UNCLEAR: Refusal("A filter in the question does not have one clear value to compare with.",
+                            "a filter with gt, gte, lt or lte and more than one value"),
     FISCAL_BUCKETS: Refusal(
         "Grouping by quarter or year is not supported yet when the fiscal year does not start in January.",
         "time_grain quarter or year when the fiscal year does not start in month 1"),
@@ -78,6 +90,8 @@ REFUSALS: dict[str, Refusal] = {
     SINGLE_VIEW_COMPARE: Refusal(
         "This kind of comparison is not supported yet.",
         "compare inside one query plan of route data: use named query plans and combine_request instead"),
+    COMPARE_TREND: Refusal("A comparison of two periods over time is not supported yet.",
+                           "compare together with a time_grain in one query plan"),
     RANK: Refusal("A ranking is not available.", "a ranking (rank)"),
     RANK_PARTITION: Refusal("A ranking inside each group is not supported yet.",
                             "a ranking inside groups (rank.partition_by) in one query plan"),
@@ -95,6 +109,8 @@ REFUSALS: dict[str, Refusal] = {
                              "ops over more than two compared query plans"),
     CROSS_SHARE: Refusal("A share of the total is not supported in a comparison of several queries.",
                          "a share of the total in compared query plans"),
+    TOTALS_HAVING: Refusal("A filter on a calculated value is not supported when the comparison gives only totals.",
+                           "having in compared query plans that have no common grouping"),
     TOTALS_RANK: Refusal("A ranking is not supported when the comparison gives only totals.",
                          "a ranking in compared query plans that have no common grouping"),
     TOTALS_LIMIT: Refusal("A row limit is not supported when the comparison gives only totals.",
@@ -179,8 +195,13 @@ def _all(cell: Cell) -> Cells:
 
 
 def _by(single: Cell, rows: Cell, totals: Cell) -> Cells:
-    """A comparison inside one view has the limits of a single view."""
+    """A comparison inside one view has the limits of a single view, unless its cell is written out."""
     return {"single": single, "same_view_compare": single, "cross_rows": rows, "cross_totals": totals}
+
+
+def _single(cell: Cell) -> Cells:
+    """Refused in one query, built on compared rows: a value calculated from two sides."""
+    return {**_all(BUILT), "single": cell}
 
 
 _OPS = "diff abs_diff pct_diff ratio"
@@ -199,13 +220,17 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("filters.member", "", _all(BUILT)),
     ("filters.op", "eq neq in not_in gt gte lt lte between contains is_null is_not_null", _all(BUILT)),
     ("filters.values", "", _all(BUILT)),
-    ("filters.values:several_dates", "", _all(TIME_FILTER_MULTI_VALUE)),    # on a time dimension, not between
+    ("filters.values:several_dates", "", _all(On(TIME_FILTER_MULTI_VALUE))),    # eq, neq, in, not_in on a date
+    ("filters.values:unclear", "", _all(VALUES_UNCLEAR)),           # gt, gte, lt, lte: not one value; eq, in: none
     ("filters.null_policy", "include exclude", _all(BUILT)),
-    ("having", "", _all(HAVING)),
-    ("having.measure", _OPS, _all(BUILT)),
+    ("having", "", _by(On(HAVING), On(HAVING), TOTALS_HAVING)),
+    ("having.measure", "", _all(BUILT)),
+    *((f"having.measure:{op}", "", _single(HAVING_DERIVED)) for op in _OPS.split()),
+    ("having.measure:not_selected", "", _by(HAVING_NOT_SELECTED, HAVING_NOT_SELECTED, BUILT)),
     ("having.op", "gt gte lt lte between eq neq", _all(BUILT)),
     ("having.values", "", _all(BUILT)),
-    ("compare", "", _by(SINGLE_VIEW_COMPARE, BUILT, BUILT)),        # the sides of a joined result carry it
+    ("having.values:unclear", "", _by(VALUES_UNCLEAR, VALUES_UNCLEAR, BUILT)),      # not one value, other than between
+    ("compare", "", _by(On(SINGLE_VIEW_COMPARE), BUILT, BUILT)),    # split into two sides: engine/period_sides.py
     ("compare.kind", "previous_period same_period_last_year arbitrary_periods segments", _all(BUILT)),
     ("compare.compare_mode", "same_elapsed_days full_prior_period", _all(BUILT)),
     ("compare.period_a", "", _all(BUILT)),
@@ -216,20 +241,20 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("rank", "", _by(On(RANK), On(RANK), TOTALS_RANK)),
     ("rank.by", "", _all(BUILT)),
     ("rank.by:not_selected", "", _by(RANK_BY_NOT_SELECTED, BUILT, BUILT)),
-    ("rank.by:derived", "", _by(RANK_BY_DERIVED, BUILT, BUILT)),    # each value of ir.Derived, and any other name
+    ("rank.by:derived", "", _single(RANK_BY_DERIVED)),    # each value of ir.Derived, and any other name
     ("rank.direction", "desc asc", _all(BUILT)),
     ("rank.n", "", _all(BUILT)),
     ("rank.rank_mode", "rank dense_rank row_number", _all(BUILT)),
     ("rank.partition_by", "", _by(RANK_PARTITION, BUILT, BUILT)),
-    ("share", "", _by(On(SHARE), CROSS_SHARE, CROSS_SHARE)),
+    ("share", "", {**_all(CROSS_SHARE), "single": On(SHARE)}),
     ("share.measure", "", _all(BUILT)),
     ("share.by", "", _all(BUILT)),
     ("share.share_scope", "filtered unfiltered", _all(BUILT)),
     ("share.remainder_row", "", _all(BUILT)),
     ("order_by", "asc desc", _all(BUILT)),
-    ("order_by:derived", "", _by(ORDER_BY_DERIVED, BUILT, BUILT)),
+    ("order_by:derived", "", _single(ORDER_BY_DERIVED)),
     ("limit", "", _all(BUILT)),
-    ("combine", "", _by(SINGLE_VIEW_COMPARE, On(CROSS_VIEW), On(CROSS_VIEW))),
+    ("combine", "", _by(On(SINGLE_VIEW_COMPARE), On(CROSS_VIEW), On(CROSS_VIEW))),
     ("combine.side_indices", "", _all(BUILT)),
     ("combine.shared_dimensions", "", _all(BUILT)),
     ("combine.ops", _OPS, _all(BUILT)),
@@ -245,7 +270,8 @@ TABLE: dict[str, Cells] = {name: cells for op, values, cells in _ENTRIES
 # two operations that do not work together -> cells. By path, because a pair refused on one path works on another.
 # On the totals path the groups of a side are not shown, so its limit and order would be lost.
 CONFLICTS: dict[frozenset[str], Cells] = {
-    frozenset({"rank", "time_grain"}): _by(RANK_WITH_TIME_GRAIN, BUILT, BUILT),
+    frozenset({"compare", "time_grain"}): {**_all(BUILT), "same_view_compare": COMPARE_TREND},
+    frozenset({"rank", "time_grain"}): _single(RANK_WITH_TIME_GRAIN),
     frozenset({"limit", "dimensions"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"limit", "time_grain"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"order_by", "dimensions"}): _by(BUILT, BUILT, TOTALS_ORDER_BY),
@@ -362,13 +388,17 @@ def _walk(model: Contract, prefix: str = "") -> Iterable[str]:
 
 
 def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
-    """The operations that one query plan (and the comparison it is a side of) asks for. The two that depend on the
-    model, `time_grain:fiscal_bucket` and `filters.values:several_dates`, are added by `refusal`."""
+    """The operations that one query plan (and the comparison it is a side of) asks for. Those that depend on the
+    model, `time_grain:fiscal_bucket` and `filters.values:<x>`, are added by `refusal`."""
     ops = set(_walk(ir))
     if combine is not None:
         ops |= {"combine", *_walk(combine, "combine.")}
-        if combine.ops and len(combine.side_indices) > 2:
+        if len(combine.side_indices) > 2 and (combine.ops or any("." not in h.measure for h in ir.having)):
             ops.add("combine.ops:many_sides")
+    if any("." in h.measure and h.measure not in ir.measures for h in ir.having):
+        ops.add("having.measure:not_selected")
+    if any(h.op != "between" and len(h.values) != 1 for h in ir.having):
+        ops.add("having.values:unclear")
     if ir.rank is not None:
         if "." not in ir.rank.by:                       # a derived name (diff, pct_diff, ...), not a member
             ops.add("rank.by:derived")
@@ -384,8 +414,9 @@ def _model_operations(ir: IRv1, info: policy.ModelInfo) -> Iterable[str]:
         yield "time_grain:fiscal_bucket"
     defaults = [df.filter for df in info.views[ir.view].ext.default_filters] if ir.view in info.views else []
     for f in [*ir.filters, *defaults]:                  # the default filters of the view go through the same filter
-        if info.kinds.get(f.member) == "time_dimension" and f.op != "between" and \
-                len([v for v in f.values if v is not None]) > 1:
+        if (f.op in ("gt", "gte", "lt", "lte") and len(f.values) != 1) or (f.op in ("eq", "in") and not f.values):
+            yield "filters.values:unclear"                          # Cube would read only the first value
+        elif info.kinds.get(f.member) == "time_dimension" and f.op != "between" and len(f.values) > 1:
             yield "filters.values:several_dates"
 
 

@@ -387,13 +387,13 @@ def test_a_bad_token_raises_auth_refused_and_returns_no_response(hx):
 
 # ================================================================ 5. not_covered
 def test_having_card_is_not_covered_deferred_feature(hx):
-    """Brief: a not_covered card (having): never ignored. reason deferred_feature, detail deferred_feature:having,
+    """Brief: a not_covered card (having): never ignored. reason deferred_feature, detail with the code,
     no statement runs."""
-    plan = sq(1, plans=[hx.ir(having=[Having(measure=hx.w.measure, op="gt", values=[0])])])
+    plan = sq(1, plans=[hx.ir(having=[Having(measure="diff", op="gt", values=[0])])])
     resp = hx.run(plan)
     c = cards(resp)["sq_1"]
     assert c.status == "not_covered"
-    assert c.not_covered_reason == "deferred_feature" and c.not_covered_detail == "deferred_feature:having"
+    assert c.not_covered_reason == "deferred_feature" and c.not_covered_detail == "deferred_feature:having_derived"
     assert hx.gw_calls == []
 
 

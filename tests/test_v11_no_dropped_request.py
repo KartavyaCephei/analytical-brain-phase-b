@@ -37,8 +37,8 @@ PARTS = {
     "order_by": dict(order_by=[(MD, "desc")]),
 }
 DF = "deferred_feature:"
-REFUSED = [("rows", "share", DF + "cross_view_share"), ("rows", "having", DF + "having"),
-           ("totals", "share", DF + "cross_view_share"), ("totals", "having", DF + "having"),
+REFUSED = [("rows", "share", DF + "cross_view_share"),
+           ("totals", "share", DF + "cross_view_share"), ("totals", "having", DF + "cross_view_totals_having"),
            ("totals", "rank", DF + "cross_view_totals_rank"), ("totals", "limit", DF + "cross_view_totals_limit"),
            ("totals", "order_by", DF + "cross_view_totals_order_by")]
 

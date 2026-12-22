@@ -269,13 +269,12 @@ from phase_b.contracts.ir import Filter                              # noqa: E40
 
 # Evidence (Cube SQL on F-alpha, 21 Dec 2026): a time filter turns into ONE date range of its FIRST value: `in` with
 # two dates kept only the first (engine 114 vs reference 234 on F-alpha); `gt` with two values dropped the second. A
+# v1.1 FLT-4: `in` / `eq` with several dates are built (test_v11_dates.py); FLT-5: gt / gte / lt / lte stay refused. A
 # single-value gt / gte is correct (`> day 23:59:59.999`, `>= day 00:00`, equal to the reference): not refused.
 @pytest.mark.parametrize("op,values,code", [
-    ("in", [date(2026, 1, 5), date(2026, 1, 9)], "deferred_feature:time_filter_multi_value"),
-    ("eq", [date(2026, 1, 5), date(2026, 1, 9)], "deferred_feature:time_filter_multi_value"),
-    ("gt", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
-    ("gte", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
-    ("lt", [date(2026, 1, 5), date(2026, 3, 1)], "deferred_feature:time_filter_multi_value"),
+    ("gt", [date(2026, 1, 5), date(2026, 3, 1)], "filter_values_unclear"),
+    ("gte", [date(2026, 1, 5), date(2026, 3, 1)], "filter_values_unclear"),
+    ("lt", [date(2026, 1, 5), date(2026, 3, 1)], "filter_values_unclear"),
 ])
 def test_b5_a_time_filter_that_would_lose_values_is_refused_loudly(name, op, values, code):
     f = Filter(member=W[name].time, op=op, values=values)
@@ -459,9 +458,9 @@ def test_r6_the_cross_view_probe_honours_truncated():
     assert (res.status, res.error_code) == ("not_covered", "cross_fact_truncated_v1_1")
 
 
-def test_r7_a_multi_value_time_default_filter_is_refused_too(name):
+def test_r7_an_unclear_time_default_filter_is_refused_too(name):
     d = doc(name)
     v = next(x for x in h.views(d) if x["name"] == W[name].view)
     v.setdefault("ext", {}).setdefault("default_filters", []).append(
-        {"filter": {"member": W[name].time, "op": "in", "values": ["2026-01-05", "2026-01-09"]}, "overridable": False})
-    assert deferred.deferred_code(ir(name), d) == "deferred_feature:time_filter_multi_value"
+        {"filter": {"member": W[name].time, "op": "gt", "values": ["2026-01-05", "2026-01-09"]}, "overridable": False})
+    assert deferred.deferred_code(ir(name), d) == "filter_values_unclear"

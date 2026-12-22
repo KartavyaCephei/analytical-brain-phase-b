@@ -168,19 +168,20 @@ class CubeEngine:
             raise EngineRefusal(status, e.code, e.message) from None
         info = policy.get_model(manifest)
         tables = {ds: ".".join(info._m.ds_ext[ds].ident.parts) for ds in policies}
-        text, meta = compiled.sql, None
+        text, params, meta = compiled.sql, compiled.params, None
         if plan is None:
             cols = _columns(compiled, self.dialect, view)
         else:
             try:
                 text, cols, meta = semi_additive.build(compiled, self.dialect, plan)
+                params = [*params, *(number for *_, number in plan.having)]
             except semi_additive.SemiRefusal as e:
                 raise EngineRefusal("error", e.code, e.detail) from None
         try:
-            check_policy_sql(text, compiled.params, self.dialect, policies, tables)   # the SQL that will run
+            check_policy_sql(text, params, self.dialect, policies, tables)   # the SQL that will run
         except SqlCheckRefusal as e:
             raise EngineRefusal("error", "sec3_check_failed", e.code) from None     # never run
-        sql, params = gateway_form(text, compiled.params, self.dialect)
+        sql, params = gateway_form(text, params, self.dialect)
         return CompiledQuery(sql, params, self.dialect, [view], tuple(cols), compiled.sql, compiled.params, meta)
 
     # ---- run
@@ -198,16 +199,19 @@ class CubeEngine:
         except EngineRefusal as e:
             return EngineResult([], [], e.status, e.code)
         res = await self.execute(cq, ctx)
-        if res.status == "ok" and len(res.rows) > n:
-            if guard is not None and guard.one_for_all:
-                # CUR-5: the rows that are cut away were compared too, so the same question without the groups needs
-                # one unit (the time grain goes in a second step: a stock measure reads other rows without it)
-                whole = await self.run(ir.model_copy(update={
-                    "dimensions": [], "time_grain": ir.time_grain if ir.dimensions else None, "rank": None,
-                    "share": None, "order_by": [(ir.measures[0], "desc")] if ir.dimensions and ir.time_grain else [],
-                    "limit": None}), user, ctx, slice_filters=slice_filters, today=today)
-                if whole.status not in ("ok", "empty"):
-                    return dataclasses.replace(whole, rows=[], columns=[])
+        cut = res.status == "ok" and len(res.rows) > n
+        if guard is not None and guard.one_for_all and (cut or (ir.having and res.status in ("ok", "empty"))):
+            # CUR-5: the rows that are cut away or that a group filter hides were compared too, so the same question
+            # without the groups needs one unit (the time grain goes in a second step: a stock measure reads other
+            # rows without it)
+            grain = ir.time_grain if ir.dimensions or ir.having else None
+            whole = await self.run(ir.model_copy(update={
+                "dimensions": [], "time_grain": grain, "rank": None, "share": None, "having": [],
+                "order_by": [(ir.measures[0], "desc")] if grain else [], "limit": None}),
+                user, ctx, slice_filters=slice_filters, today=today)
+            if whole.status not in ("ok", "empty"):
+                return dataclasses.replace(whole, rows=[], columns=[])
+        if cut:
             res = dataclasses.replace(res, rows=list(res.rows[:n]), truncated=True,
                                       row_units={m: u[:n] for m, u in res.row_units.items()})
         return res

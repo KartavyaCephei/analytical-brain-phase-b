@@ -1,0 +1,35 @@
+"""Pure ranking of result rows by one column, optionally within partitions."""
+from __future__ import annotations
+
+from phase_b.contracts.ir import Rank
+
+
+def _sorted_nulls_last(rows: list[tuple], perm: list[int], at: int, desc: bool) -> list[int]:
+    present = [j for j in perm if rows[j][at] is not None]
+    present.sort(key=lambda j: rows[j][at], reverse=desc)
+    return present + [j for j in perm if rows[j][at] is None]
+
+
+def rank_rows(rows: list[tuple], by: int, rank: Rank, partition: list[int]) -> tuple[list[int], dict[int, int]]:
+    """Return kept row indexes in rank order and the rank number for each.
+
+    Sorting is stable, NULLs come last, and equal values at the cutoff are
+    retained for rank and dense_rank. Partitions follow first appearance.
+    """
+    groups: dict[tuple, list[int]] = {}
+    for j, row in enumerate(rows):
+        groups.setdefault(tuple(row[k] for k in partition), []).append(j)
+    kept: list[int] = []
+    rank_n: dict[int, int] = {}
+    for group in groups.values():
+        ordered = _sorted_nulls_last(rows, group, by, rank.direction == "desc")
+        previous, sparse, dense = object(), 0, 0
+        for position, j in enumerate(ordered, 1):
+            if rows[j][by] != previous or rank.rank_mode == "row_number":
+                sparse, dense, previous = position, dense + 1, rows[j][by]
+            number = {"rank": sparse, "dense_rank": dense, "row_number": position}[rank.rank_mode]
+            if number <= rank.n:
+                kept.append(j)
+                rank_n[j] = number
+    kept.sort(key=lambda j: rank_n[j])
+    return kept, rank_n

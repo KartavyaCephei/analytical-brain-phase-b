@@ -24,7 +24,7 @@ from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
 from phase_b.flow.disclosures import NOTE
-from phase_b.flow.naming import describe_columns, display_name, fixed_unit, split_side, with_period
+from phase_b.flow.naming import describe_columns, display_name, filters_text, fixed_unit, split_side, with_period
 from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
@@ -149,11 +149,12 @@ class Shaper:
         if ir is None:
             return out
         keys = dict.fromkeys(k for row in out.rows for k in row) or dict.fromkeys([*ir.dimensions, *ir.measures])
-        cols = describe_columns(self.info, out.run, [*keys, *out.run.derived_metrics],
+        cols = describe_columns(self.info, out.run, [*(keys | dict.fromkeys(out.run.derived_metrics))],
                                 [with_period(ir, resolved)])
         names = {c.key: c.name for c in cols}
+        # the label of a comparison is for both sides, not for the current one
         return replace(out, columns=cols,
-                       measure_label=names.get(ir.measures[0], out.measure_label),
+                       measure_label=out.measure_label if ir.compare else names.get(ir.measures[0], out.measure_label),
                        dimension_label=names.get(ir.dimensions[0], out.dimension_label) if ir.dimensions else None)
 
     def _shaped(self, run: QueryRun, resolved: ResolvedIR, *, asked_for: bool) -> ShapedRun:
@@ -199,6 +200,8 @@ class Shaper:
                 return ShapedRun(run=err, rows=rows, notices=notices, aux_runs=aux, **common)
         derived, labels = self._derived(ir, rows, kind)
         rows, meta, no_data = self._time_fixes(run, resolved, ir, rows, meta)
+        if ir.having and (ir.share is not None or meta.grand_total is not None):         # FLT-3
+            labels = {**labels, f"{NOTE}total_before_group_filter": ""}
         if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
             labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
@@ -218,10 +221,10 @@ class Shaper:
     @staticmethod
     def _all_null_scalar(ir: IRv1, rows: list[dict]) -> bool:
         """Owner Q7: an ungrouped aggregate always returns one row; when every measure in it is NULL it is empty.
-        The totals of several sides ("a:<measure>"): when every side is NULL."""
+        The totals of several sides ("a:<measure>", or a measure and its baseline): when every side is NULL."""
         if ir.dimensions or ir.time_grain is not None or len(rows) != 1:
             return False
-        keys = [k for k in rows[0] if split_side(k)[0]] or ir.measures
+        keys = [k for k in rows[0] if split_side(k)[0]] or [*ir.measures, *map(baseline_col, ir.measures)]
         return all(rows[0].get(k) is None for k in keys)
 
     @staticmethod
@@ -381,6 +384,14 @@ class Shaper:
         # Q13: buckets that start after data_as_of (unknown: after today) are not real data: kept as None
         # ("no data yet"), never zero-filled, never dropped. `as_of` is already data_as_of or resolved.today.
         fill_until = as_of
+        main = ir.time.time_dim if ir.time is not None and ir.time.time_dim else \
+            self.info.views[ir.view].ext.default_time_dim
+        if ir.having or any(f.member == main and f.op != "is_not_null" for f in ir.filters):
+            # a bucket that is not in the rows may have been removed by a filter: filling it would show a false 0
+            keys = [self._bucket_key(r[TIME_KEY]) for r in rows]
+            partial = self.calc.partial_periods(sorted(set(keys)), ir.time_grain, as_of, **calendar_kwargs)
+            return [{**r, TIME_KEY: k.isoformat()} for r, k in zip(rows, keys)], \
+                meta.model_copy(update={"partial_period_buckets": list(partial)}), []
         no_data: list[str] = []
         series: dict[tuple, list] = {}
         for r in rows:
@@ -436,15 +447,20 @@ class Shaper:
                     dimension_label=display_name(self.info, ir.dimensions[0]) if ir.dimensions else None,
                     display_formats=formats)
 
-    @staticmethod
-    def _subtitle(run: QueryRun, resolved: ResolvedIR) -> str:
+    def _subtitle(self, run: QueryRun, resolved: ResolvedIR) -> str:
         t = resolved.time
-        parts = ["all time" if t.start is None or t.end is None else _range_text(t.start, t.end)]
+        everything = "the dates of the filter" if t.source == "date_filter" else "all time"
+        parts = [everything if t.start is None or t.end is None else _range_text(t.start, t.end)]
         if t.source == "default_time_range":
             parts[0] += " (default time range)"
         c = resolved.compare
-        if c is not None and c.previous is not None:
-            parts.append(f"compared with {_range_text(*c.previous)} ({c.mode})")
+        if c is not None and c.kind == "segments":
+            asked = run.ir.compare
+            parts.append(f"{filters_text(self.info, asked.filter_left)} compared with "
+                         f"{filters_text(self.info, asked.filter_right)}")
+        elif c is not None:         # the mode says how the baseline dates were found; two named periods have none
+            mode = "" if c.kind == "arbitrary_periods" else f" ({c.mode})"
+            parts.append(f"compared with {period_text(c.previous)}{mode}")
         share = run.ir.share
         if share is not None:
             parts.append(f"share of {share.share_scope} total")

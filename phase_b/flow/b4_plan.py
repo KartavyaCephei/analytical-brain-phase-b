@@ -65,6 +65,8 @@ Rules:
   last day of the period: "October 2026" -> start 2026-10-01, end 2026-11-01 (not 2026-10-31);
   "2025" -> start 2025-01-01, end 2026-01-01; Q1 -> start 2026-01-01, end 2026-04-01;
   "1 to 31 October" -> start 2026-10-01, end 2026-11-01.
+- A limit on the value of a group ("more than 100 orders") is having, not filters. pct_diff and ratio are
+  fractions there: 10 % is 0.1.
 {limits}
 - Never guess a member, a value or a number to make a plan work.
 - If the question is ambiguous in a way that changes the answer, return route clarify with
@@ -80,6 +82,12 @@ Rules:
   the period of the earlier answer). "Last month" or "this month" is set_period with a relative
   time (counted from today). Set follow_up.card only when the question names one earlier answer.
   If "all <category>" can mean "remove the filter" or "group by it", return route clarify.
+- To compare ONE measure between two periods or two groups, use one query plan with compare. Against the
+  period before or the same period last year: put the asked period in time and use kind previous_period or
+  same_period_last_year; code finds the baseline dates. Only when the question names two separate periods:
+  arbitrary_periods, period_a = the asked one, period_b = the baseline. Two groups: segments, filter_left =
+  the asked one, filter_right = the baseline, only when the question says which one is the baseline; else
+  named query plans. Without ops the answer shows both values, the difference and the % change.
 - To compare query plans with each other, give every query plan of that sub-question a short name, in the
   words of the question, in
   plan_names (same order) and fill combine_request: sides (the names compared), ops, and baseline (the
@@ -132,13 +140,15 @@ def _normalize_time_ranges(plan: PlanOutput, cal_type: str = "gregorian",
     translate.resolve_range's `end - 1 day` yields the right inclusive SQL bound.
     Already-exclusive ends (not at a period boundary) pass through unchanged."""
     edits = plan.follow_up.edits if plan.follow_up is not None else []
-    for holder in [qp for sq in plan.sub_questions for qp in sq.query_plans] + list(edits):
-        tr = holder.time
+    plans = [qp for sq in plan.sub_questions for qp in sq.query_plans]
+    periods = [(qp.compare, name) for qp in plans if qp.compare is not None for name in ("period_a", "period_b")]
+    for holder, name in [(h, "time") for h in [*plans, *edits]] + periods:
+        tr = getattr(holder, name)
         if tr is None or tr.kind != "absolute" or tr.end is None \
                 or tr.unit not in ("month", "quarter", "year"):
             continue
         if _is_last_day_of_period(tr.end, tr.unit, cal_type, fiscal_year_start_month):
-            holder.time = tr.model_copy(update={"end": tr.end + timedelta(days=1)})
+            setattr(holder, name, tr.model_copy(update={"end": tr.end + timedelta(days=1)}))
     return plan
 
 

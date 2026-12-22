@@ -11,11 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from phase_b.config import LIMITS
-from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.run import QueryRun
 from phase_b.engine import calc, crossview, unit_guard
 from phase_b.engine.cube.engine import CubeEngine
+from phase_b.engine.period_sides import split_compare
 from phase_b.flow import b6_resolve
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.gateway.gateway import GatewayContext
@@ -83,8 +84,8 @@ def _dimension_allowed(rc: RcaContext, dim: str) -> bool:
     return ext is None or ext.pii == "allow"
 
 
-def _periods(rc: RcaContext) -> tuple[TimeRange, TimeRange] | None:
-    """(period A, period B) of the baseline compare as absolute ranges (B6 rules, same_elapsed_days)."""
+def _sides(rc: RcaContext, measures: list[str], dims: list[str]) -> list[IRv1] | None:
+    """`measures` by `dims` in the two periods of the baseline compare; None without two periods."""
     b = rc.baseline
     if b.compare is None:
         return None
@@ -95,14 +96,8 @@ def _periods(rc: RcaContext) -> tuple[TimeRange, TimeRange] | None:
         return None
     if rcmp.current is None or rcmp.previous is None:
         return None
-    dim = b.time.time_dim if b.time is not None else None
-    return tuple(TimeRange(kind="absolute", start=r[0], end=r[1], time_dim=dim)
-                 for r in (rcmp.current, rcmp.previous))
-
-
-def _side(rc: RcaContext, measures: list[str], tr: TimeRange, dims: list[str]) -> IRv1:
-    b = rc.baseline
-    return IRv1(view=b.view, measures=measures, dimensions=dims, time=tr, filters=list(b.filters))
+    ir = IRv1(view=b.view, measures=measures, dimensions=dims, time=b.time, filters=b.filters, compare=b.compare)
+    return split_compare(ir, rcmp)[0]
 
 
 def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None) -> int:
@@ -131,12 +126,10 @@ def _num(v) -> float | None:
     return None if v is None else float(v)
 
 
-async def _totals(rc: RcaContext, measures: list[str], ta: TimeRange, tb: TimeRange):
-    """Ungrouped engine totals of `measures` for both periods (crossview case 1)."""
-    sides = [_side(rc, measures, ta, []), _side(rc, measures, tb, [])]
+async def _totals(rc: RcaContext, sides: list[IRv1]):
+    """Ungrouped engine totals of both periods (crossview case 1)."""
     combine = CrossFactCombine(side_indices=[0, 1], baseline_side_index=1)
-    res = await crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today)
-    return sides[0], res
+    return await crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today)
 
 
 def _totals_of(res, measures: list[str]) -> dict[str, tuple[float | None, float | None]]:
@@ -150,14 +143,13 @@ def compare_periods(rc: RcaContext, args: dict) -> dict:
     m = args["measure"]
     if not _allowed(rc, m):
         return {"error": "member_not_allowed"}
-    periods = _periods(rc)
-    if periods is None:
+    sides = _sides(rc, [m], [])
+    if sides is None:
         return {"error": "no_baseline_periods"}
-    ta, tb = periods
-    ir, res = _call(rc, _totals(rc, [m], ta, tb)) or (None, None)
+    res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, ir, res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     a, b = _totals_of(res, [m])[m]
@@ -170,6 +162,7 @@ def compare_periods(rc: RcaContext, args: dict) -> dict:
     pct = calc.apply_op("pct_diff", a, b, **kw)
     diff = calc.apply_op("diff", a, b, **kw).value
     _numbers(rc, ri, {"a": a, "b": b, "diff": diff, "pct_diff": pct.value})
+    ta, tb = (s.time for s in sides)
     return {"measure": m, "period_a": [ta.start.isoformat(), ta.end.isoformat()],
             "period_b": [tb.start.isoformat(), tb.end.isoformat()], "a": a, "b": b,
             "diff": diff, "pct_diff": pct.value, "pct_label": pct.label}
@@ -181,11 +174,9 @@ def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
     m, dim, n = args["measure"], args["dimension"], args["top_n"]
     if not _allowed(rc, m) or not _dimension_allowed(rc, dim):
         return {"error": "member_not_allowed"}
-    periods = _periods(rc)
-    if periods is None:
+    sides, totals = _sides(rc, [m], [dim]), _sides(rc, [m], [])
+    if sides is None:
         return {"error": "no_baseline_periods"}
-    ta, tb = periods
-    sides = [_side(rc, [m], ta, [dim]), _side(rc, [m], tb, [dim])]
     combine = CrossFactCombine(side_indices=[0, 1], ops=["diff"], missing_key_policy="zero_fill",
                                baseline_side_index=1)
     res = _call(rc, crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today))
@@ -199,10 +190,10 @@ def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
     # a stitched row: key, a, b, in_a, in_b, diff; ranked by ABS(delta) over the complete stitched result
     rows = [{"value": r[0], "a": _num(r[1]), "b": _num(r[2]), "delta": _num(r[-1])} for r in res.rows]
     rows.sort(key=lambda r: -abs(r["delta"] or 0.0))
-    _, tot = _call(rc, _totals(rc, [m], ta, tb)) or (None, None)
+    tot = _call(rc, _totals(rc, totals))
     if tot is None:
         return {"error": "timeout"}
-    _record(rc, _side(rc, [m], ta, []), tot.status, statements=tot.statements, code=tot.error_code)
+    _record(rc, totals[0], tot.status, statements=tot.statements, code=tot.error_code)
     if tot.status not in ("ok", "empty"):
         return _error(rc, tot.error_code)
     total_a, total_b = _totals_of(tot, [m])[m]
@@ -225,14 +216,13 @@ def decompose_metric(rc: RcaContext, args: dict) -> dict:
     drivers = [d for d in ext.drivers if _allowed(rc, d)]          # a driver the user may not see is omitted
     if not drivers:
         return {"components": [], "paired": []}
-    periods = _periods(rc)
-    if periods is None:
+    sides = _sides(rc, drivers, [])
+    if sides is None:
         return {"error": "no_baseline_periods"}
-    ta, tb = periods
-    ir, res = _call(rc, _totals(rc, drivers, ta, tb)) or (None, None)
+    res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, ir, res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     if res.status == "empty":

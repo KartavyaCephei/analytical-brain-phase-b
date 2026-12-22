@@ -152,7 +152,10 @@ class _GatewaySource:
         measures = list(ir.measures)
         if ir.share is not None and ir.share.measure not in measures:
             measures.append(ir.share.measure)
-        q = _strip(ir, measures=measures, dimensions=[], time_grain=None, order_by=[], limit=None, having=[])
+        # of a comparison: the total of the asked side; its segment filter would go with the compare
+        filters = [*ir.filters, *(ir.compare.filter_left if ir.compare else ())]
+        q = _strip(ir, measures=measures, filters=filters, dimensions=[], time_grain=None, order_by=[], limit=None,
+                   having=[])
         res = self._run(q, slice_filters=scope != "unfiltered")
         if res.error_code in CODES:             # two currencies in the total: the card is refused, not only its total
             raise GuardRefusal(res.error_code)

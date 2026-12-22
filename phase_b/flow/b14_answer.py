@@ -84,12 +84,16 @@ def _filters_text(ctx: LoadedContext, irs: list) -> list[str]:
     info = policy.get_model(ctx.manifest)
     out: list[str] = []
     for i in irs:
-        for f in i.filters:
+        for f in [*i.filters, *(i.compare.filter_left + i.compare.filter_right if i.compare else ())]:
             if not _visible_in_view(ctx, i.view, f.member):
                 t = HIDDEN_DEFAULT_FILTER
             else:
                 name = display_name(info, f.member)
                 t = f"{name} {f.op} {f.values}" if getattr(f, "values", None) is not None else f"{name} {f.op}"
+            if t not in out:
+                out.append(t)
+        for h in i.having:
+            t = f"{display_name(info, h.measure)} {h.op} {h.values}"
             if t not in out:
                 out.append(t)
     return out

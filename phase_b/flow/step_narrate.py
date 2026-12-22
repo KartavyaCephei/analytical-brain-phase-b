@@ -35,7 +35,7 @@ def _derived_units(sources: list[ShapedRun]) -> dict[str, str]:
     """Unit symbol per derived key, so a backed '5%' is not rejected for a missing unit (spec 9.3)."""
     units: dict[str, str] = {}
     for s in sources:
-        for key in s.run.derived_metrics:
+        for key in [*s.run.derived_metrics, *(s.rows[0] if s.rows else ())]:     # a breakdown: a column per op
             op, _ = split_derived_key(key)
             if op in _PCT_OPS:
                 units[key] = "pct"

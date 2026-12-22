@@ -65,9 +65,19 @@ def _compare(sr):
     return sr.run.ir.compare
 
 
+def _sides_of(sr) -> list:
+    """The columns of the side values of a joined run ("a:<measure>", "b:<measure>")."""
+    return [c for c in sr.columns if split_side(c.key)[0]]
+
+
 def _ops(sr) -> list[str]:
-    c = _compare(sr)
-    return list(c.ops) if c else []
+    """The ops of the run, the changes first: as asked, else (default ops, or a joined run) those that have a value."""
+    ops = list(_compare(sr).ops) if _compare(sr) else []
+    if not ops:
+        keys = dict.fromkeys([*sr.run.derived_metrics, *(sr.rows[0] if sr.rows else ())])
+        ops = [op for op, m in map(split_derived_key, keys)
+               if m == _measure(sr) and not split_side(derived_key(op, m))[0]]
+    return sorted(ops, key=lambda op: _DIVERGING_OPS.index(op) if op in _DIVERGING_OPS else len(_DIVERGING_OPS))
 
 
 def _title(sr) -> str:
@@ -84,9 +94,11 @@ def _filters_key(sr) -> tuple:
 
 
 def dedupe_key(sr):
-    """Spec 10 "no duplicates": (shape, measure, dimension, time range) plus the filters, so the same slice with
-    different filters is two charts, not one."""
-    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr), _filters_key(sr))
+    """Spec 10 "no duplicates": (shape, measure, dimension, time range) plus the filters and the comparison, so the same
+    slice with different filters is two charts, not one."""
+    compare = _compare(sr)
+    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr), _filters_key(sr),
+            compare and compare.model_dump_json())
 
 
 def _priority(sr) -> int:
@@ -120,6 +132,7 @@ def _table(sr, title: str | None = None) -> TableSpec:
         cols += [k for k in row if k not in cols]
     if not cols:
         cols = [*_dims(sr), *sr.run.ir.measures]
+    cols += [k for k in sr.run.derived_metrics if k not in cols]
     meta = sr.run.rows_meta
     return TableSpec(run_id=sr.run.run_id, title=title or _title(sr), columns=cols,
                      truncated=bool(meta and meta.truncated),
@@ -137,30 +150,45 @@ def _breakdown_kind(sr, limits) -> tuple[str, list[str]]:
     m = _measure(sr)
     if sr.run.shape == "share_of_total":
         return _share_kind(sr, limits), []
-    c = _compare(sr)
-    if not c:
+    if not _compare(sr):
         return "bar_h", []
-    delta = [derived_key(op, m) for op in c.ops if op in _DIVERGING_OPS]
-    if delta:
-        return "bar_diverging", delta
+    delta = [derived_key(op, m) for op in _ops(sr) if op in _DIVERGING_OPS]
+    if delta:                           # one of them: an amount and a percent do not fit on one axis
+        return "bar_diverging", delta[:1]
     return "bar_grouped", [m, baseline_col(m)]
 
 
-def _chart_of(sr, limits) -> VisualSpec | None:
-    """One chart for one run, or None when the shape gets no chart."""
+def _side_charts(sr, pr, dim) -> list[VisualSpec]:
+    """A joined breakdown: the sides of one unit in one chart."""
+    units: dict[str, list] = {}
+    for c in _sides_of(sr):
+        units.setdefault(c.unit or c.member_id, []).append(c)
+    out = []
+    for cols in units.values():
+        title = None if len({c.member_id for c in _sides_of(sr)}) == 1 else " / ".join(c.name for c in cols) \
+            + (f" ({cols[0].unit})" if cols[0].unit else "")
+        out.append(_spec("bar_grouped" if len(cols) > 1 else "bar_h", sr, pr, dimension=dim, title=title,
+                         series=[c.key for c in cols], measure=cols[0].member_id))
+    return out
+
+
+def _charts_of(sr, limits) -> list[VisualSpec]:
+    """The charts of one run: one, or one per unit of a joined run; none when the shape gets no chart."""
     shape, pr = sr.run.shape, _priority(sr)
     if len(sr.rows) < 2:
-        return None
+        return []
     dim = _dims(sr)[0] if _dims(sr) else None
     if shape == "time_series":
         m = _measure(sr)
         series = [m, baseline_col(m)] if _compare(sr) else [m]
-        return _spec("line", sr, pr, series=series,
-                     partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ())
+        return [_spec("line", sr, pr, series=series,
+                      partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ())]
     if shape in _BREAKDOWN:
+        if _sides_of(sr):
+            return _side_charts(sr, pr, dim)
         kind, series = _breakdown_kind(sr, limits)
-        return _spec(kind, sr, pr, dimension=dim, series=series)
-    return None
+        return [_spec(kind, sr, pr, dimension=dim, series=series)]
+    return []
 
 
 def _kpi(sr, pr, *, series=(), suffix="", subtitle=None, measure=None) -> VisualSpec:
@@ -172,17 +200,9 @@ def _kpi(sr, pr, *, series=(), suffix="", subtitle=None, measure=None) -> Visual
     return _spec("kpi_card", sr, pr, title=title, series=series, subtitle=subtitle, measure=measure)
 
 
-def _derived_ops(sr) -> list[str]:
-    ops = _ops(sr)
-    if ops or _compare(sr):
-        return ops
-    m = _measure(sr)
-    return [op for op, measure in map(split_derived_key, sr.run.derived_metrics) if measure == m]
-
-
 def _derived_cards(sr, pr) -> list[VisualSpec]:
     m, out = _measure(sr), []
-    for op in _derived_ops(sr):
+    for op in _ops(sr):
         key = derived_key(op, m)
         label = sr.run.derived_labels.get(key)
         sub = f"{sr.subtitle}; {label}" if label else sr.subtitle
@@ -193,7 +213,7 @@ def _derived_cards(sr, pr) -> list[VisualSpec]:
 def _side_cards(sr, pr) -> list[VisualSpec]:
     """One card per side total of a joined run ("a:<measure>", "b:<measure>"), each with its own period
     when the periods differ."""
-    periods = {c.key: period_text(c.period) for c in sr.columns if split_side(c.key)[0]}
+    periods = {c.key: period_text(c.period) for c in _sides_of(sr)}
     if len(set(periods.values())) < 2:
         periods = {}                    # the subtitle of the run is right for every side
     sides = [(key, *split_side(key)) for key in (sr.rows[0] if sr.rows else ())]
@@ -202,9 +222,10 @@ def _side_cards(sr, pr) -> list[VisualSpec]:
 
 
 def _scalar_cards(sr, with_derived: bool) -> list[VisualSpec]:
-    """Current card (or one per side), baseline card for a compare, one card per derived op."""
+    """Current card (or one per side), baseline card for a compare, one card per derived op. The first
+    max_kpi_cards_per_card are shown; the overflow table holds every value."""
     pr = _priority(sr)
-    cards = _side_cards(sr, pr) or [_kpi(sr, pr)]
+    cards = _side_cards(sr, pr) or [_kpi(sr, pr, series=[_measure(sr)] if _compare(sr) else ())]
     if _compare(sr):
         cards.append(_kpi(sr, pr, series=[baseline_col(_measure(sr))], suffix="baseline"))
     if with_derived:
@@ -268,10 +289,10 @@ def _items_for(sr, limits, with_derived) -> tuple[list[_Item], list[_Item]]:
     """(kpi items, chart items) of one run."""
     if sr.run.shape == "scalar":
         return [_Item(c, [sr]) for c in _scalar_cards(sr, with_derived)], []
-    chart = _chart_of(sr, limits)
-    if chart is None:
-        return [_Item(_kpi(sr, _priority(sr)), [sr])], []
-    return [], [_Item(chart, [sr])]
+    charts = _charts_of(sr, limits)
+    if not charts:
+        return [_Item(c, [sr]) for c in _scalar_cards(sr, _compare(sr) is not None)], []
+    return [], [_Item(c, [sr]) for c in charts]
 
 
 def _order(items: list[_Item]) -> list[_Item]:
@@ -304,6 +325,8 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         if sr.run.shape in _TABLE_SHAPES:
             out.tables.append(_table(sr))
             continue
+        if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)):
+            out.tables.append(_table(sr))       # both values and every change: a chart holds only a part of them
         k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived)
         kpis += k
         charts += c
@@ -313,10 +336,11 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
     keep_k, over_k = _split(_order(kpis), limits.max_kpi_cards_per_card)
     out.charts = [i.spec for i in keep_c]
     out.kpi_cards = [i.spec for i in keep_k]
+    shown = {t.run_id for t in out.tables}
     overflow: dict[str, TableSpec] = {}       # one table per run_id (a scalar compare has many cards)
     for i in [*over_c, *over_k]:
         for s in i.srs:
-            if s.run.run_id not in overflow:
+            if s.run.run_id not in overflow and s.run.run_id not in shown:
                 overflow[s.run.run_id] = _table(s)
     out.overflow_tables = list(overflow.values())
     return out

@@ -19,6 +19,8 @@ TEXTS = {
     "default_time_range": "Default time range applied: {v}",
     "all_time_default": "No date was given, so all time was used",
     "default_filters": "Default filters applied: {v}",
+    "total_before_group_filter": "The total was taken before the filter on the value, so it includes the groups that "
+                                 "are not shown",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
     "default_measure": "Your words fit more than one measure, so the approved default was used: {v}",
 }

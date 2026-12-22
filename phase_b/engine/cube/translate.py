@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -40,7 +41,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
-from phase_b.contracts.ir import Filter, IRv1, TimeRange
+from phase_b.contracts.ir import Filter, Having, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.engine import unit_guard
 from phase_b.index import policy
@@ -390,13 +391,17 @@ def _filter(f: Filter, member: str, is_time: bool) -> list[dict]:
     if op == "is_not_null":
         return [{"member": member, "operator": "set"}]
     if is_time:
-        if op in ("eq", "in") or op == "between":
-            if op == "between":
-                lo, hi = values
-                return [{"member": member, "operator": "inDateRange", "values": [_val(lo), _val(hi)]}]
-            return [{"member": member, "operator": "inDateRange", "values": [v, v]} for v in vals[:1]]
-        if op in _TIME_OP:
-            return [{"member": member, "operator": _TIME_OP[op], "values": vals[:1]}]
+        if op == "between":
+            return [{"member": member, "operator": "inDateRange", "values": vals}]
+        if op in ("eq", "in"):                          # any of the days
+            days = [{"member": member, "operator": "inDateRange", "values": [v, v]} for v in vals]
+            return days if len(days) == 1 else [{"or": days}]
+        if op in ("neq", "not_in"):                     # none of the days: before or after each of them, or blank
+            blank = [] if f.null_policy == "exclude" else [{"member": member, "operator": "notSet"}]
+            return [{"or": [{"member": member, "operator": "beforeDate", "values": [v]},
+                            {"member": member, "operator": "afterDate", "values": [v]}, *blank]} for v in vals]
+        if op in _TIME_OP:                              # one value: capabilities refuses more ("filter_values_unclear")
+            return [{"member": member, "operator": _TIME_OP[op], "values": vals}]
         raise UnsupportedIR("filter_op_not_supported_on_time", member, op)
     if op == "between":
         return [{"member": member, "operator": "gte", "values": [vals[0]]},
@@ -411,6 +416,22 @@ def _filter(f: Filter, member: str, is_time: bool) -> list[dict]:
     if op in ("eq", "in"):
         return [{"member": member, "operator": "equals", "values": vals}]
     return [{"member": member, "operator": _CUBE_OP[op], "values": vals}]
+
+
+_WHOLE = {"gt": ROUND_FLOOR, "lte": ROUND_FLOOR, "gte": ROUND_CEILING, "lt": ROUND_CEILING}
+
+
+def group_conditions(h: Having, whole: bool) -> list[tuple[str, str]]:
+    """One group filter as (operator, plain number) pairs, all of them true. `whole`: the measure is an integer, which
+    a database does not compare with the text "2.5" (more than 2.5 is more than 2)."""
+    pairs = [("gte", h.values[0]), ("lte", h.values[1])] if h.op == "between" else [(h.op, h.values[0])]
+    out = []
+    for op, value in pairs:
+        number = Decimal(repr(value))
+        if whole and op in _WHOLE:
+            number = number.to_integral_value(_WHOLE[op])
+        out.append((op, f"{number.normalize():f}"))
+    return out
 
 
 def _default_filters(info: policy.ModelInfo, view: str, ir_members: set[str]) -> list[Filter]:
@@ -432,7 +453,8 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     - the view's default filters are applied (an overridable one only if the IR has no filter on that member;
       a non-overridable one always) and the view's default time range when the IR has no time;
     - `slice_filters=False` drops the IR's own filters only (SEC-9: the unfiltered share denominator keeps
-      the time range, the view's non-overridable default filters and, in the engine, the RLS predicate)."""
+      the time range, also as a date filter on its field, the view's non-overridable default filters and, in the
+      engine, the RLS predicate)."""
     info = policy.get_model(manifest)
     tenant = tenant or info.tenant
     if ir.view not in info.views:
@@ -450,20 +472,22 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
         ds, nm = mid.split(".", 1)
         return f"{view}.{member_name(ds, nm)}"
 
+    from phase_b.flow import b6_resolve
+    tr = ir.time or b6_resolve.dates_of_filters(ir, info.views[view].ext) or info.views[view].ext.default_time_range
+    time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
     q: dict[str, Any] = {"measures": [ref(x) for x in ir.measures], "dimensions": [ref(x) for x in ir.dimensions]}
-    ir_filters = list(ir.filters) if slice_filters else []
+    ir_filters = [f for f in ir.filters if slice_filters or f.member == time_dim]       # its dates are the time range
     filters: list[dict] = []
     for f in [*_default_filters(info, view, {f.member for f in ir.filters}), *ir_filters]:
         filters.extend(_filter(f, ref(f.member), _is_time_member(info, f.member)))
+    for h in ir.having:             # Cube puts a filter on a measure in HAVING; a stock measure: semi_additive.build
+        if info.metric_ext(h.measure).additivity != "semi_additive":
+            filters += [{"member": ref(h.measure), "operator": _CUBE_OP[op], "values": [number]}
+                        for op, number in group_conditions(h, info.field(h.measure).get("datatype") == "Integer")]
     if filters:
         q["filters"] = filters
-    from phase_b.flow import b6_resolve
     # B6's time zone order (view > user > tenant), for "today" and for the Cube query below (v1 B4)
     tz = b6_resolve.effective_timezone(info.views[view].ext.timezone, timezone, tenant.calendar.timezone)
-    tr = ir.time
-    if tr is None:
-        tr = info.views[view].ext.default_time_range
-    time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
     if today is None:
         today = b6_resolve.local_today(datetime.now(ZoneInfo("UTC")), tz)
     rng = resolve_range(tr, tenant, today) if tr else None

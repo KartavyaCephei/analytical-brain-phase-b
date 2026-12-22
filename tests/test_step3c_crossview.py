@@ -891,7 +891,7 @@ def test_rereview_r4_row_labels_follow_their_rows_after_order_by_reorders_them(b
 from phase_b.contracts.ir import Having  # noqa: E402
 from phase_b.engine.cube.engine import EngineRefusal  # noqa: E402
 
-HAV_MEASURE = Having(measure=MD, op="gt", values=[0])
+HAV_MEASURE = Having(measure="flows_b.measure_e", op="gt", values=[0])       # not a shown measure
 HAV_DERIVED = Having(measure="pct_diff", op="gt", values=[0])
 
 
@@ -899,26 +899,29 @@ def _hav(h_) -> list[Having]:
     return [h_]
 
 
-# ---------------------------------------------------------------- M1 having is refused until built
+# ---------------------------------------------------------------- M1 having: never dropped. Built in v1.1 for a shown
+# measure and, on joined rows, a calculated value (results: test_v11_having.py); these forms stay refused
+HAV_CODE = {"flows_b.measure_e": "deferred_feature:having_not_selected", "pct_diff": "deferred_feature:having_derived"}
+
+
 @pytest.mark.parametrize("hv", [HAV_MEASURE, HAV_DERIVED], ids=["measure", "derived"])
 def test_must_m1_single_view_run_with_having_is_not_covered_and_touches_nothing(beta, gw_spy, hv):
-    """Owner M1: IRv1.having is never applied by the engine; a card with having is refused (status not_covered, code
-    deferred_feature:having, no rows) before any Cube request or gateway statement."""
+    """Owner M1: a group filter that is not built is refused (status not_covered, its own code, no rows) before any Cube request or gateway statement."""
     eng, tenant = beta
     before = len(eng.client.requests)
     res = RUN(eng.run(ir_b(dims=[EK_B], having=_hav(hv)), user(tenant, "role_b2"), ctx(tenant, freshness=new_tenant())))
-    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:having")
+    assert (res.status, res.error_code) == ("not_covered", HAV_CODE[hv.measure])
     assert res.rows == []
     assert len(eng.client.requests) == before and gw_spy == []
 
 
 @pytest.mark.parametrize("hv", [HAV_MEASURE, HAV_DERIVED], ids=["measure", "derived"])
 def test_must_m1_compile_with_having_raises_an_engine_refusal(beta, hv):
-    """Owner M1: CubeEngine.compile raises EngineRefusal(status not_covered, code deferred_feature:having)."""
+    """Owner M1: CubeEngine.compile raises EngineRefusal(status not_covered, with its own code)."""
     eng, tenant = beta
     with pytest.raises(EngineRefusal) as exc:
         eng.compile(ir_b(dims=[EK_B], having=_hav(hv)), user(tenant, "role_b2"), ctx(tenant, freshness=new_tenant()))
-    assert (exc.value.status, exc.value.code) == ("not_covered", "deferred_feature:having")
+    assert (exc.value.status, exc.value.code) == ("not_covered", HAV_CODE[hv.measure])
 
 
 def test_must_m1_control_the_same_ir_without_having_still_runs_ok(beta):
@@ -929,16 +932,16 @@ def test_must_m1_control_the_same_ir_without_having_still_runs_ok(beta):
 
 
 @pytest.mark.parametrize("on_side", [0, 1])
-@pytest.mark.parametrize("hv", [HAV_MEASURE, HAV_DERIVED], ids=["measure", "derived"])
+@pytest.mark.parametrize("hv", [HAV_MEASURE], ids=["measure"])
 def test_must_m1_cross_view_run_with_having_on_any_side_is_not_covered_and_nothing_runs(beta, gw_spy, hv, on_side):
-    """Owner M1: run_crossview with having on any side IR -> not_covered / deferred_feature:having, no rows, nothing
+    """Owner M1: a side with a group filter that is not built -> not_covered with its code, no rows, nothing
     compiled (0 Cube requests) and nothing run (0 gateway statements)."""
     eng, _ = beta
     sides = [ir_b(dims=[EK_B]), ir_c(dims=[EK_C])]
     sides[on_side] = sides[on_side].model_copy(update={"having": _hav(hv)})
     before = len(eng.client.requests)
     res = cv(beta, sides, combine(shared=SHARED, ops=["diff"]))
-    assert (res.status, res.error_code) == ("not_covered", "deferred_feature:having")
+    assert (res.status, res.error_code) == ("not_covered", HAV_CODE[hv.measure])
     assert res.rows == [] and res.derived_metrics == {}
     assert len(eng.client.requests) == before and gw_spy == []
 

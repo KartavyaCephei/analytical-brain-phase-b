@@ -30,8 +30,10 @@ Conventions (owner decisions, 19 Dec 2026):
 from __future__ import annotations
 
 import asyncio
+import operator
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Literal
 
 import sqlglot
@@ -40,7 +42,7 @@ from sqlglot.dialects.tsql import TSQL
 from sqlglot.tokens import TokenType
 
 from phase_b.config import LIMITS
-from phase_b.contracts.ir import IRv1
+from phase_b.contracts.ir import Having, IRv1
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.user import UserContext
 from phase_b.engine import calc, capabilities, deferred, rls, unit_guard
@@ -48,6 +50,7 @@ from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
 from phase_b.engine.cube.engine import EngineRefusal
 from phase_b.engine.merge_keys import MergeRefusal, merge_rows
+from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy
@@ -57,7 +60,7 @@ Case = Literal[1, 2, 3]
 _GRAIN_RANK = {"day": 0, "week": 1, "month": 2, "quarter": 3, "half": 4, "year": 5}
 _FISCAL_SENSITIVE = frozenset({"quarter", "half", "year"})
 _SAME_UNIT_OPS = ("diff", "abs_diff", "pct_diff", "sum")
-_DERIVED_OPS = ("diff", "abs_diff", "pct_diff", "ratio")     # ir.Derived: rank.by / order_by
+_DERIVED_OPS = ("diff", "abs_diff", "pct_diff", "ratio")     # ir.Derived: rank.by / order_by / having
 SIDE_NAMES = "abcdefghijklmnopqrstuvwxyz"
 
 
@@ -161,12 +164,13 @@ def _grain(info: policy.ModelInfo, sides: list[IRv1], requested_grain: str | Non
 
 
 def _all_ops(sides: list[IRv1], combine: CrossFactCombine) -> list[str]:
-    """combine.ops plus each derived op that a compared side ranks or orders by (computed on the stitched rows, so
-    validated with the same unit and one-measure rules)."""
+    """combine.ops plus each derived op that a compared side ranks, orders or filters by (computed on the
+    stitched rows, so validated with the same unit and one-measure rules)."""
     ops = list(combine.ops)
     for i in combine.side_indices:
         s = sides[i]
-        extra = ([s.rank.by] if s.rank is not None else []) + [mid for mid, _ in s.order_by]
+        extra = ([s.rank.by] if s.rank is not None else []) + [mid for mid, _ in s.order_by] \
+            + [h.measure for h in s.having]
         ops += [op for op in extra if op in _DERIVED_OPS and op not in ops]
     return ops
 
@@ -406,11 +410,12 @@ def _op_kwargs(info: policy.ModelInfo, ma: str, mb: str) -> dict:
 
 
 def _strip(ir: IRv1, **update) -> IRv1:
-    """The side as a plain engine query: compare / rank / share, and an order_by on a derived op, belong to the
-    compare, not to the side (the stitched rows are ranked and ordered from the original sides). The side keeps its
-    member order_by (the single-view engine refuses a derived one: deferred.single_view_code)."""
+    """The side as a plain engine query: compare / rank / share / having, and an order_by on a derived op, belong to
+    the compare, not to the side (the stitched rows are filtered, ranked and ordered from the original sides). The side
+    keeps its member order_by (the single-view engine refuses a derived one: deferred.single_view_code)."""
     member_order = [(m, d) for m, d in ir.order_by if "." in m]
-    return ir.model_copy(update={"compare": None, "rank": None, "share": None, "order_by": member_order, **update})
+    return ir.model_copy(update={"compare": None, "rank": None, "share": None, "having": [],
+                                 "order_by": member_order, **update})
 
 
 def _measure_type(info: policy.ModelInfo, mid: str, dialect: str) -> str:
@@ -496,7 +501,7 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
     res = CrossViewResult("ok", case=d.case, missing_key_policy=combine.missing_key_policy)
     found = []
     for i in combine.side_indices:
-        ir = _strip(sides[i], dimensions=[], time_grain=None, order_by=[], limit=None, having=[])
+        ir = _strip(sides[i], dimensions=[], time_grain=None, order_by=[], limit=None)
         er = await engine.run(ir, user, ctx, today=today)
         res.side_status[i] = er.status
         if er.status not in ("ok", "empty"):
@@ -714,11 +719,21 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
         labels = [{op: x.label for op, x in zip(ops, dv) if x.label} for dv in derived]
     else:
         labels = [{} for _ in rows]
-    # rank, then order_by, on the complete stitched result; the labels follow their rows
+    # the group filters of every side, then rank, then order_by, on the complete stitched result; the labels follow
+    # their rows
+    for n, i in zip(names, idx):
+        for h in sides[i].having:
+            if h.measure in ops:                                # exact numbers: 0.3 - 0.1 is not less than 0.2
+                values = [calc.apply_op(h.measure, _exact(r[first_meas[a]]), _exact(r[first_meas[b]]), **kw).value
+                          for r in rows]
+            else:
+                values = [_exact(r[columns.index(f"{n}:{h.measure}")]) for r in rows]
+            keep = [j for j, v in enumerate(values) if _passes(h, v)]
+            rows, labels = [rows[j] for j in keep], [labels[j] for j in keep]
     perm = list(range(len(rows)))
     rank_n: dict[int, int] = {}
     if rank is not None:
-        perm, rank_n = _rank(rows, rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
+        perm, rank_n = rank_rows(rows, rank_at, rank, [key_cols.index(m) for m in rank.partition_by])
         columns = [*columns, "rank"]
     perm = _order(rows, perm, order_cols)
     res.columns = columns
@@ -740,6 +755,22 @@ def _fail(res: CrossViewResult, side: int, status: str, code: str | None) -> Cro
     res.error_code = code or status
     res.rows, res.row_labels, res.derived_metrics = [], {}, {}
     return res
+
+
+def _exact(v) -> Decimal | None:
+    return None if v is None else Decimal(str(v))
+
+
+_COMPARE = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le, "eq": operator.eq,
+            "neq": operator.ne}
+
+
+def _passes(h: Having, value: Decimal | None) -> bool:
+    """One group filter on one value. A blank value passes only "not equal" (product NULL rule)."""
+    if value is None:
+        return h.op == "neq"
+    limits = [_exact(x) for x in h.values]
+    return limits[0] <= value <= limits[1] if h.op == "between" else _COMPARE[h.op](value, limits[0])
 
 
 def _rank_column(rank, columns: list[str], meas_cols: list[str], key_cols: list[str], side: str | None) -> int:
@@ -783,40 +814,11 @@ def _order_columns(sides, idx, names, columns, key_at) -> list[tuple[int, bool]]
     return found or []
 
 
-def _sorted_nulls_last(rows, perm: list[int], at: int, desc: bool) -> list[int]:
-    present = [j for j in perm if rows[j][at] is not None]
-    present.sort(key=lambda j: rows[j][at], reverse=desc)          # stable, also with reverse
-    return present + [j for j in perm if rows[j][at] is None]
-
-
 def _order(rows, perm: list[int], order_cols: list[tuple[int, bool]]) -> list[int]:
     """Stable sorts from the last order key to the first; NULLs last in both directions."""
     for at, desc in reversed(order_cols):
         perm = _sorted_nulls_last(rows, perm, at, desc)
     return perm
-
-
-def _rank(rows, at: int, rank, part: list[int]) -> tuple[list[int], dict[int, int]]:
-    """Rank on a stitched result (7A.5 step 5: only when the sides are stitched in SQL and the result is
-    complete): RANK / DENSE_RANK / ROW_NUMBER over the partition, NULLs last, rows with rank <= n kept.
-    Returns the kept row indices (ordered by rank) and the rank of each."""
-    groups: dict[tuple, list[int]] = {}
-    for j, r in enumerate(rows):
-        groups.setdefault(tuple(r[k] for k in part), []).append(j)
-    kept: list[int] = []
-    rank_n: dict[int, int] = {}
-    for grp in groups.values():
-        ordered = _sorted_nulls_last(rows, grp, at, rank.direction == "desc")
-        prev, rk, dense = object(), 0, 0
-        for pos, j in enumerate(ordered, 1):
-            if rows[j][at] != prev or rank.rank_mode == "row_number":
-                rk, dense, prev = pos, dense + 1, rows[j][at]
-            n = {"rank": rk, "dense_rank": dense, "row_number": pos}[rank.rank_mode]
-            if n <= rank.n:
-                kept.append(j)
-                rank_n[j] = n
-    kept.sort(key=lambda j: rank_n[j])
-    return kept, rank_n
 
 
 # ================================================================ Python merge (7A.5 step 4)

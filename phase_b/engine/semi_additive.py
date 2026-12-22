@@ -17,7 +17,8 @@ body of the first CTE. The outer scopes read only CTEs. `check_policy_sql` runs 
 Row limit: Cube adds its own LIMIT (default 10000) to every statement. The inner query asks for LIMITS.semi_additive_inner_cap rows and
 the outer query reports the inner row count in a hidden last column; when it reaches the cap the engine refuses
 (`semi_additive_inner_truncated`) instead of returning a number computed from cut rows. IR order_by and limit are
-applied in the outer query (they are not sent to Cube). Hidden tail columns never reach the caller.
+applied in the outer query (they are not sent to Cube), and so is a group filter (`having`): it reads the value of the
+picked rows. Hidden tail columns never reach the caller.
 """
 from __future__ import annotations
 
@@ -58,6 +59,7 @@ class Plan:
     limit: int | None
     week_start: str
     guard_members: tuple[str, ...] = ()   # hidden currency / unit measures of the query (unit_guard)
+    having: tuple[tuple[str, str, str], ...] = ()     # (IR id, operator, number): one more parameter each, in order
 
 
 def semi_measures(manifest: dict, ir_measures: list[str]) -> list[str]:
@@ -132,7 +134,9 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
     plan = Plan(rule, tuple(sem), members, time_member, ir.time_grain,
                 tuple(entity_members), tuple(extra), tuple(ir.dimensions),
                 tuple((m, d) for m, d in ir.order_by if "." in m), ir.limit, info.tenant.calendar.week_start,
-                guard_members=tuple(m for m in q["measures"] if m not in members))
+                guard_members=tuple(m for m in q["measures"] if m not in members),
+                having=tuple((h.measure, op, number) for h in ir.having
+                             for op, number in tr.group_conditions(h, whole=False)))
     return q, plan
 
 
@@ -179,8 +183,24 @@ def _ir_id(member: str) -> str:
     return f"{ds}.{field}"
 
 
+_COMPARE = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "neq": "<>"}
+
+
+def _having_sql(plan: Plan, out_alias: dict[str, str], n_params: int, dialect: str) -> str:
+    """The group filters on the picked rows. A blank value stays only under "not equal". A result whose inner rows
+    reached the cap keeps its rows, so that `execute` still sees the hidden row count and refuses it."""
+    conds = []
+    for k, (mid, op, _) in enumerate(plan.having, n_params + 1):
+        value = f"SUM({_q(out_alias[mid], dialect)})"
+        bound = f"CAST(@_{k} AS DECIMAL(38, 10))" if dialect == "tsql" else f"CAST(${k} AS numeric)"
+        cond = f"{value} {_COMPARE[op]} {bound}"
+        conds.append(f"({cond} OR {value} IS NULL)" if op == "neq" else cond)
+    return f" HAVING ({' AND '.join(conds)}) OR MAX({_q(_PK_N, dialect)}) >= {LIMITS.semi_additive_inner_cap}"
+
+
 def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], SemiMeta]:
-    """(final SQL text in Cube's bind form, IR id of each output column, SemiMeta for `execute`)."""
+    """(final SQL text in Cube's bind form, IR id of each output column, SemiMeta for `execute`). The numbers of
+    plan.having are the parameters after Cube's own."""
     tree = _parse_body(compiled, dialect)
     if dialect == "tsql" and (tree.args.get("with_") is not None or tree.args.get("with") is not None):
         raise SemiRefusal("semi_additive_cube_body_has_with", "a T-SQL body with its own WITH cannot be nested")
@@ -231,6 +251,8 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
         order.append(f"{_q(out_alias[_ir_id(next(m for a, m in items if m.startswith(plan.time_member + '.')))], dialect)} ASC")
     order_sql = f" ORDER BY {', '.join(order)}" if order else ""
     group_sql = f" GROUP BY {', '.join(groups)}" if groups else ""
+    if plan.having:
+        group_sql += _having_sql(plan, out_alias, len(compiled.params), dialect)
     head = (f"WITH {_INNER} AS ({compiled.sql}), "
             f"{_PICK} AS (SELECT {_INNER}.*, MAX({day_q}) OVER ({'PARTITION BY ' + part if part else ''}) AS {_q(_PK_MAX, dialect)}, "
             f"COUNT(*) OVER () AS {_q(_PK_N, dialect)} FROM {_INNER})")
