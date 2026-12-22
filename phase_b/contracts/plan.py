@@ -7,7 +7,7 @@ from pydantic import model_validator
 
 from phase_b.config import LIMITS
 from phase_b.contracts.base import Contract
-from phase_b.contracts.ir import Filter, IRv1
+from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.contracts.run import Purpose
 
 NotCoveredReason = Literal[
@@ -86,12 +86,47 @@ class PlannedSubQuestion(Contract):
         return self
 
 
+class FollowUpEdit(Contract):
+    op: Literal["set_grouping", "set_measure", "set_period", "period_before", "set_time_grain",
+                "add_filter", "replace_filter", "remove_filter", "set_order"]
+    dimensions: list[str] | None = None
+    measure: str | None = None
+    time: TimeRange | None = None
+    unit: Literal["day", "week", "month", "quarter", "year"] | None = None
+    n: int | None = None
+    grain: str | None = None
+    filter: Filter | None = None
+    member: str | None = None
+    order_by: list[str] | None = None
+    limit: int | None = None
+
+    @model_validator(mode="after")
+    def _fields(self):
+        required = {"set_grouping": {"dimensions"}, "set_measure": {"measure"}, "set_period": {"time"},
+                    "period_before": {"unit", "n"}, "set_time_grain": set(),
+                    "add_filter": {"filter"}, "replace_filter": {"filter"},
+                    "remove_filter": {"member"}, "set_order": {"order_by"}}[self.op]
+        present = {name for name in type(self).model_fields if name != "op" and getattr(self, name) is not None}
+        if not required <= present or present - (required | ({"limit"} if self.op == "set_order" else set())):
+            raise ValueError("invalid fields for follow-up edit")
+        return self
+
+
+class FollowUp(Contract):
+    edits: list[FollowUpEdit]
+
+
 class PlanOutput(Contract):
     sub_questions: list[PlannedSubQuestion]
     overflow_clauses: list[str] = []
+    follow_up: FollowUp | None = None
 
     @model_validator(mode="after")
     def _check_count(self):
+        if self.follow_up is not None:
+            if self.sub_questions or not self.follow_up.edits:
+                raise ValueError("follow-up needs edits and no sub-questions")
+            return self
         if not 1 <= len(self.sub_questions) <= LIMITS.max_sub_questions:
             raise ValueError("sub_questions must have 1..max_sub_questions items")
         if sum(q.route == "why" for q in self.sub_questions) > LIMITS.max_why_sub_questions:

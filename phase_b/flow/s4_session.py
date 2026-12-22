@@ -63,7 +63,8 @@ class SessionStoreImpl:
                 "irs": [r.ir.model_dump(mode="json") for r in runs if r.ir is not None],
                 "runs": [{"run_id": r.run_id, "sql": r.sql, "params": encode_params(r.params)
                           if r.params is not None else None} for r in runs]})
-        payload = {"turn_id": turn_id, "saved_at": self._now().isoformat(), "cards": cards}
+        payload = {"turn_id": turn_id, "saved_at": self._now().isoformat(), "cards": cards,
+                   "model_version": ctx.model_version, "policy_hash": ctx.user.policy_hash}
         conn = self._connect()
         try:
             with connect.tenant_scope(conn, ctx.tenant_id):
