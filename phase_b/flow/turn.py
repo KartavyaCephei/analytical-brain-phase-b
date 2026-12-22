@@ -643,7 +643,7 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
         runs = [notes.with_notes(r, snap) for r in runs]
         shaped = {k: dataclasses.replace(v, run=notes.with_notes(v.run, snap)) for k, v in shaped.items()}
     if engine_notes:
-        await t.span("engine_notes", sub_question_id=sq.sub_question_id, notes=engine_notes)
+        await t.span("engine_notes", sub_question_id=sq.sub_question_id, notes=len(engine_notes))
     statuses = [r.status for r in runs]
     bad = [s for s in statuses if s not in _OK_RUN]
     if not bad:

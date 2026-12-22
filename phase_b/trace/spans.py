@@ -19,14 +19,14 @@ from phase_b.trace.vocabulary import ALL_CODES, ALL_STATUSES, ALL_ROUTES
 ALLOWED_FIELDS = frozenset({
     "latency_ms", "ms", "status", "route", "member_ids", "tokens_in", "tokens_out", "cost_usd", "error_code",
     "error", "model_version", "cards", "statements", "saved", "index", "outcome", "code", "reason",
-    "not_covered", "run_count", "llm_calls"})        # each key has its own validator below (value shape, not only the name)
-ALLOWED_FIELDS = ALLOWED_FIELDS | {"dropped_fields", "dropped_count"}
+    "not_covered", "run_count", "llm_calls", "dropped_fields", "dropped_count",
+    "mode", "notes", "partial_reason", "edits", "steps", "plans", "notice"})
 _TEXT = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")             # an id (turn, sub-question, run, step)
 _FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MEMBER = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")      # "<dataset>.<name>"
 _MAX_LIST = 50
 _NUMERIC = frozenset({"latency_ms", "ms", "tokens_in", "tokens_out", "cost_usd", "cards", "statements", "index",
-                      "run_count", "model_version", "llm_calls"})
+                      "run_count", "model_version", "llm_calls", "edits", "steps", "plans", "dropped_count"})
 _FLAGS = frozenset({"saved", "not_covered"})
 _ENUMS = {"status": ALL_STATUSES, "route": ALL_ROUTES}
 _CODES = frozenset({"error_code", "error", "reason", "code", "outcome"})        # lower-case codes / class names
@@ -43,6 +43,10 @@ def _clean_one(k: str, v):
         return v if isinstance(v, str) and v in _ENUMS[k] else None
     if k in _CODES:
         return v if isinstance(v, str) and (v in ALL_CODES or (k == "error" and _CLASS.fullmatch(v))) else None
+    if k in {"mode", "partial_reason", "notice"}:
+        return v if isinstance(v, str) and v in ALL_CODES else None
+    if k == "notes":
+        return v if isinstance(v, (int, bool)) else None
     if k == "member_ids":
         ok = isinstance(v, (list, tuple)) and len(v) <= _MAX_LIST and all(
             isinstance(x, str) and _MEMBER.match(x) for x in v)

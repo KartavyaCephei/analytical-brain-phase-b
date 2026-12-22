@@ -231,7 +231,9 @@ def _refuse_deferred(m: _Model) -> None:
             raise _refuse("deferred_feature:column_mask", field="column_masks", role=r.name)
     for mid, ext in m.metric_ext.items():
         if ext.semi_additive_rule in ("first", "avg"):
-            raise _refuse(f"deferred_feature:semi_additive_{ext.semi_additive_rule}",
+            code = {"first": "deferred_feature:semi_additive_first",
+                    "avg": "deferred_feature:semi_additive_avg"}[ext.semi_additive_rule]
+            raise _refuse(code,
                           field="semi_additive_rule", member=mid)
 
 

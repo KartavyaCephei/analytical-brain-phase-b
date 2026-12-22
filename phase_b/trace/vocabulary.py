@@ -1,52 +1,60 @@
-"""Trace vocabulary derived from product declarations and coded refusal sites."""
+"""Trace codes from declared contracts and the modules that emit fixed codes.
+
+The source scanner lives in tests/test_v11_trace_vocabulary.py. Product requests do not parse Python.
+"""
 from __future__ import annotations
-
-import ast
-from pathlib import Path
 from typing import get_args
-
 from phase_b.contracts.plan import NotCoveredReason, Route
-from phase_b.flow.b7_validate import Status as ValidationStatus
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
+from phase_b.flow.b7_validate import Status as ValidationStatus
 from phase_b.engine import deferred
+from phase_b.gateway.turn_counter import CAP_CODE
+from phase_b.s1.measure_shapes import REFUSAL_CODE
 
+# Literal codes emitted by each subsystem without a public typed declaration.
+FLOW_CODES = frozenset('''invalid_output adapter_error tool_budget_exceeded missing_tenant_setting
+no_published_model zero_grant_roles value_no_match combine_not_on_data
+auth_config
+side_index_out_of_range side_indices_not_unique distinct_values_wrong_route
+distinct_values_not_a_dimension explain_members_wrong_route explain_members_missing
+clarify_options_wrong_route clarify_patch_invalid not_covered_reason_wrong_route
+filter_on_measure shared_dimensions_mismatch default_kpi_not_a_measure
+invalid_clarify_state consume_failed expired already_used unknown_option
+invalid_option_patch restart free_text refused run_option cache_miss
+number_check check_failed_narrative llm_error no_text timeout too_long
+share_denominator_missing rank_partition_not_supported rank_by_not_in_rows
+rows_truncated between_reversed no_allowed_members internal_error'''.split())
+ENGINE_CODES = frozenset('''sec3_check_failed policy_predicate_missing warehouse_query_failed
+crossview_stitch_failed semi_additive_needs_a_time_dimension sql_check_parse_failed
+policy_filter_not_checkable parameter_out_of_range not_two_values
+governed_table_outside_a_checked_scope dataset_without_policy
+governed_table_in_non_select shared_dimension_type_mismatch
+join_check_failed translate_gate_failed'''.split())
+GATEWAY_CODES = frozenset('''empty_sql comment_not_allowed forbidden_function
+limit_not_applicable set_operation_order_by load_window load_window_invalid
+statement_timeout not_read_only read_only_violation'''.split())
+LOADER_CODES = frozenset('''accepted_repeated_rows_changed accepted_rows_without_grain_key
+cephei_ext_invalid cephei_ext_missing deny_rule_role_mismatch
+deny_rule_without_values direction_mismatch duplicate_name expression_sql_missing
+grain_key_mismatch grain_key_null grain_keys_not_unique grain_keys_required
+ident_mismatch member_not_found missing_tenant qualified_column_in_expression
+sql_parse_failed string_source_not_supported tenant_mismatch unauthorized
+view_dataset_not_reachable zero_roles'''.split())
+LOADER_CODES = LOADER_CODES | frozenset('''deferred_feature:retail_calendar
+deferred_feature:k_anonymity deferred_feature:max_bytes_scanned
+deferred_feature:entitlement_rls deferred_feature:pii_mask
+deferred_feature:column_mask'''.split())
+LOADER_CODES = LOADER_CODES | {"deferred_feature:semi_additive_first",
+                             "deferred_feature:semi_additive_avg"}
 
-def _literal_values(annotation) -> set[str]:
-    return {value for value in get_args(annotation) if isinstance(value, str)}
-
-
-def _declared_codes() -> set[str]:
-    root = Path(__file__).resolve().parents[1]
-    files = [root / "s1" / "loader.py", root / "s1" / "runner.py",
-             root / "s1" / "fabric_runner.py", root / "gateway" / "guard.py",
-             root / "gateway" / "gateway.py", root / "gateway" / "turn_counter.py",
-             root / "flow" / "b7_validate.py", root / "engine" / "cube" / "engine.py",
-             root / "engine" / "deferred.py"]
-    codes = set()
-    for path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                if node.targets[0].id.isupper() and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                    codes.add(node.value.value)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {
-                "_refuse", "_guard", "LoaderRefusal", "ReadOnlyViolation", "GatewayRefusal"
-            }:
-                if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                    codes.add(node.args[0].value)
-    return codes
-
-
-ALL_CODES: frozenset[str] = frozenset(
-    _literal_values(NotCoveredReason) | _declared_codes() |
-    {value for value in vars(deferred).values() if isinstance(value, str) and value.startswith("deferred_feature:")} |
-    {"llm_error", "timeout", "too_long", "number_check", "check_failed_narrative",
-     "no_matching_member", "pass", "fail", "skipped", "no_text"}
-)
-ALL_STATUSES: frozenset[str] = frozenset(
-    _literal_values(AnswerCard.model_fields["status"].annotation) |
-    _literal_values(QueryRun.model_fields["status"].annotation) |
-    _literal_values(ValidationStatus) | {"pass", "fail", "skipped", "no_text"}
-)
-ALL_ROUTES: frozenset[str] = frozenset(_literal_values(Route))
+ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
+    GATEWAY_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
+    {value for value in vars(deferred).values()
+     if isinstance(value, str) and value.startswith('deferred_feature:')} |
+    {'pass', 'fail', 'skipped', 'no_text', 'error', 'policy_denied', 'unknown_view',
+     'no_view', 'no_grant_with_values'})
+ALL_STATUSES = frozenset(set(get_args(AnswerCard.model_fields['status'].annotation)) |
+    set(get_args(QueryRun.model_fields['status'].annotation)) | set(get_args(ValidationStatus)) |
+    {'pass', 'fail', 'skipped', 'no_text'})
+ALL_ROUTES = frozenset(get_args(Route))

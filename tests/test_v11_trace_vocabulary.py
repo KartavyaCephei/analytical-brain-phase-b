@@ -1,5 +1,7 @@
 """Trace values stay useful while private text remains absent."""
 import json
+import ast
+from pathlib import Path
 from typing import get_args
 
 from phase_b.contracts.plan import NotCoveredReason
@@ -41,5 +43,50 @@ def test_valid_turn_fields_do_not_report_drops():
                                          "ms": 12, "cards": 1, "statements": 1, "saved": True})
     assert dropped == []
     assert kept["error_code"] == "deferred_feature:having"
+
+
+def _calls():
+    root = Path(__file__).resolve().parents[1] / "phase_b"
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = (node.func.id if isinstance(node.func, ast.Name)
+                        else node.func.attr if isinstance(node.func, ast.Attribute) else "")
+                yield path, node, name
+
+
+def test_product_code_sites_are_in_vocabulary():
+    helpers = {"_error", "_refuse", "_fail", "_not_covered", "LoaderRefusal",
+               "GatewayRefusal", "ReadOnlyViolation", "RlsRefusal", "SqlCheckRefusal"}
+    missing = []
+    for path, node, name in _calls():
+        candidates = []
+        if name in helpers and node.args:
+            candidates.append(node.args[0])
+        candidates.extend(k.value for k in node.keywords if k.arg in
+                          {"error_code", "code", "reason", "outcome"})
+        for candidate in candidates:
+            if not isinstance(candidate, ast.Constant) or not isinstance(candidate.value, str):
+                continue
+            code = candidate.value
+            if " " in code or len(code) > 80:
+                continue  # explanatory text, not a fixed code
+            if code not in ALL_CODES:
+                missing.append(f"{path.name}:{node.lineno} {code}")
+    assert not missing, missing
+
+
+def test_span_keywords_are_allowlisted():
+    from phase_b.trace.spans import ALLOWED_FIELDS
+    envelope = {"tenant_id", "turn_id", "step", "sub_question_id", "run_id"}
+    missing = []
+    for path, node, name in _calls():
+        if name != "span":
+            continue
+        for keyword in node.keywords:
+            if keyword.arg and keyword.arg not in ALLOWED_FIELDS | envelope:
+                missing.append(f"{path.name}:{node.lineno} {keyword.arg}")
+    assert not missing, missing
 
 
