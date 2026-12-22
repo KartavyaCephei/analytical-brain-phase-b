@@ -20,6 +20,18 @@ DEV_DB = "phase_b_dev"
 EMBEDDING_MODEL = "bge-small"
 EMBEDDING_DIM = 384
 
+# Local re-ranker of the retrieval hits (flow/b3_rerank.py). Platform settings, not per tenant. The model runs on this
+# machine from the local model cache; it is never downloaded while the service runs.
+RERANK_ENABLED = os.environ.get("PHASE_B_RERANK", "on") != "off"
+RERANK_MODEL = os.environ.get("PHASE_B_RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
+# "always_search" (default, owner decision): the joined search and the re-ranker choose the members of every catalog
+# (a weak search on a small one still sends it whole). "whole_when_small", for comparison only: a catalog of at most
+# small_catalog_max_members is always sent whole.
+CatalogMode = Literal["whole_when_small", "always_search"]
+CATALOG_MODE: CatalogMode = os.environ.get("PHASE_B_CATALOG_MODE", "always_search")
+if CATALOG_MODE not in get_args(CatalogMode):
+    raise RuntimeError("PHASE_B_CATALOG_MODE must be whole_when_small or always_search")
+
 LLM_ADAPTER = os.environ.get("LLM_ADAPTER", "claude_agent_sdk_test")
 MODEL_B4_PLAN = os.environ.get("MODEL_B4_PLAN", "claude-sonnet-5-5")
 MODEL_B11_WHY = os.environ.get("MODEL_B11_WHY", "claude-sonnet-5-5")
@@ -158,6 +170,12 @@ class Limits:
     # provisional; re-calibrated on the real client model in Step 7
     small_catalog_max_members: int = 120
     not_covered_min_cosine: float = 0.70
+    # re-ranker: how many hits of the joined search it orders, and its time limit; provisional, owner to confirm
+    rerank_candidates: int = 20
+    rerank_timeout_ms: int = 2000
+    # catalog_mode "always_search": members taken from the search before the adding rules (views are not counted,
+    # exact name matches are always taken); provisional, owner to confirm
+    search_chosen_max_members: int = 15
     # spec 4.5 loader checks (Step 1)
     loader_sample_rows: int = 1000      # rows per sampled check when loader_sampling is true
     # spec 16 amendment 9: the S1 loader's own per-statement cap (full-table checks);

@@ -15,6 +15,7 @@ turn's model; else a source that refuses every fetch (the distinct_values card f
 no public accessor for its loop-aware gateway (engine/ is not this lane's), so the caller passes it."""
 from __future__ import annotations
 
+import threading
 from typing import Callable
 
 from fastapi import FastAPI
@@ -27,6 +28,7 @@ from phase_b.flow.real_steps import real_steps
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow.step_narrate import TurnSummarizer
 from phase_b.flow.turn import TurnDeps
+from phase_b.index import rerank
 from phase_b.trace.spans import DbTraceSink
 
 PUBLIC_KEY_ENV = "PHASE_B_JWT_PUBLIC_KEY"
@@ -75,7 +77,8 @@ def build_turn_deps(*, dbname: str, public_key: str, engine, llm, embed_fn: Call
         live_for=live_for(engine), distinct_for=distinct_for or default_distinct_for(distinct_gateway, engine.dialect),
         **steps,
         answer=AnswerBuilder(summarize=TurnSummarizer(llm), number_check=steps["number_check"]),
-        session=SessionStoreImpl(store_connect, trace=trace), trace=trace)
+        session=SessionStoreImpl(store_connect, trace=trace), trace=trace,
+        rerank_fn=rerank.score if config.RERANK_ENABLED else None)
 
 
 def build_app(*, engine, llm, embed_fn: Callable | None = None, dbname: str | None = None,
@@ -88,4 +91,6 @@ def build_app(*, engine, llm, embed_fn: Callable | None = None, dbname: str | No
     db = dbname or config.DEV_DB
     deps = build_turn_deps(dbname=db, public_key=key, engine=engine, llm=llm, embed_fn=embed_fn,
                            distinct_for=distinct_for, distinct_gateway=distinct_gateway)
+    if embed_fn is None and config.RERANK_ENABLED:            # real service only: load before the first question
+        threading.Thread(target=rerank.warm, daemon=True, name="rerank-warm").start()
     return create_app(dbname=db, public_key=key, turn_deps=deps, span_exporter=span_exporter)

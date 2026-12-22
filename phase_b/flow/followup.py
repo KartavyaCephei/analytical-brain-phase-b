@@ -59,6 +59,19 @@ def active_cards(turns: list[dict]) -> list[dict]:
     return []
 
 
+def base_members(turns: list[dict]) -> frozenset[str]:
+    """The measures, dimensions, filter fields and date fields of the active cards."""
+    out: set[str] = set()
+    for c in active_cards(turns):
+        for ir in [c["base"]] if c.get("base") else c.get("irs", []):
+            compare = ir.get("compare") or {}
+            filters = [*(ir.get("filters") or []), *(compare.get("filter_left") or []), *(compare.get("filter_right") or [])]
+            times = [ir.get("time"), compare.get("period_a"), compare.get("period_b")]
+            out |= {*ir.get("measures", []), *ir.get("dimensions", []), *(f["member"] for f in filters),
+                    *(t["time_dim"] for t in times if t and t.get("time_dim"))}
+    return frozenset(out)
+
+
 def session_view(turns: list[dict]) -> str | None:
     """The business line of the active cards when there is exactly one."""
     views = {ir["view"] for c in active_cards(turns) for ir in c.get("irs", [])}

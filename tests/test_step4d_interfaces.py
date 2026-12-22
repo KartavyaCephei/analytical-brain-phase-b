@@ -52,7 +52,7 @@ def test_shaped_run_moves_without_changing_its_frozen_thirteen_fields():
     assert [f.name for f in dataclasses.fields(cls)] == [
         "run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
         "display_formats", "asked_for", "suggestions", "message", "narrate", "notices", "aux_runs",
-        "no_data_buckets", "columns"]      # the first thirteen are unchanged; Q13 and v1.1 NAM append defaulted fields
+        "no_data_buckets", "columns", "measure_labels"]     # the first thirteen are unchanged; Q13, NAM and CMP-3 append
     first = cls(run_model(), [], "", "measure_b", None, None)
     second = cls(run_model(), [], "", "measure_b", None, None)
     assert (first.asked_for, first.message, first.narrate) == (False, None, True)

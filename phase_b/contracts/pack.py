@@ -18,7 +18,7 @@ class PackMember(Contract):
     kind: str                       # measure | dimension | time_dimension | key
     view: str | None = None
     score: float = 0.0              # RRF score (orders only); 0 for whole-catalog / hop members
-    sources: list[str] = []         # vector | fts | exact | whole_catalog | hop
+    sources: list[str] = []         # vector | fts | exact | whole_catalog | hop | session
 
 
 class ContextPack(Contract):

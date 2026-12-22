@@ -39,6 +39,7 @@ from typing import Callable, get_args
 
 import psycopg
 
+from phase_b import config
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption, CrossFactCombine, NotCoveredReason, PlannedSubQuestion
 from phase_b.contracts.response import AnswerCard, TurnMetrics, TurnResponse
@@ -49,9 +50,9 @@ from phase_b.engine.crossview import SIDE_NAMES, run_crossview
 from phase_b.engine.cube.engine import CubeEngine
 from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
-from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_retrieve, b4_plan, b5_clarify, b6_resolve
+from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
-from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text
+from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
 from phase_b.flow.b5_clarify import ClarifyAnswer
@@ -119,6 +120,7 @@ class TurnDeps:
     session: SessionStore
     trace: TraceSink
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    rerank_fn: Callable[[str, list[str]], list[float]] | None = None          # None: no re-ranker
 
 
 # ================================================================ small helpers
@@ -257,19 +259,30 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
                                                        grand_total=None)})
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
     if res.row_units:
-        shaped = dataclasses.replace(shaped, unit=unit_guard.shown_unit(res.row_units, ir.measures[0], shaped.unit))
+        shaped = _with_units(t, shaped, res.row_units, ir.measures)
     return shaped.run, shaped
+
+
+def _with_units(t: _Turn, shaped: ShapedRun, units: dict, measures: list[str]) -> ShapedRun:
+    """CUR-6: the units that the rows gave. ShapedRun.unit is the one of the first measure; the others have theirs on
+    their columns."""
+    columns, info = shaped.columns, policy.get_model(t.ctx.manifest)
+    for m in measures[1:]:
+        columns = naming.row_unit_columns(columns, m, unit_guard.shown_unit(units, m, naming.fixed_unit(info, m)))
+    return dataclasses.replace(shaped, unit=unit_guard.shown_unit(units, measures[0], shaped.unit), columns=columns)
 
 
 def _derived_labels(res, combine) -> dict[str, str]:
     """The engine labels, plus a label for a None value (a NULL side total) without one: LABEL_BASELINE_MISSING
-    when the baseline side total is NULL (or unknown), else LABEL_VALUE_MISSING."""
+    when the baseline side total is NULL (or unknown), else LABEL_VALUE_MISSING. An op of one of several measures
+    ("<op>:<measure>") looks at its own measure only."""
     labels = dict(res.derived_labels)
-    base = (res.side_totals or {}).get(combine.baseline_side_index)
-    base_null = not base or any(v is None for v in base.values())
-    for op, value in res.derived_metrics.items():
-        if value is None and op not in labels:
-            labels[op] = LABEL_BASELINE_MISSING if base_null else LABEL_VALUE_MISSING
+    base = (res.side_totals or {}).get(combine.baseline_side_index) or {}
+    for key, value in res.derived_metrics.items():
+        if value is None and key not in labels:
+            measure = split_derived_key(key)[1]
+            used = [base.get(measure)] if measure else list(base.values()) or [None]
+            labels[key] = LABEL_BASELINE_MISSING if None in used else LABEL_VALUE_MISSING
     return labels
 
 
@@ -324,11 +337,15 @@ async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: lis
     engine_notes += res.notes
     if res.status not in _OK_RUN:
         return run, res, None
-    # one key for derived values (owner, 19 Dec 2026): the engine keys them by op; the run keys them by
-    # b10_shape.derived_key(op, measure of the run's IR), the key visuals and B13 read
+    # one key for derived values (owner, 19 Dec 2026): the engine keys them by op (with several measures by op and
+    # measure); the run keys them by b10_shape.derived_key(op, measure of the run's IR), the key visuals and B13 read
     measure = ir.measures[0]
-    metrics = {derived_key(op, measure): v for op, v in res.derived_metrics.items()}
-    labels = {derived_key(op, measure): text for op, text in _derived_labels(res, combine).items()}
+
+    def run_key(key: str) -> str:
+        return key if split_derived_key(key)[1] else derived_key(key, measure)
+
+    metrics = {run_key(k): v for k, v in res.derived_metrics.items()}
+    labels = {run_key(k): text for k, text in _derived_labels(res, combine).items()}
     run = run.model_copy(update={"derived_metrics": metrics, "derived_labels": labels})
     columns, rows = table(res)
     to_shape = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(rows), truncated=len(rows) < len(res.rows),
@@ -337,7 +354,7 @@ async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: lis
         to_shape = to_shape.model_copy(update={"ir": ir.model_copy(update={"dimensions": [], "time_grain": None})})
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, to_shape, rows, columns, resolved)
     if res.units:       # CUR-6: a fixed symbol is never shown on numbers that have a currency of their own
-        shaped = dataclasses.replace(shaped, unit=unit_guard.shown_unit(res.units, measure, shaped.unit))
+        shaped = _with_units(t, shaped, res.units, ir.measures if ir.compare is not None else [measure])
     # the engine's cross-view values win over anything shape set; the ShapedRun carries the same run
     final = shaped.run.model_copy(update={"ir": ir, "derived_metrics": metrics,
                                           "derived_labels": {**shaped.run.derived_labels, **labels}})
@@ -904,11 +921,26 @@ async def _plan(t: _Turn, question: str, steps_ms: dict, *, session_ir_active: b
     deps, ctx = t.deps, t.ctx
     started = time.monotonic()
     norm = b2_normalize.normalize(question)
+    reranked: dict | None = None
+
+    def choose(hits: list[str], exact: set[str]) -> list[str]:      # catalog_mode "always_search": inside B3
+        nonlocal reranked
+        hits, reranked = b3_rerank.order(norm.text, ctx, hits, exact, deps.rerank_fn)
+        return hits
+
+    search = config.CATALOG_MODE == "always_search"
     pack = await t.db(lambda conn: b3_retrieve.retrieve(
         conn, ctx.tenant_id, ctx.model_version, ctx.manifest, ctx.user, norm, deps.embed_fn,
-        session_ir_active=session_ir_active))
+        session_ir_active=session_ir_active, choose=choose if search and deps.rerank_fn else None,
+        keep=followup.base_members(ctx.session_turns or []) if session_ir_active else frozenset()))
     steps_ms["b2_b3"] = int((time.monotonic() - started) * 1000)
-    await t.span("b3", not_covered=pack.not_covered, reason=pack.reason, ms=steps_ms["b2_b3"])
+    await t.span("b3", not_covered=pack.not_covered, reason=pack.reason, ms=steps_ms["b2_b3"],
+                 code=pack.signals.get("fallback"), top_cosine=pack.top_cosine,
+                 member_ids=[m.member_id for m in pack.members if not m.member_id.startswith("view:")][:50])
+    if not search:
+        pack, reranked = await asyncio.to_thread(b3_rerank.apply, pack, norm.text, ctx, deps.rerank_fn)
+    if reranked is not None:
+        await t.span("rerank", **reranked)
     if pack.not_covered:
         return None, [_card("sq_1", question, "not_covered", "not_covered",
                             **_not_covered_fields(pack.reason, None))]

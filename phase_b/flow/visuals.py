@@ -57,6 +57,11 @@ def _measure(sr) -> str:
     return sr.run.ir.measures[0]
 
 
+def _measures(sr) -> list[str]:
+    """The measures that get their own cards and charts: all of a comparison, else the first one."""
+    return list(sr.run.ir.measures) if _compare(sr) else [_measure(sr)]
+
+
 def _dims(sr) -> list[str]:
     return list(sr.run.ir.dimensions)
 
@@ -80,7 +85,14 @@ def _ops(sr) -> list[str]:
     return sorted(ops, key=lambda op: _DIVERGING_OPS.index(op) if op in _DIVERGING_OPS else len(_DIVERGING_OPS))
 
 
-def _title(sr) -> str:
+def _title(sr, measure: str | None = None) -> str:
+    """Name and unit. In a comparison of several measures: of `measure`, else the names of all of them."""
+    if len(_measures(sr)) > 1:
+        if measure is None:
+            return " / ".join(sr.measure_labels.get(m, m) for m in _measures(sr))
+        name = sr.measure_labels.get(measure, measure)
+        unit = next((c.unit for c in sr.columns if c.key == measure), None)
+        return f"{name} ({unit})" if unit else name
     return f"{sr.measure_label} ({sr.unit})" if sr.unit else sr.measure_label
 
 
@@ -97,7 +109,7 @@ def dedupe_key(sr):
     """Spec 10 "no duplicates": (shape, measure, dimension, time range) plus the filters and the comparison, so the same
     slice with different filters is two charts, not one."""
     compare = _compare(sr)
-    return (sr.run.shape, _measure(sr), tuple(_dims(sr)), _time_range(sr), _filters_key(sr),
+    return (sr.run.shape, tuple(_measures(sr)), tuple(_dims(sr)), _time_range(sr), _filters_key(sr),
             compare and compare.model_dump_json())
 
 
@@ -119,7 +131,7 @@ def has_visual(sr) -> bool:
 # ---------- spec builders ----------
 def _spec(kind, sr, priority, *, dimension=None, dimension_label=None, series=(), partial=(),
           run_ids=None, title=None, subtitle=None, measure=None) -> VisualSpec:
-    return VisualSpec(kind=kind, run_ids=run_ids or [sr.run.run_id], title=title or _title(sr),
+    return VisualSpec(kind=kind, run_ids=run_ids or [sr.run.run_id], title=title or _title(sr, measure or _measure(sr)),
                       subtitle=sr.subtitle if subtitle is None else subtitle,
                       measure=measure or _measure(sr), dimension=dimension,
                       dimension_label=dimension_label or sr.dimension_label,
@@ -146,8 +158,7 @@ def _share_kind(sr, limits) -> str:
     return "donut" if ok else "bar_h"
 
 
-def _breakdown_kind(sr, limits) -> tuple[str, list[str]]:
-    m = _measure(sr)
+def _breakdown_kind(sr, limits, m: str) -> tuple[str, list[str]]:
     if sr.run.shape == "share_of_total":
         return _share_kind(sr, limits), []
     if not _compare(sr):
@@ -176,7 +187,8 @@ def _side_charts(sr, pr, dim) -> list[VisualSpec]:
 
 
 def _charts_of(sr, limits) -> list[VisualSpec]:
-    """The charts of one run: one, or one per unit of a joined run; none when the shape gets no chart."""
+    """The charts of one run: one, one per unit of a joined run, or one per measure of a comparison (never two units on one
+    axis); none when the shape gets no chart."""
     shape, pr = sr.run.shape, _priority(sr)
     if len(sr.rows) < 2:
         return []
@@ -184,36 +196,35 @@ def _charts_of(sr, limits) -> list[VisualSpec]:
     if shape == "time_series":
         if _sides_of(sr):
             return _side_charts(sr, pr, dim)
-        m = _measure(sr)
         if _compare(sr) and dim:
             return []                   # one line for each side cannot show several categories: the table has them
-        series = [m, baseline_col(m)] if _compare(sr) else [m]
-        return [_spec("line", sr, pr, series=series,
-                      partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ())]
+        return [_spec("line", sr, pr, series=[m, baseline_col(m)] if _compare(sr) else [m], measure=m,
+                      partial=sr.run.rows_meta.partial_period_buckets if sr.run.rows_meta else ()) for m in _measures(sr)]
     if shape in _BREAKDOWN:
         if _sides_of(sr):
             return _side_charts(sr, pr, dim)
-        kind, series = _breakdown_kind(sr, limits)
-        return [_spec(kind, sr, pr, dimension=dim, series=series)]
+        return [_spec(kind, sr, pr, dimension=dim, series=series, measure=m)
+                for m in _measures(sr) for kind, series in [_breakdown_kind(sr, limits, m)]]
     return []
 
 
 def _kpi(sr, pr, *, series=(), suffix="", subtitle=None, measure=None) -> VisualSpec:
     column = next((c for c in sr.columns if series and c.key == series[0]), None)
     if column is None:
-        title = _title(sr) + (f": {suffix}" if suffix else "")
+        title = _title(sr, measure or _measure(sr)) + (f": {suffix}" if suffix else "")
     else:                       # the column's own name and unit (a percent change has no currency)
         title = f"{column.name} ({column.unit})" if column.unit else column.name
     return _spec("kpi_card", sr, pr, title=title, series=series, subtitle=subtitle, measure=measure)
 
 
 def _derived_cards(sr, pr) -> list[VisualSpec]:
-    m, out = _measure(sr), []
+    out = []
     for op in _ops(sr):
-        key = derived_key(op, m)
-        label = sr.run.derived_labels.get(key)
-        sub = f"{sr.subtitle}; {label}" if label else sr.subtitle
-        out.append(_kpi(sr, pr, series=[key], suffix=op, subtitle=sub))
+        for m in _measures(sr):
+            key = derived_key(op, m)
+            label = sr.run.derived_labels.get(key)
+            sub = f"{sr.subtitle}; {label}" if label else sr.subtitle
+            out.append(_kpi(sr, pr, series=[key], suffix=op, subtitle=sub, measure=m))
     return out
 
 
@@ -229,12 +240,13 @@ def _side_cards(sr, pr) -> list[VisualSpec]:
 
 
 def _scalar_cards(sr, with_derived: bool) -> list[VisualSpec]:
-    """Current card (or one per side), baseline card for a compare, one card per derived op. The first
-    max_kpi_cards_per_card are shown; the overflow table holds every value."""
+    """Current card (or one per side), baseline card for a compare, one card per derived op. With several measures:
+    the current card of each, then the baseline of each, then the ops. The first max_kpi_cards_per_card are shown; the
+    overflow table holds every value."""
     pr = _priority(sr)
-    cards = _side_cards(sr, pr) or [_kpi(sr, pr, series=[_measure(sr)] if _compare(sr) else ())]
+    cards = _side_cards(sr, pr) or [_kpi(sr, pr, series=[m] if _compare(sr) else (), measure=m) for m in _measures(sr)]
     if _compare(sr):
-        cards.append(_kpi(sr, pr, series=[baseline_col(_measure(sr))], suffix="baseline"))
+        cards += [_kpi(sr, pr, series=[baseline_col(m)], suffix="baseline", measure=m) for m in _measures(sr)]
     if with_derived:
         cards += _derived_cards(sr, pr)
     return cards

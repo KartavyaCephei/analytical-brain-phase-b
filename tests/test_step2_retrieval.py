@@ -154,6 +154,8 @@ def test_small_catalog_returns_whole_catalog_without_cosine_gate(app_conn, fx, b
     assert len(allowed) <= LIMITS.small_catalog_max_members
     assert pack.whole_catalog is True and pack.not_covered is False
     assert allowed <= {m.member_id for m in pack.members}
+    # the default catalog mode sends a small catalog whole only because this search is weak
+    assert pack.signals["fallback"] == b3_retrieve.WEAK_SEARCH_WHOLE
 
 
 def test_one_hop_adds_default_time_dimension(app_conn, fx, built, limits):

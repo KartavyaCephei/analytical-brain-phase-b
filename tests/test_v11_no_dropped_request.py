@@ -25,7 +25,7 @@ COMBINE = CrossFactCombine(side_indices=[0, 1])
 def sides(path: str, **extra) -> list[IRv1]:
     """rows: both sides by the shared key; totals: by two fields that do not align; scalar: no groups."""
     b, c = {"rows": ([EK_B], [EK_C]), "totals": ([CHANNEL], [ZONE]), "scalar": ([], [])}[path]
-    return [IRv1(view="view_b", measures=[MD], dimensions=b, time=ALL, **extra),
+    return [IRv1(**{**dict(view="view_b", measures=[MD], dimensions=b, time=ALL), **extra}),
             IRv1(view="view_c", measures=[MG], dimensions=c, time=ALL)]
 
 

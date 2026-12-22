@@ -6,7 +6,9 @@ row-level security isolates tenants, and the allowed member set is in every SQL 
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Callable
 
+from phase_b import config
 from phase_b.config import LIMITS
 from phase_b.contracts.pack import ContextPack, Normalized, PackMember
 from phase_b.contracts.user import UserContext
@@ -14,6 +16,18 @@ from phase_b.index import cards, policy, s2, s3
 
 VENDOR = "CEPHEI"
 SEARCH_K = 20
+WEAK_SEARCH_WHOLE = "search_weak_whole_catalog"      # trace code (signals["fallback"])
+
+
+def _first_members(order: list[str], exact: set[str], limit: int) -> list[str]:
+    """The first `limit` members of `order` (views are not counted), plus every exact match."""
+    out, n = [], 0
+    for m in order:
+        is_member = not m.startswith("view:")
+        if n < limit or m in exact:
+            out.append(m)
+            n += is_member
+    return out
 
 
 def rrf(lists: list[list[str]], k: int = LIMITS.rrf_k) -> dict[str, float]:
@@ -79,7 +93,12 @@ def _refuse(reason: str, **kw) -> ContextPack:
 
 
 def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
-             norm: Normalized, embed_fn, *, session_ir_active: bool = False) -> ContextPack:
+             norm: Normalized, embed_fn, *, session_ir_active: bool = False,
+             choose: Callable[[list[str], set[str]], list[str]] | None = None,
+             keep: frozenset[str] = frozenset()) -> ContextPack:
+    """`choose(hits, exact)` is used in catalog_mode "always_search" only: it re-orders the hits of the joined search
+    before the first LIMITS.search_chosen_max_members are taken. `keep`: members of the plan that a follow-up builds on;
+    the question ("and by city?") does not name them."""
     if not norm.script_ok:
         return _refuse("language_not_supported")
     allowed = policy.allowed_members(model, user)
@@ -101,9 +120,17 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
 
     allowed_views = policy.allowed_views(model, user)
     n_members = sum(1 for m in allowed if not m.startswith("view:"))   # views are not counted
-    whole = n_members <= LIMITS.small_catalog_max_members
-    if (not whole and not session_ir_active and not fts and not exact
-            and (top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)):
+    small = n_members <= LIMITS.small_catalog_max_members
+    search = config.CATALOG_MODE == "always_search"
+    weak = not fts and not exact and (top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)
+    # A weak search never takes members of a small catalog away. There a full-text hit counts only on a content word.
+    weak_small = weak or (search and small and not exact
+                          and (top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)
+                          and not cards.content_hit(conn, tenant_id, version, norm.text, allowed))
+    whole = small and (not search or weak_small)
+    if search and whole:
+        signals["fallback"] = WEAK_SEARCH_WHOLE
+    if not whole and not session_ir_active and weak:
         return _refuse("no_matching_member", top_cosine=top_cosine, signals=signals)
 
     kinds: dict[str, tuple[str, str | None]] = {m: ("view", m[5:]) for m in allowed
@@ -115,6 +142,11 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
                 kinds.setdefault(m, (kind, v["name"]))
 
     order = sorted(scores, key=lambda m: (-scores[m], m))
+    if search:
+        if choose is not None:
+            order = choose(order, set(exact))
+        if not whole:
+            order = _first_members(order, set(exact), LIMITS.search_chosen_max_members)
     sources = {m: list(signals["members"][m]) for m in order}
     if whole:
         rest = sorted(allowed - set(order))
@@ -123,9 +155,10 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
         order += rest
         for m in order:
             sources[m] = sources[m] + ["whole_catalog"]
-        chosen = set(order)
-    else:
-        chosen = set(order)
+    for m in sorted((keep & allowed) - set(order)):
+        order.append(m)
+        sources[m] = ["session"]
+    chosen = set(order)
 
     values = [asdict(h) for h in
               s2.scan(conn, tenant_id, version, norm.text, norm.code_tokens, model, user)]

@@ -32,7 +32,8 @@ RUN = asyncio.run
 ROOT = Path(cap.__file__).resolve().parents[1]
 RATIO, STOCK, STOCK_KEY, TIME = "flows_b.ratio_b", "snap_b.measure_h", "snap_b.entity_key", "flows_b.date_b"
 ROWS = [*cap.TABLE.items(), *cap.CONFLICTS.items()]
-MODEL_OPS = {"time_grain:fiscal_bucket", "rank.partition_by:not_grouped", "filters.values:several_dates", "filters.values:unclear"}            # added by cap.refusal
+MODEL_OPS = {"measures:not_one_query", "time_grain:fiscal_bucket", "rank.partition_by:not_grouped",
+             "filters.values:several_dates", "filters.values:unclear"}              # added by cap.refusal
 OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
 
 
@@ -133,6 +134,7 @@ EXAMPLES = {
     "rank.by:not_selected": dict(rank=Rank(by="flows_b.measure_e", n=3)),
     "rank.by:derived": dict(rank=Rank(by="diff", n=3)),
     "rank.partition_by": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
+    "measures:not_one_query": dict(measures=[MD, STOCK]),
     "rank.partition_by:not_grouped": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
     "share": dict(share=Share(measure=MD, by=EK_B)),
     "order_by:derived": dict(order_by=[("diff", "desc")]),
@@ -190,7 +192,7 @@ def test_a_refused_cell_gives_its_code_and_runs_nothing():
                     assert (res.status, {res.error_code}, res.statements) == ("not_covered", codes, 0), (op, path)
                 seen += 1
             elif not str(op).startswith("combine"):     # a plan on its own has no sides
-                ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **EXAMPLES[op])
+                ir = IRv1(**{**dict(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL), **EXAMPLES[op]})
                 if path == "same_view_compare":
                     ir = ir.model_copy(update={"compare": Compare(kind="previous_period")})
                 for warehouse in ("postgres", "mssql"):

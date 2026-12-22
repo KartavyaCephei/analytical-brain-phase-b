@@ -116,6 +116,19 @@ def fts_search(conn, tenant_id: str, version: int, text: str, allowed: set[str],
     return [(r[0], float(r[1])) for r in rows]
 
 
+def content_hit(conn, tenant_id: str, version: int, text: str, allowed: set[str]) -> bool:
+    """True when a card matches a word of `text` that is not a stop word: the `english` column only. The `simple`
+    column of fts_search keeps words such as "the", which match almost any description."""
+    q = or_tsquery(text)
+    if q is None or not allowed:
+        return False
+    with scoped(conn, tenant_id):
+        return conn.execute(
+            "SELECT 1 FROM phase_b.member_cards WHERE tenant_id = %s AND model_version = %s AND member_id = ANY(%s) "
+            "AND tsv_english @@ to_tsquery('english', unaccent(%s)) LIMIT 1",
+            (tenant_id, version, sorted(allowed), q)).fetchone() is not None
+
+
 def exact_search(conn, tenant_id: str, version: int, text: str, allowed: set[str]) -> list[str]:
     """Members whose name, label or synonym occurs in `text` as a whole word (case-insensitive).
     Longest matched term first."""

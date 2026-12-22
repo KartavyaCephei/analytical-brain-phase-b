@@ -29,6 +29,9 @@ Conventions (owner decisions, 19 Dec 2026):
   guarded by engine.run. Both paths then compare the units of the sides (unit_guard.joined_code).
 - Two periods over time (`by_position`, v1.1 CMP-5): the dates of the sides differ, so Form C cannot join them. Each
   side is one complete engine query; code joins them on the other keys and the position of the bucket in its period.
+- Several measures in one comparison (`Dispatch.pairs`, v1.1 CMP-3): each op is made for each measure, with the key
+  "<op>:<measure>". Only for the sides of period_sides.split_compare; a rank, an order or a filter by a bare op reads the
+  first measure (flow/b10_shape.py says so on the card).
 - A failure while the stitch is built, or a rank / order_by that names no stitched column, is a status error
   with a stable code; run_crossview does not raise for it."""
 from __future__ import annotations
@@ -36,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import operator
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -87,6 +91,7 @@ class Dispatch:
     time_grain: str | None = None               # common grain after roll-up (case 2)
     grain_rollup: str | None = None             # HowMade text, e.g. "view_b rolled up from day to month"
     op_units: dict[str, str | None] = field(default_factory=dict)   # unit of each op result
+    pairs: list[tuple[str, str]] = field(default_factory=list)      # the measures (side a, side b) that the ops combine
 
 
 # ================================================================ dispatch (pure)
@@ -182,14 +187,24 @@ def _all_ops(sides: list[IRv1], combine: CrossFactCombine) -> list[str]:
     return ops
 
 
-def _op_units(info: policy.ModelInfo, sides: list[IRv1], combine: CrossFactCombine) -> dict[str, str | None]:
-    ops = _all_ops(sides, combine)
-    if not ops:
-        return {}
-    a, b = _ab(combine)
-    if len(sides[a].measures) != 1 or len(sides[b].measures) != 1:
+def _pairs(sides: list[IRv1], combine: CrossFactCombine, *, paired: bool) -> list[tuple[str, str]]:
+    """The measures that each op combines: one of each side, or (`paired`) each measure with itself."""
+    if not _all_ops(sides, combine):
+        return []
+    a, b = (sides[i].measures for i in _ab(combine))
+    if len(a) != len(b) or len(a) != 1 and not (paired and a == b):
         raise CrossViewRefusal("custom_cross_fact_formula_v1_1", "an op needs exactly one measure on side a and b")
-    ma, mb = info._m.metric_ext[sides[a].measures[0]], info._m.metric_ext[sides[b].measures[0]]
+    return list(zip(a, b))
+
+
+def _op_key(op: str, measure: str, pairs: list) -> str:
+    """The name of an op result. With several measures it names the measure too, as b10_shape.derived_key."""
+    return op if len(pairs) == 1 else f"{op}:{measure}"
+
+
+def _op_units(info: policy.ModelInfo, ops: list[str], a: str, b: str) -> dict[str, str | None]:
+    """The unit of each op on the measures `a` and `b`; raises for an op that they do not allow."""
+    ma, mb = info._m.metric_ext[a], info._m.metric_ext[b]
     out: dict[str, str | None] = {}
     for op in ops:
         if op in _SAME_UNIT_OPS and ma.unit != mb.unit:
@@ -197,7 +212,7 @@ def _op_units(info: policy.ModelInfo, sides: list[IRv1], combine: CrossFactCombi
         if op in _SAME_UNIT_OPS and (bool(ma.currency_column) != bool(mb.currency_column)
                                      or bool(ma.unit_column) != bool(mb.unit_column)):
             raise CrossViewRefusal("unit_mismatch", f"{op}: only one side has a currency or unit column")
-        code = capabilities.op_refusal(info, op, [sides[a].measures[0], sides[b].measures[0]])
+        code = capabilities.op_refusal(info, op, [a, b])
         if code is not None:                                # R1: sum needs two additive measures
             raise CrossViewRefusal(code, op)
         if op == "ratio":
@@ -214,10 +229,11 @@ def _op_units(info: policy.ModelInfo, sides: list[IRv1], combine: CrossFactCombi
 
 
 def dispatch(sides: list[IRv1], combine: CrossFactCombine, manifest: dict, *,
-             requested_grain: str | None = None, dialect: str = "postgres") -> Dispatch:
+             requested_grain: str | None = None, dialect: str = "postgres", paired: bool = False) -> Dispatch:
     """Raise CrossViewRefusal (no_shared_dimension, incompatible_grain, cannot_prorate_grain, unit_mismatch,
     non_additive_op, custom_cross_fact_formula_v1_1) or return the case. `requested_grain` = the grain the user
-    explicitly asked for (a finer one than a side has → cannot_prorate_grain)."""
+    explicitly asked for (a finer one than a side has → cannot_prorate_grain). `paired`: the sides come from
+    period_sides.split_compare, so a measure on side a belongs to the same measure on side b."""
     info = policy.get_model(manifest)
     for s in sides:                                         # not built: refused, never ignored
         code = deferred.deferred_code(s, manifest, dialect)
@@ -226,10 +242,12 @@ def dispatch(sides: list[IRv1], combine: CrossFactCombine, manifest: dict, *,
     if any(i < 0 or i >= len(sides) for i in combine.side_indices):
         raise ValueError("side_indices out of range")
     sel = [sides[i] for i in combine.side_indices]
-    units = _op_units(info, sides, combine)
+    pairs = _pairs(sides, combine, paired=paired)
+    units = {_op_key(op, a, pairs): unit for a, b in pairs
+             for op, unit in _op_units(info, _all_ops(sides, combine), a, b).items()}
     grouped = [bool(s.dimensions) or s.time_grain is not None for s in sel]
     if not any(grouped):
-        return Dispatch(1, op_units=units)
+        return Dispatch(1, op_units=units, pairs=pairs)
     slots = _key_slots(info, sel) if all(grouped) else None
     timed = {s.time_grain is not None for s in sel}
     if slots is None or len(timed) > 1:
@@ -237,11 +255,12 @@ def dispatch(sides: list[IRv1], combine: CrossFactCombine, manifest: dict, *,
             raise CrossViewRefusal("no_shared_dimension", "the grouping dimensions of the views do not align",
                                    offered_alternative="Case 3: a breakdown for each view and the ops on each "
                                                        "view's own total")
-        return Dispatch(3, op_units=units)
+        return Dispatch(3, op_units=units, pairs=pairs)
     common, rollup = (None, None)
     if timed == {True}:
         common, rollup = _grain(info, sel, requested_grain)
-    return Dispatch(2, shared_keys=list(slots[0]), time_grain=common, grain_rollup=rollup, op_units=units)
+    return Dispatch(2, shared_keys=list(slots[0]), time_grain=common, grain_rollup=rollup, op_units=units,
+                    pairs=pairs)
 
 
 # ================================================================ Form C (pure)
@@ -439,8 +458,8 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
                         ctx: GatewayContext, *, today=None, requested_grain: str | None = None,
                         card: bool = False, by_position: bool = False) -> CrossViewResult:
     """`card`: this result is everything the user sees; no separate breakdown of a side follows (REQ-1).
-    `by_position`: time buckets are matched by their place in the period of their side, not by date (CMP-5). The sides
-    come from period_sides.split_compare: exact dates, no limit, a missing side stays blank."""
+    `by_position`: the sides come from period_sides.split_compare: exact dates, no limit, a missing side stays blank,
+    the same measures on both. Time buckets are matched by their place in the period of their side, not by date (CMP-5)."""
     idx = list(combine.side_indices)
     # ---- 1. authorization of EVERY side before anything is compiled or computed (SEC-14)
     try:
@@ -459,7 +478,8 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
                                side_status={i: ("policy_denied" if i in denied else "not_run") for i in idx})
     # ---- 2. dispatch
     try:
-        d = dispatch(sides, combine, manifest, requested_grain=requested_grain, dialect=engine.dialect)
+        d = dispatch(sides, combine, manifest, requested_grain=requested_grain, dialect=engine.dialect,
+                     paired=by_position)
     except CrossViewRefusal as e:
         return CrossViewResult("not_covered", e.code, offered_alternative=e.offered_alternative)
     # REQ-1: a part this path would drop is refused; a part of the question is named before the type of a measure
@@ -476,18 +496,17 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
     return await _run_stitched(engine, sides, combine, user, ctx, today, d, info, policies)
 
 
-def _derived(info, sides, combine, values: dict[int, float | None]) -> tuple[dict, dict]:
+def _derived(info, combine, pairs, totals: dict[int, dict]) -> tuple[dict, dict]:
     metrics: dict[str, float | None] = {}
     labels: dict[str, str] = {}
-    if not combine.ops:
-        return metrics, labels
     a, b = _ab(combine)
-    kw = _op_kwargs(info, sides[a].measures[0], sides[b].measures[0])
-    for op in combine.ops:
-        r = calc.apply_op(op, values[a], values[b], **kw)
-        metrics[op] = r.value
-        if r.label:
-            labels[op] = r.label
+    for ma, mb in pairs:
+        kw = _op_kwargs(info, ma, mb)
+        for op in combine.ops:
+            r, key = calc.apply_op(op, _num(totals[a][ma]), _num(totals[b][mb]), **kw), _op_key(op, ma, pairs)
+            metrics[key] = r.value
+            if r.label:
+                labels[key] = r.label
     return metrics, labels
 
 
@@ -509,11 +528,13 @@ def _needs_one_unit(sides, combine: CrossFactCombine) -> bool:
     return bool(combine.ops) or any(unit_guard.needs_one_unit(sides[i]) for i in combine.side_indices)
 
 
-def _units_refused(res: CrossViewResult, sides, combine, found: list) -> bool:
-    """Compare the units of the sides. True: refused, nothing of the result is left; else the units go on `res`."""
-    code = unit_guard.joined_code(found, one_for_all=_needs_one_unit(sides, combine))
+def _units_refused(res: CrossViewResult, sides, combine, found: list, d: Dispatch) -> bool:
+    """Compare the units of the sides. True: refused, nothing of the result is left; else the units go on `res`. With
+    several pairs each measure is compared only with itself, so two measures may have two currencies."""
+    several = len(d.pairs) > 1
+    code = unit_guard.joined_code(found, one_for_all=_needs_one_unit(sides, combine), each=several)
     if code is None:
-        res.units = unit_guard.joined_units(found)
+        res.units = unit_guard.joined_units(found, each=several)
         return False
     res.status, res.error_code, res.side_totals = "not_covered", code, {}
     return True
@@ -538,13 +559,10 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
         found.append(er.guard_units)
         row = er.rows[0] if er.rows else None
         res.side_totals[i] = {m: (row[er.columns.index(m)] if row is not None else None) for m in ir.measures}
-    if _units_refused(res, sides, combine, found):          # before any derived value
+    if _units_refused(res, sides, combine, found, d):       # before any derived value
         return res
     _add_snapshot_note(res, side_notes)
-    if combine.ops:
-        a, b = _ab(combine)
-        vals = {i: _num(res.side_totals[i][sides[i].measures[0]]) for i in (a, b)}
-        res.derived_metrics, res.derived_labels = _derived(info, sides, combine, vals)
+    res.derived_metrics, res.derived_labels = _derived(info, combine, d.pairs, res.side_totals)
     if all(v is None for t in res.side_totals.values() for v in t.values()):
         res.status = "empty"
     return res
@@ -582,14 +600,26 @@ def _guard_type(guard_id: str, dialect: str) -> str:
 
 
 @dataclass(frozen=True)
+class _Op:
+    """One op column of the joined rows: its name, the columns of its two values and its calc.apply_op arguments."""
+    key: str
+    op: str
+    a: int
+    b: int
+    kwargs: dict
+
+    def of(self, row: tuple, number: Callable) -> calc.Derived:
+        return calc.apply_op(self.op, number(row[self.a]), number(row[self.b]), **self.kwargs)
+
+
+@dataclass(frozen=True)
 class _Layout:
     """The columns of the joined rows: keys, the measures of each side, the flags in_<side>, the ops."""
     slots: list[list[str]]
     names: str
     key_cols: list[str]
     columns: list[str]
-    ops: list[str]
-    first_meas: dict[int, int]                  # side index -> its first measure column
+    ops: list[_Op]
     flag_at: int
     rank: Rank | None
     rank_at: int | None
@@ -607,27 +637,25 @@ def _layout(info, sides, combine, d: Dispatch) -> _Layout:
         key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{d.time_grain}")
     meas_cols = [f"{n}:{m}" for n, i in zip(names, idx) for m in sides[i].measures]
     flag_cols = [f"in_{n}" for n in names]
-    ops = _all_ops(sides, combine)
-    columns = [*key_cols, *meas_cols, *flag_cols, *ops]
+    at_a, at_b = (nk + meas_cols.index(f"{names[idx.index(i)]}:{sides[i].measures[0]}") for i in _ab(combine))
+    ops = [_Op(_op_key(op, a, d.pairs), op, at_a + n, at_b + n, _op_kwargs(info, a, b))
+           for n, (a, b) in enumerate(d.pairs) for op in _all_ops(sides, combine)]
+    first_op = {o.op: o.key for o in reversed(ops)}         # a bare op in a rank or an order: of the first measure
+    columns = [*key_cols, *meas_cols, *flag_cols, *(o.key for o in ops)]
     key_at = []                                     # per side: its member id -> stitched key position
     for pos, i in enumerate(idx):
         m = {sides[i].dimensions[slots[pos].index(k)]: j for j, k in enumerate(order)}
         if d.time_grain:
             m[_time_dim(info, sides[i])] = nk - 1
         key_at.append(m)
-    first_meas = {}
-    p = nk
-    for i in idx:
-        first_meas[i] = p
-        p += len(sides[i].measures)
     # the rank of every compared side: all set ranks must be equal (never one picked), as for order_by
     ranked = [(n, sides[i].rank) for n, i in zip(names, idx) if sides[i].rank is not None]
     if any(r != ranked[0][1] for _, r in ranked):
         raise _ResultError("rank_conflict")
     rank_side, rank = ranked[0] if ranked else (None, None)
-    rank_at = _rank_column(rank, columns, meas_cols, key_cols, rank_side) if rank is not None else None
-    order_cols = _order_columns(sides, idx, names, columns, key_at)
-    return _Layout(slots, names, key_cols, columns, ops, first_meas, p, rank, rank_at, order_cols)
+    rank_at = _rank_column(rank, columns, meas_cols, key_cols, rank_side, first_op) if rank is not None else None
+    order_cols = _order_columns(sides, idx, names, columns, key_at, first_op)
+    return _Layout(slots, names, key_cols, columns, ops, nk + len(meas_cols), rank, rank_at, order_cols)
 
 
 async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, info,
@@ -660,7 +688,7 @@ async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, inf
             return None
         at = [er.columns.index(c) for c in [*wanted, *ir.measures]] if er.rows else []
         side_rows.append([tuple(r[j] for j in at) for r in er.rows])
-    if _units_refused(res, sides, combine, found):          # before any derived value
+    if _units_refused(res, sides, combine, found, d):       # before any derived value
         return None
     _add_snapshot_note(res, side_notes)
     n_keys, widths = len(d.shared_keys) + bool(d.time_grain), [len(sides[i].measures) for i in idx]
@@ -731,7 +759,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
 
     if apart:
         rows = await _rows_apart(engine, sides, combine, user, ctx, today, d, info, res)
-        return res if rows is None else _finish(res, rows, lay, sides, combine, info)
+        return res if rows is None else _finish(res, rows, lay, sides, combine)
 
     # ---- compile every side (RLS inside, SEC-3 per side in the engine)
     side_sql: list[SideSql] = []
@@ -806,35 +834,28 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
             return _fail(res, i, "not_covered", code)
         found.append(units)
         p = end
-    if _units_refused(res, sides, combine, found):
+    if _units_refused(res, sides, combine, found, d):
         return res
-    return _finish(res, [r[:flag_at + len(idx)] for r in rows], lay, sides, combine, info)
+    return _finish(res, [r[:flag_at + len(idx)] for r in rows], lay, sides, combine)
 
 
-def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combine, info) -> CrossViewResult:
+def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combine) -> CrossViewResult:
     """The ops, the group filters, the rank and the order on the complete joined rows (keys, measures, flags)."""
     idx = list(combine.side_indices)
     nk, names, key_cols, columns, ops = len(lay.key_cols), lay.names, lay.key_cols, lay.columns, lay.ops
-    first_meas, flag_at, rank = lay.first_meas, lay.flag_at, lay.rank
+    flag_at, rank = lay.flag_at, lay.rank
     if any(any(k is None for k in r[:nk]) and sum(r[flag_at:flag_at + len(idx)]) > 1 for r in rows):
         res.null_handling.append("Rows with an empty (NULL) key on several sides are matched as one key.")
-    kw = None
-    if ops:
-        a, b = _ab(combine)
-        kw = _op_kwargs(info, sides[a].measures[0], sides[b].measures[0])
-        derived = [[calc.apply_op(op, _num(r[first_meas[a]]), _num(r[first_meas[b]]), **kw) for op in ops]
-                   for r in rows]
-        rows = [r + tuple(x.value for x in dv) for r, dv in zip(rows, derived)]
-        labels = [{op: x.label for op, x in zip(ops, dv) if x.label} for dv in derived]
-    else:
-        labels = [{} for _ in rows]
+    derived = [[o.of(r, _num) for o in ops] for r in rows]
+    rows = [r + tuple(x.value for x in dv) for r, dv in zip(rows, derived)]
+    labels = [{o.key: x.label for o, x in zip(ops, dv) if x.label} for dv in derived]
     # the group filters of every side, then rank, then order_by, on the complete stitched result; the labels follow
     # their rows
     for n, i in zip(names, idx):
         for h in sides[i].having:
-            if h.measure in ops:                                # exact numbers: 0.3 - 0.1 is not less than 0.2
-                values = [calc.apply_op(h.measure, _exact(r[first_meas[a]]), _exact(r[first_meas[b]]), **kw).value
-                          for r in rows]
+            op = next((o for o in ops if o.op == h.measure), None)          # of the first measure
+            if op is not None:                                  # exact numbers: 0.3 - 0.1 is not less than 0.2
+                values = [op.of(r, _exact).value for r in rows]
             else:
                 values = [_exact(r[columns.index(f"{n}:{h.measure}")]) for r in rows]
             keep = [j for j, v in enumerate(values) if _passes(h, v)]
@@ -856,6 +877,25 @@ def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combin
 # ================================================================ two periods over time (v1.1 CMP-5)
 def _bucket_day(value) -> date | None:
     return value.date() if isinstance(value, datetime) else value
+
+
+def _empty_buckets(rows: list[tuple], nd: int, flag_at: int, exts: list[list], grids: list[list[date]],
+                   today: date | None) -> list[tuple]:
+    """A bucket without rows is 0 for a sum (CMP-5), as in a trend of one period (calc.gap_fill). It stays blank for
+    every other kind of measure, for a NULL in the data, after today (no data yet), outside the period of the side, and
+    when the side has no row at all for this line (CMP-4: a category on one side only)."""
+    present = [{r[:nd] for r in rows if r[flag_at + pos]} for pos in range(len(exts))]
+    out = []
+    for r in rows:
+        new, at = list(r), nd + 1
+        for pos, (side, grid) in enumerate(zip(exts, grids)):
+            n = r[nd]
+            if not r[flag_at + pos] and r[:nd] in present[pos] and n is not None and 0 <= n < len(grid) \
+                    and (today is None or grid[n] <= today):
+                new[at:at + len(side)] = [0 if e is not None and e.additivity == "additive" else None for e in side]
+            at += len(side)
+        out.append(tuple(new))
+    return out
 
 
 async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch, info) -> CrossViewResult:
@@ -900,7 +940,7 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
     if res.truncated_sides:
         res.status, res.error_code = "not_covered", "cross_fact_truncated_v1_1"
         return res
-    if _units_refused(res, sides, combine, found):
+    if _units_refused(res, sides, combine, found, d):
         return res
     _add_snapshot_note(res, side_notes)
 
@@ -920,17 +960,20 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
     except MergeRefusal as e:
         res.status, res.error_code = "not_covered", e.code
         return res
-    # one line shows every bucket of the periods, blank without data; not when a filter may have removed the bucket
+    # one line shows every bucket of the periods; not when a filter may have removed the bucket
     filtered = any(sides[i].having or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
                    for i in idx)
     if rows and not nd and not filtered:
         have = {r[0] for r in rows}
         width = lay.flag_at - 1
         rows += [(n, *[None] * width, *[0] * len(idx)) for n in range(max(map(len, grids))) if n not in have]
+    if not filtered:
+        rows = _empty_buckets(rows, nd, lay.flag_at, [[info.metric_ext(m) for m in sides[i].measures] for i in idx], grids,
+                              today)
     series = {key: n for n, key in enumerate(dict.fromkeys(r[:nd] for r in rows))}
     rows.sort(key=lambda r: (series[r[:nd]], r[nd] is None, r[nd] or 0))        # time order, line by line
 
-    res = _finish(res, rows, lay, sides, combine, info)
+    res = _finish(res, rows, lay, sides, combine)
     dates = [dict(enumerate(grid)) for grid in grids]
     res.columns = [*res.columns[:nd], *(f"{n}:{SIDE_BUCKET}" for n in lay.names), *res.columns[nd + 1:]]
     res.rows = [(*r[:nd], *(g.get(r[nd]) for g in dates), *r[nd + 1:]) for r in res.rows]
@@ -966,14 +1009,16 @@ def _passes(h: Having, value: Decimal | None) -> bool:
     return limits[0] <= value <= limits[1] if h.op == "between" else _COMPARE[h.op](value, limits[0])
 
 
-def _rank_column(rank, columns: list[str], meas_cols: list[str], key_cols: list[str], side: str | None) -> int:
+def _rank_column(rank, columns: list[str], meas_cols: list[str], key_cols: list[str], side: str | None,
+                 first_op: dict[str, str]) -> int:
     """The stitched column that `rank.by` names (a measure of the ranking side `side` first); every partition_by
-    member must be a stitched key."""
+    member must be a stitched key. `first_op`: op -> its first column."""
     unknown = [m for m in rank.partition_by if m not in key_cols]
     if unknown:
         raise _ResultError("rank_partition_unknown", f"not a stitched key: {unknown}")
-    if rank.by in columns:
-        return columns.index(rank.by)
+    by = first_op.get(rank.by, rank.by)
+    if by in columns:
+        return columns.index(by)
     if f"{side}:{rank.by}" in meas_cols:
         return columns.index(f"{side}:{rank.by}")
     hits = [c for c in meas_cols if c.split(":", 1)[1] == rank.by]
@@ -982,7 +1027,7 @@ def _rank_column(rank, columns: list[str], meas_cols: list[str], key_cols: list[
     return columns.index(hits[0])
 
 
-def _order_columns(sides, idx, names, columns, key_at) -> list[tuple[int, bool]]:
+def _order_columns(sides, idx, names, columns, key_at, first_op: dict[str, str]) -> list[tuple[int, bool]]:
     """(column, descending) of the IR order_by, applied on the complete stitched result: a stitched key (a
     dimension or the time dimension of the side), a derived op, or a measure of the side that orders. Sides that
     order differently are refused, never one picked; a name that is not a stitched column is refused."""
@@ -994,8 +1039,8 @@ def _order_columns(sides, idx, names, columns, key_at) -> list[tuple[int, bool]]
         for mid, direction in sides[i].order_by:
             if mid in key_at[pos]:
                 at = key_at[pos][mid]
-            elif "." not in mid and mid in columns:            # a derived op column (diff, pct_diff, ...)
-                at = columns.index(mid)
+            elif mid in first_op:                               # a derived op column (diff, pct_diff, ...)
+                at = columns.index(first_op[mid])
             elif f"{n}:{mid}" in columns:
                 at = columns.index(f"{n}:{mid}")
             else:

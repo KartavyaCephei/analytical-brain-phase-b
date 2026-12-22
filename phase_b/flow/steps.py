@@ -53,6 +53,7 @@ class ShapedRun:
     # Q13: time buckets after data_as_of (or today): kept with value None, "no data yet"; never 0, never gap-filled
     no_data_buckets: tuple[str, ...] = ()
     columns: list[ColumnInfo] = field(default_factory=list)      # NAM-3: one per row column and derived value
+    measure_labels: dict[str, str] = field(default_factory=dict)    # measure id -> its name without a side or a period
 
     def __post_init__(self):
         # CUR-6: `unit` wins over the model's unit, also after a later dataclasses.replace (turn._single)

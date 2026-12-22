@@ -32,6 +32,7 @@ TEXTS = {
     "one_side_only": "A {v} with a value on one side only has no change",
     "uneven_buckets": "The first or the last {v} has a different number of days on the two sides, so its change is not "
                       "like for like",
+    "change_of_first_measure": "The filter, the ranking or the order by a change uses the change of {v}",
     "default_measure": "Your words fit more than one measure, so the approved default was used: {v}",
 }
 # REQ-2: the sentence of each refusal code, from the capability table

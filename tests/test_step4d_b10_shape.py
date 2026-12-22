@@ -73,7 +73,8 @@ def test_shapedrun_is_a_frozen_dataclass_with_the_documented_fields(name):
     fields = {f.name: f for f in dataclasses.fields(sr)}
     assert list(fields) == ["run", "rows", "subtitle", "measure_label", "unit", "dimension_label",
                             "display_formats", "asked_for", "suggestions", "message", "narrate",
-                            "notices", "aux_runs", "no_data_buckets", "columns"]      # Q13, v1.1 NAM: appended with a default
+                            "notices", "aux_runs", "no_data_buckets", "columns",
+                            "measure_labels"]      # Q13, v1.1 NAM, CMP-3: appended with a default
     out, *_ = shape(name, w.make_ir(name), [_row(name)])
     assert out.display_formats == {} and out.asked_for is False and out.suggestions == []
     assert out.message is None and out.narrate is True and out.notices == []

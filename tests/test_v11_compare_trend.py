@@ -21,6 +21,7 @@ from phase_b.flow.facts import build_facts
 from phase_b.flow.step_narrate import _check_result
 from phase_b.trace.vocabulary import ALL_CODES
 from tests.fixtures import world4d_shape as w
+from tests.fixtures import helpers as h
 from tests.test_step4d_shape_step import gctx_of
 from tests.test_v11_companies import published, warehouses       # noqa: F401  (fixtures)
 from tests.test_v11_compare import (CODE, M, SEG, SOURCE, absolute, ask, compare_ir, refused, run_plans,
@@ -85,14 +86,36 @@ FULL = {Q1[0]: months(2025, jan=10.0, feb=20.0, mar=30.0), Q1_BEFORE[0]: months(
 # ================================================================ matched by position (CMP-5)
 def test_a_missing_month_does_not_move_the_later_months():
     out = trend(two_periods(Q1, Q1_BEFORE), {**FULL, Q1_BEFORE[0]: months(2024, mar=40.0, jan=5.0)})
-    assert pairs(out) == [("2025-01-01", "2024-01-01", 10.0, 5.0, 5.0), ("2025-02-01", "2024-02-01", 20.0, None, None),
+    assert pairs(out) == [("2025-01-01", "2024-01-01", 10.0, 5.0, 5.0), ("2025-02-01", "2024-02-01", 20.0, 0, 20.0),
                           ("2025-03-01", "2024-03-01", 30.0, 40.0, -10.0)]
-    assert notes(out) == {"one_side_only"}
+    assert notes(out) == set()
     out = trend(two_periods(Q1, Q1_BEFORE), {**FULL, Q1[0]: months(2025, jan=10.0, mar=30.0)})
-    assert pairs(out)[1:] == [("2025-02-01", "2024-02-01", None, 8.0, None), ("2025-03-01", "2024-03-01", 30.0, 40.0, -10.0)]
-    # on neither side: the month is there, blank, never 0
+    assert pairs(out)[1:] == [("2025-02-01", "2024-02-01", 0, 8.0, -8.0), ("2025-03-01", "2024-03-01", 30.0, 40.0, -10.0)]
+    # on neither side: the month is there
     out = trend(two_periods(Q1, Q1_BEFORE), {k: [v[0], v[2]] for k, v in FULL.items()})
-    assert pairs(out)[1] == ("2025-02-01", "2024-02-01", None, None, None) and notes(out) == set()
+    assert pairs(out)[1] == ("2025-02-01", "2024-02-01", 0, 0, 0) and notes(out) == set()
+
+
+@pytest.mark.parametrize("why", ["not_additive", "null_in_the_data", "time_filter"])
+def test_a_month_that_is_not_an_empty_month_of_a_sum_stays_blank(why):
+    """0 is only for a sum over no rows: not for an average, a value that is NULL, or a month a filter removed."""
+    ir, rows = two_periods(Q1, Q1_BEFORE), {**FULL, Q1_BEFORE[0]: months(2024, jan=5.0, mar=40.0)}
+    if why == "null_in_the_data":
+        rows[Q1_BEFORE[0]] = months(2024, jan=5.0, feb=None, mar=40.0)
+    elif why == "time_filter":
+        ir = two_periods(Q1, Q1_BEFORE, filters=[Filter(member=DAY, op="neq", values=["2024-02-01"])])
+        rows = {"2024-02-01": FULL[Q1[0]][::2]}
+
+    def average(doc, name):
+        h.ext_data(h.metric(doc, *M.split(".")))["additivity"] = "non_additive"
+
+    ctx = w.ctx("alpha", None, *([average] if why == "not_additive" else []))
+    out = run_plans(ctx, gctx_of(ctx), Sides(ctx.manifest, rows), [ir], D(2025, 8, 1))
+    got = {r[0]: r[2:] for r in pairs(out)}
+    if why == "time_filter":
+        assert "2025-02-01" not in got
+    else:
+        assert got["2025-02-01"] == (20.0, None, None) and notes(out) == {"one_side_only"}
 
 
 def test_the_same_period_last_year_by_month():
@@ -155,13 +178,13 @@ def test_no_data_yet_stays_no_data_yet():
     rows = {year[0]: months(2025, jun=6.0, jul=7.0), last[0]: months(2024, jun=1.0, jul=2.0, aug=3.0)}
     out = trend(two_periods(year, last), rows, today=D(2025, 7, 10))
     got = {r[0]: r[2:] for r in pairs(out)}
-    assert got["2025-08-01"] == (None, 3.0, None) and got["2025-09-01"] == (None, None, None)
+    assert got["2025-05-01"] == (0, 0, 0) and got["2025-08-01"] == (None, 3.0, None) and got["2025-09-01"] == (None, 0, None)
     assert out.sr.no_data_buckets == ("2025-08-01", "2025-09-01")
     assert out.runs[0].rows_meta.partial_period_buckets == ["2025-07-01"]
     assert out.runs[0].rows_meta.gap_filled_buckets == [] and "periods_differ" not in notes(out)
     assert "uneven_buckets" in notes(out)                       # July so far against the whole of July
     diffs = [f.period for f in build_facts(out.info, [out.sr], limit=99) if f.kind == "diff" and f.label is None]
-    assert diffs == [(D(2025, 6, 1), D(2025, 7, 1))]
+    assert diffs == [(D(2025, 6, 1), D(2025, 7, 1))]           # a change from 0 has a label: no % change
 
 
 def test_an_open_period_against_the_same_days_has_no_note():
@@ -188,7 +211,7 @@ def test_each_category_has_its_own_months_in_time_order():
             Q1_BEFORE[0]: [("s1", D(2024, 2, 1), 3.0), ("s2", D(2024, 3, 1), 5.0), ("s3", D(2024, 1, 1), 7.0)]}
     out = trend(two_periods(Q1, Q1_BEFORE, dimensions=[SEG]), rows)
     assert pairs(out, SEG) == [
-        ("s2", "2025-01-01", "2024-01-01", 4.0, None, None), ("s2", "2025-03-01", "2024-03-01", 9.0, 5.0, 4.0),
+        ("s2", "2025-01-01", "2024-01-01", 4.0, 0, 4.0), ("s2", "2025-03-01", "2024-03-01", 9.0, 5.0, 4.0),
         ("s1", "2025-02-01", "2024-02-01", 1.0, 3.0, -2.0), ("s3", "2025-01-01", "2024-01-01", None, 7.0, None)]
     assert out.card.charts == [] and out.card.kpi_cards == []           # one line cannot hold three categories
     assert len(out.card.tables[0].data.rows) == 4
@@ -216,7 +239,7 @@ def test_two_segments_are_matched_on_the_same_dates(all_time):
     time = TimeRange(kind="all_time") if all_time else absolute(Q1)
     out = trend(segments(time=time), rows)
     assert [(r[TIME_KEY], r[M], r[BASE], r[f"diff:{M}"]) for r in out.sr.rows] == [
-        ("2025-01-01", None, 1.0, None), ("2025-02-01", 2.0, None, None), ("2025-03-01", 3.0, 5.0, -2.0),
+        ("2025-01-01", 0, 1.0, -1.0), ("2025-02-01", 2.0, 0, 2.0), ("2025-03-01", 3.0, 5.0, -2.0),
         *([(None, None, 6.0, None)] if all_time else [])]
     assert all(BEFORE not in r for r in out.sr.rows) and "periods_differ" not in notes(out)
     if not all_time:
@@ -331,10 +354,15 @@ def test_a_trend_of_two_periods_equals_the_hand_written_sql(world, case, grouped
         assert (r[f"diff:{measure}"] is None) is (None in (x, y))
         assert None in (x, y) or float(r[f"diff:{measure}"]) == pytest.approx(x - y)
         seen[(r[dim] if grouped else None, *at)] = (x, y)
-    want = {k: (a.get(k), b.get(k)) for k in {*a, *b}}
-    assert {k: v for k, v in seen.items() if v != (None, None)} == {
-        k: tuple(None if x is None else pytest.approx(x) for x in v) for k, v in want.items() if v != (None, None)}
-    assert set(want) <= set(seen)
+    empty = None if "/" in SOURCE[world.name][3] else 0             # an average over no rows has no value
+    want = {}
+    for k in {*a, *b}:              # a sum over an empty bucket is 0; blank when the period has no such bucket, or the
+        want[k] = tuple(            # group has no row in the whole period
+            side[k] if k in side else empty if k[1] < len(buckets_of(*p, grain, cal)) and k[0] in {g for g, _ in side}
+            else None for side, p in ((a, now), (b, before)))
+    assert {k: v for k, v in seen.items() if k in want} == {
+        k: tuple(None if x is None else pytest.approx(x) for x in v) for k, v in want.items()}
+    assert set(want) <= set(seen) and all(set(seen[k]) <= {0, None} for k in set(seen) - set(want))
 
 
 @pytest.mark.parametrize("world", ["bank"], indirect=True)

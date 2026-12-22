@@ -34,18 +34,21 @@ def split_compare(ir: IRv1, compare: ResolvedCompare) -> tuple[list[IRv1], Cross
 
 
 def to_compare_rows(res: CrossViewResult, ir: IRv1) -> tuple[list[str], list[tuple]]:
-    """Columns: the dimensions, each `<measure>`, each `<measure>__baseline`, each `<op>:<measure>`. A category on one
-    side only keeps None on the other side (CMP-4). A trend has the time bucket after the dimensions, and the bucket
+    """Columns: the dimensions, then for each measure `<measure>`, `<measure>__baseline`, each `<op>:<measure>`. A category
+    on one side only keeps None on the other side (CMP-4). A trend has the time bucket after the dimensions, and the bucket
     of the baseline period beside it (CMP-9); two segments have the same dates, so one column."""
-    names = {**{f"a:{m}": m for m in ir.measures}, **{f"b:{m}": baseline_col(m) for m in ir.measures},
-             **{op: derived_key(op, ir.measures[0]) for op in ir.compare.ops or DEFAULT_OPS}}
+    names, one = {}, len(ir.measures) == 1
+    for m in ir.measures:
+        keys = {op: derived_key(op, m) for op in ir.compare.ops or DEFAULT_OPS}
+        names |= {f"a:{m}": m, f"b:{m}": baseline_col(m), **{op if one else key: key for op, key in keys.items()}}
     if res.case == 2:
         names[f"a:{SIDE_BUCKET}"] = TIME_KEY
         if ir.compare.kind != "segments":
             names[f"b:{SIDE_BUCKET}"] = baseline_col(TIME_KEY)
-        keep = [i for i, c in enumerate(res.columns) if c in ir.dimensions or c in names]
+        keys = [c for c in res.columns if c in ir.dimensions or c in names and c.endswith(f":{SIDE_BUCKET}")]
+        keep = [res.columns.index(c) for c in dict.fromkeys([*keys, *names]) if c in res.columns]
         return [names.get(res.columns[i], res.columns[i]) for i in keep], \
             [tuple(r[i] for i in keep) for r in res.rows[:ir.limit]]
-    current, previous = res.side_totals[0], res.side_totals[1]
-    return list(names.values()), [(*(current[m] for m in ir.measures), *(previous[m] for m in ir.measures),
-                                   *res.derived_metrics.values())]
+    values = {**{f"{side}:{m}": v for side, i in (("a", 0), ("b", 1)) for m, v in res.side_totals[i].items()},
+              **res.derived_metrics}
+    return list(names.values()), [tuple(values[c] for c in names)]

@@ -47,6 +47,7 @@ RANK_BY_NOT_SELECTED = PREFIX + "rank_by_not_selected"
 RANK_WITH_TIME_GRAIN = PREFIX + "rank_with_time_grain"
 RANK_GROUP_NOT_SHOWN = PREFIX + "rank_group_not_shown"
 RANK_WITH_SHARE = PREFIX + "rank_with_share"
+STOCK_WITH_OTHERS = PREFIX + "stock_with_other_measures"
 COMPARE_RANK_NOT_SELECTED = PREFIX + "compare_rank_by_not_selected"
 ORDER_BY_DERIVED = PREFIX + "order_by_derived"
 SHARE = PREFIX + "share"
@@ -113,6 +114,11 @@ REFUSALS: dict[str, Refusal] = {
     COMPARE_RANK_NOT_SELECTED: Refusal(
         "A ranking of a comparison by a value that is not shown in the answer is not supported yet.",
         "compare together with a ranking by a measure that the query plan does not select: select that measure too"),
+    STOCK_WITH_OTHERS: Refusal(
+        "A measure of a level on a day, such as a balance, cannot be read together with these other measures in one "
+        "query.",
+        "a semi_additive measure in one query plan with a measure that is not, or with one of another table or rule: use "
+        "one query plan for each"),
     ORDER_BY_DERIVED: Refusal("Sorting by a calculated difference or ratio is not supported yet.",
                               "order_by a calculated value such as diff in one query plan"),
     SHARE: Refusal("A share of the total is not available.", "a share of the total (share)"),
@@ -225,6 +231,7 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("ir_version", "1", _all(BUILT)),
     ("view", "", _all(BUILT)),
     ("measures", "", _by(BUILT, {"stock": On(CROSS_STOCK_ROWS)}, BUILT)),       # the sides run apart
+    ("measures:not_one_query", "", _all(STOCK_WITH_OTHERS)),        # semi_additive.prepare reads one kind only
     ("dimensions", "", _all(BUILT)),
     ("time", "", _all(BUILT)),
     ("time_grain", "day week month quarter year", _all(BUILT)),
@@ -429,7 +436,15 @@ def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
     return frozenset(ops)
 
 
+def _stock_source(info: policy.ModelInfo, measure: str) -> tuple[str, str | None] | None:
+    """What the stock measures of one query must have in common: the table and the rule. None for every other measure."""
+    ext = info.metric_ext(measure)
+    return (measure.split(".", 1)[0], ext.semi_additive_rule) if ext and ext.additivity == "semi_additive" else None
+
+
 def _model_operations(ir: IRv1, info: policy.ModelInfo) -> Iterable[str]:
+    if len({_stock_source(info, m) for m in ir.measures}) > 1:
+        yield "measures:not_one_query"
     if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
         yield "time_grain:fiscal_bucket"
     if ir.rank is not None and ir.view in info.views:

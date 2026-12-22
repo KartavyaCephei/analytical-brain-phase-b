@@ -202,12 +202,23 @@ class _Run:
     def facts(self) -> list[tuple[int, Fact]]:
         for column in self.measures:
             self._measure(column)
-        self._engine_derived()
+        if self.ir.compare is None:
+            self._engine_derived(self.measures)
+        else:                                   # one comparison: every measure is compared with itself only
+            for column in self.measures:
+                self._engine_derived([column])
         if not self.scalar and self.measures and not self.cut:
             count = sum(1 for r in self.rows
                         if not r.remainder and not (r.start and r.start.isoformat() in self.sr.no_data_buckets))
             self._add(_OTHER, "row_count", Decimal(count), None, self.measures[0].name, label="rows")
-        return self.out
+        if self.ir.compare is None or len(self.measures) < 2:
+            return self.out
+        # the limit must not leave a measure without facts: the first fact of each measure in a tier, then the second
+        place, taken = [], Counter()
+        for tier, fact in self.out:
+            place.append(taken[tier, fact.measure])
+            taken[tier, fact.measure] += 1
+        return [item for _, item in sorted(zip(place, self.out), key=lambda x: x[0])]
 
     def _points(self, column: ColumnInfo) -> list[_Point]:
         out = []
@@ -376,8 +387,8 @@ class _Run:
         known = len(sides) == 2 and sides[1].baseline and all(c.unit for c in sides)
         return f"{sides[0].unit} / {sides[1].unit}" if known else None
 
-    def _engine_derived(self) -> None:
-        sides = sorted(self.measures, key=lambda c: c.baseline)         # "a / b": the baseline last
+    def _engine_derived(self, measures: list[ColumnInfo]) -> None:
+        sides = sorted(measures, key=lambda c: c.baseline)              # "a / b": the baseline last
         # an op uses two sides; with more, the ShapedRun does not say which two
         if not sides or len(sides) > 2 or not all(self._known(c) for c in sides):
             return
@@ -404,7 +415,9 @@ class _Run:
             ops = {op: v for op, v in ops.items() if op not in ("diff", "pct_diff")}
 
         for key, value in self.run.derived_metrics.items():
-            op, _ = split_derived_key(key)
+            op, of = split_derived_key(key)
+            if compared and of != sides[0].key:
+                continue
             if op in ops and allowed[op]:
                 kind, label = ops[op]
                 self._add(_ASKED, kind, _number(value), units[op], measure,

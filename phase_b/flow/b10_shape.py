@@ -25,7 +25,8 @@ from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b6_resolve import ResolvedIR, local_today
 from phase_b.flow.disclosures import NOTE
-from phase_b.flow.naming import describe_columns, display_name, filters_text, fixed_unit, split_side, with_period
+from phase_b.flow.naming import (describe_columns, display_name, filters_text, fixed_unit, split_side, unique_names,
+                                 with_period)
 from phase_b.flow.steps import ShapedRun
 from phase_b.gateway.turn_counter import CAP_CODE
 from phase_b.gateway.guard import GatewayRefusal
@@ -214,6 +215,10 @@ class Shaper:
             labels = {**labels, f"{NOTE}rank_ties": str(ir.rank.n)}
         if ir.rank is not None and ir.time_grain is not None:
             labels = {**labels, f"{NOTE}rank_periods": ""}
+        used = [ir.rank.by] if ir.rank else []
+        used += [*(m for m, _ in ir.order_by), *(h.measure for h in ir.having)]
+        if ir.compare and len(ir.measures) > 1 and kind != "scalar" and any("." not in x for x in used):
+            labels = {**labels, f"{NOTE}change_of_first_measure": base["measure_labels"][ir.measures[0]]}
         run = run.model_copy(update={"rows_meta": meta, "derived_metrics": derived,
                                      "derived_labels": labels})
         return ShapedRun(run=run, rows=rows, notices=notices, aux_runs=aux,
@@ -346,9 +351,8 @@ class Shaper:
         labels: dict[str, str] = {}
         if ir.compare is None or kind != "scalar" or not rows:
             return metrics, labels
-        m = ir.measures[0]
-        self._derive(ir.compare.ops, m, rows[0].get(m), rows[0].get(baseline_col(m)),
-                     metrics, labels)
+        for m in ir.measures:
+            self._derive(ir.compare.ops, m, rows[0].get(m), rows[0].get(baseline_col(m)), metrics, labels)
         return metrics, labels
 
     # ------------------------------------------------------------ gaps and partial periods
@@ -444,9 +448,10 @@ class Shaper:
             missing = [(r.get(m) is None, r.get(baseline_col(m)) is None) for m in ir.measures]
             if (r[TIME_KEY] is None) != (r[before] is None):
                 codes.add("periods_differ")
-            elif any(a != b for a, b in missing):
+                continue
+            if any(a != b for a, b in missing):
                 codes.add("one_side_only")
-            elif two and r[TIME_KEY] is not None and (False, False) in missing:
+            if two and r[TIME_KEY] is not None and (False, False) in missing:
                 (now, now_cut), (then, then_cut) = (days(r[k], p) for k, p in (
                     (TIME_KEY, resolved.compare.current), (before, resolved.compare.previous)))
                 if (now_cut or then_cut) and now != then:
@@ -475,7 +480,9 @@ class Shaper:
             dext = self.info.field_extension(d, "dimension")
             if dext is not None:
                 formats[d] = dext.display_format
+        names = unique_names([(display_name(self.info, x), ir.view, x) for x in ir.measures])
         return dict(measure_label=display_name(self.info, m), unit=fixed_unit(self.info, m),
+                    measure_labels=dict(zip(ir.measures, names)),
                     dimension_label=display_name(self.info, ir.dimensions[0]) if ir.dimensions else None,
                     display_formats=formats)
 

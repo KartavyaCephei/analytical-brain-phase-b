@@ -135,24 +135,28 @@ def check_result(plan: GuardPlan, columns: Sequence[str], rows: Sequence[tuple]
     return code, [columns[i] for i in keep], [tuple(r[i] for i in keep) for r in rows], units, found
 
 
-def joined_code(sides: Sequence[Units], *, one_for_all: bool) -> str | None:
+def joined_code(sides: Sequence[Units], *, one_for_all: bool, each: bool = False) -> str | None:
     """CUR-5 for the sides of a joined result, each already valid on its own. `one_for_all`: the sides are combined,
     ranked or ordered by value, so all their guarded measures need one currency. Without it only a measure that is on
-    several sides needs one: the same measure twice is a comparison, also when the caller does the calculation."""
+    several sides needs one: the same measure twice is a comparison, also when the caller does the calculation.
+    `each`: every measure is combined only with itself (a comparison of several measures), so each one needs one."""
     groups: dict[tuple[str, str | None], list[frozenset[str]]] = {}
     for side in sides:
         for (measure, kind), units in side.items():
-            groups.setdefault((kind, None if one_for_all else measure), []).append(units)
+            groups.setdefault((kind, None if one_for_all and not each else measure), []).append(units)
     for (kind, _), found in groups.items():
         if (one_for_all or len(found) > 1) and len(frozenset().union(*found)) > 1:
             return f"mixed_{kind}"
     return None
 
 
-def joined_units(sides: Sequence[Units]) -> dict[str, tuple[str, ...]]:
+def joined_units(sides: Sequence[Units], *, each: bool = False) -> dict[str, tuple[str, ...]]:
     """For `shown_unit` on a joined result: each guarded measure -> the units of ALL sides (currency before unit), so
-    that a joined result shows a unit only when every guarded number in it has that unit."""
+    that a joined result shows a unit only when every guarded number in it has that unit. `each`: only the units of the
+    measure itself, for a comparison that shows several measures beside each other."""
     firsts = [{m: units for (m, _), units in reversed(list(side.items()))} for side in sides]
+    if each:
+        return {m: tuple(sorted(frozenset().union(*(f.get(m, ()) for f in firsts)))) for one in firsts for m in one}
     every = tuple(sorted(frozenset().union(*(u for f in firsts for u in f.values()))))
     return {m: every for f in firsts for m in f}
 
