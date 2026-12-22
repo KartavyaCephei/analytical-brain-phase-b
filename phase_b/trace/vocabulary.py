@@ -53,7 +53,10 @@ ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODE
     {value for value in vars(deferred).values()
      if isinstance(value, str) and value.startswith('deferred_feature:')} |
     {'pass', 'fail', 'skipped', 'no_text', 'error', 'policy_denied', 'unknown_view',
-     'no_view', 'no_grant_with_values'})
+    'no_view', 'no_grant_with_values',
+    # phase_b/rca/loop.py and phase_b/rca/tools.py partial stop reasons.
+    'max_wall_clock_seconds', 'max_tool_steps', 'max_llm_calls',
+    'max_tokens', 'tool_refused', 'statement_cap_exceeded'})
 ALL_STATUSES = frozenset(set(get_args(AnswerCard.model_fields['status'].annotation)) |
     set(get_args(QueryRun.model_fields['status'].annotation)) | set(get_args(ValidationStatus)) |
     {'pass', 'fail', 'skipped', 'no_text'})
