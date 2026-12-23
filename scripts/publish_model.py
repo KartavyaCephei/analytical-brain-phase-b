@@ -227,6 +227,11 @@ def main(argv: Sequence[str] | None = None, runner_factory: Callable | None = No
         # 7. publish
         try:
             result["published_version"] = publish(app_conn, args.tenant, report)
+        except LoaderRefusal as e:                    # blockers of the model: codes and names, no data value
+            print(f"publish error: {e.code}", file=sys.stderr)
+            for b in e.detail.get("blockers", []):
+                print(f"  {b['code']}: {b['name']}", file=sys.stderr)
+            return EXIT_FAIL
         except Exception as e:
             print(f"publish error: {type(e).__name__}", file=sys.stderr)
             return EXIT_FAIL

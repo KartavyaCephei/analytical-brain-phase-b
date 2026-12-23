@@ -1,12 +1,12 @@
 # Spec: onboarding items in the question flow
 
-23 Dec 2026. Plan: `docs/plans/2026-12-23-onboarding-items-plan.md`, version 7. This spec is written block by block. Block A is complete; the rules that later blocks share are in section 2. Every requirement has an ID and at least one test with that ID in its docstring.
+23 Dec 2026. Plan: `docs/plans/2026-12-23-onboarding-items-plan.md`, version 7. This spec is written block by block. Block A is complete, block B is a draft; the rules that later blocks share are in section 2. Every requirement has an ID and at least one test with that ID in its docstring.
 
 ## 1. Scope
 
 - **Built:** items 1 to 11, 17, 18, 19, 21. Items 14 and 15 only for a direct question about the typical monthly change, and for dated notices on ordinary cards.
 - **Deferred, no contract, no check, no tool:** items 12, 13, 16, 20. `MeasureExt.drivers` stays as it is.
-- **Open:** item 22. `inner` can be written in a draft and stops the publication.
+- **Item 22 (owner, 23 December 2026):** follow the design of onboarding for now: `left` and `inner` both stay in the contract. The calculation keeps rows without a match. `inner` can be written in a draft and stops the publication, until the owner has settled its meaning with the onboarding team.
 - No live AI run and no client warehouse in any test of this spec.
 
 ## 2. Rules shared by all blocks
@@ -18,7 +18,7 @@
 | GEN-3 | A declaration that changes how a question must be calculated or disclosed is either used, or the question is refused with a specific code and a text for the user. A warning in the load report is not enough. |
 | GEN-4 | The refusal of GEN-3 hits only the affected question. Other questions run. |
 | GEN-5 | `capabilities.DECLARATIONS` has one entry for each such declaration: `None` when it is built, else its refusal code. A later block changes the entry in the same commit as the feature. A test proves that each entry with a code refuses. |
-| GEN-6 | A user never learns from a refusal that a hidden member, rule or term exists. If the user may not see the members of a declaration, the policy answer of today comes first. |
+| GEN-6 | A user never learns from a refusal that a hidden member, rule or term exists. If the plan uses a hidden member, the policy answer of today comes first. If the plan is allowed but a member of the declaration is hidden, the question is still refused, with the general code `deferred_feature` and its general sentence. No rule, date, benchmark or member is named and no gate code is shown. |
 
 ### Meaning of the release conversation
 
@@ -52,20 +52,20 @@ All in `contracts/s1_ext.py`, unknown keys refused as today (`Contract`).
 | PLC-10 | 14 | `MeasureExt.usual_change`, `usual_change_source`, `high_months`, `low_months` | fraction, 0 or more; months 1 to 12, none in both lists. `usual_change` needs its source. It means the change from one month to the next |
 | PLC-11 | 17 | `MeasureExt.date` | member id of a time dimension |
 | PLC-12 | 18 | `DimensionExt.pii` gets `allow_aggregate_only`; `DimensionExt.person_key` | field name in the same dataset |
-| PLC-13 | 19 | model key `calculated_rules: [CalculatedRule]` | `name`, `other_words: []`, `description`, `kind` (classification, threshold, band, mapping, calculation), `entity` (dimension id), `measure` (measure id), `op` (gte, lte), `value`, `per` (month, quarter, year, none), `labels` (optional: text when true, text when false) |
-| PLC-14 | 22 | CEPHEI entry of a relationship: `join_type` | left (default), inner |
+| PLC-13 | 19 | model key `calculated_rules: [CalculatedRule]` | `name`, `other_words: []`, `description`, `kind` (classification, threshold, band, mapping, calculation), `entity` (dimension id), `measure` (measure id), `op` (gte, lte), `value`, `per` (month, quarter, year, none), `labels` (optional: exactly two texts, first the text when true, then the text when false) |
+| PLC-14 | 22 | `RelationshipExt.join_type`, in the CEPHEI entry of a relationship | left (default), inner |
 
 Records beside the model, in `contracts/beside.py`. They are not part of a model version. Block A gives the contract and the check only; storing them comes with their step.
 
 | ID | Item | Record | Form |
 |---|---|---|---|
-| PLC-15 | 9 | `ConfirmedNumber` | `measure`, `start`, `end` (exclusive), `filters`, `value`, `tolerance_pct` (0 or more), `data_cutoff` (date), `source`, `confirmed_by` |
+| PLC-15 | 9 | `ConfirmedNumber` | `measure`, `start`, `end` (exclusive), `filters`, `value`, `tolerance_pct` (0 or more), `data_cutoff` (last day whose data was complete, inclusive), `source`, `confirmed_by` |
 | PLC-16 | 5 | `DataProblem` | `target` (dataset name or member id), `kind`, `severity` (critical, warning, info), `text`, `affected_start`, `affected_end` (exclusive; both optional), `state` (open, accepted, handled, ignored), `repaired` (true only when the affected dates are correct again), `source`, `as_of` |
 | PLC-17 | 15 | `Event` | `name`, `kind` (festival, price_change, weather, supply, promotion, other), `start`, `end` (inclusive last day), `place` (member id and value, optional), `expected_effect` (increase, decrease, either; optional), `source`, `approved` |
 
 ### 3.2 Benchmark
 
-`name`, `kind`, `source` (who approved it), and exactly the details of its kind. Details of another kind are refused.
+`name`, `kind`, `source` (who approved it), and exactly the details of its kind. Details of another kind are refused. It is one class with a check, not one class for each kind.
 
 | Kind | Details |
 |---|---|
@@ -88,26 +88,26 @@ Records beside the model, in `contracts/beside.py`. They are not part of a model
 | CHK-7 | One stored value stands under two business words, or a business word is the stored value of another word | `value_meaning_repeated` |
 | CHK-8 | Value meanings on personal data | `value_meaning_on_personal_data` |
 | CHK-9 | Dimensions with one `shared_dimension_id` have different value meanings | `value_meaning_mismatch` |
-| CHK-10 | A measure whose formula reads a column with value meanings, outside a plain row count | report line `value_meaning_in_measure:<measure>:<column>` |
+| CHK-10 | A measure whose formula reads a column with value meanings, outside a count of rows or of filled cells (`COUNT(*)`, `COUNT(1)`, `COUNT(column)` without DISTINCT) | report line `value_meaning_in_measure:<measure>:<column>` |
 | CHK-11 | Stored values without a meaning in a column that has value meanings | report line `value_without_meaning:<member>` with the number of such values, never a value |
 | CHK-12 | `higher_is_better`, `desired_direction` and the Ossie direction do not agree | `direction_mismatch` |
-| CHK-13 | A target has another unit or currency column than its measure | `benchmark_unit_mismatch` |
+| CHK-13 | A target has another unit than its measure, or another currency column. When the two are in different datasets: one has a currency column and the other has none | `benchmark_unit_mismatch` |
 | CHK-14 | Two benchmarks of one measure have one name | `benchmark_repeated` |
 | CHK-15 | The date of a measure is not a time dimension of every area that has the measure | `measure_date_not_in_view` |
 | CHK-16 | `person_key` is not a field of the dataset | `member_not_found` |
 | CHK-17 | `pii: mask` (as today) and `pii: allow_aggregate_only` | `deferred_feature:pii_mask`, `deferred_feature:pii_count_only`, until step 3 |
 | CHK-18 | A calculated rule of kind band, mapping or calculation | `rule_kind_not_supported` |
 | CHK-19 | `per: none` in a calculated rule | `rule_period_required` |
-| CHK-20 | Two rules share a name or other word, or a word of a rule is also a glossary term with another link | `rule_name_repeated` |
-| CHK-21 | A record beside the model: wrong member; end before start; confirmed period not finished at `data_cutoff` | `member_not_found`, `period_invalid`, `period_not_closed` |
+| CHK-20 | Two rules share a name or other word, or a word of a rule is also a glossary term whose links do not include the entity or the measure of the rule. A term without links is not a conflict | `rule_name_repeated` |
+| CHK-21 | A record beside the model: wrong member; empty or reversed period (`end` exclusive: end not after start; `end` inclusive: end before start); the last day of a confirmed period is after `data_cutoff` | `member_not_found`, `period_invalid`, `period_not_closed` |
 
-A refusal names fields and counts, never a data value.
+A refusal names fields and counts, never a data value. Whether the members of a rule can be asked together is checked in the step that builds the rules.
 
 ### 3.4 Publication guard
 
 | ID | Requirement |
 |---|---|
-| PUB-1 | `LoadReport.blockers` lists reasons that stop the publication but not the load. `publish` raises `LoaderRefusal("publish_blocked")` with all blockers, before it writes anything. The live version keeps serving. |
+| PUB-1 | `LoadReport.blockers` (records with `code` and `name`) lists reasons that stop the publication but not the load. `publish` raises `LoaderRefusal("publish_blocked")` with all blockers, before it writes anything. The live version keeps serving. |
 | PUB-2 | `join_type: inner` gives the blocker `join_type_inner_undecided` with the name of the link. `left` or no value: no blocker, and the Cube model is byte for byte the same as today. |
 
 ### 3.5 Gates at question time (GEN-3 until the feature is built)
@@ -116,14 +116,18 @@ Checked in `b7_validate`, after policy and personal data, for the routes that as
 
 | ID | Declaration | The question is refused when | Code |
 |---|---|---|---|
-| GAT-1 | `MeasureExt.date` | a used measure declares a date, the plan has a period, a time grain or a comparison (also from a default of the area), and the plan uses another date | `declared_date_not_supported` |
+| GAT-1 | `MeasureExt.date` | a used measure declares a date, the plan has a period, a time grain or a comparison (also from a default of the area), and the plan uses another date. A filter on another date column is also a period. `all_time` without grain and comparison is no period | `declared_date_not_supported` |
 | GAT-2 | `calculated_rules` | all content words of the name, of an other word or of a label of a rule are in the question, and no used measure has these words in its own name, label or synonyms | `calculated_rule_not_supported` |
-| GAT-3 | `dirty_value_map` | a used dimension has value meanings, as split, as filter, in a rank or in a list of values | `value_meaning_not_supported` |
+| GAT-3 | `dirty_value_map` | a used dimension has value meanings, as split, as filter, in a rank or in a list of values. A default filter of the area is not a use: the model wrote it, in stored values | `value_meaning_not_supported` |
 | GAT-4 | typed benchmark | the content words of the name of a typed benchmark of a used measure are in the question | `benchmark_not_supported` |
 
-- The question text is the part of the question that belongs to the card. If that part is not a literal part of what the user wrote, the whole question is used.
+- **Which text (GAT-2, GAT-4).** B7 gets the whole question and the parts (`question_span`) of all cards of the turn. A card is refused when its own part has the words. It is also refused when the whole question has the words and either its part is not a literal part of the question, or no other card's part has the words. So a planner that leaves the word out of the part cannot pass the gate.
+- Without a question text only the part of the card is used.
+- Content words are compared without case, order, stop words and a simple English plural ending. "Active customer" is the rule "active customers"; "inactive customers" is not.
 - A definition question ("what does active customer mean?") does not ask the warehouse and is not refused.
 - The text for the user names the rule, date, column or benchmark by its business name, and only if the user may see it.
+- **How the card shows it.** The gate codes are not added to `NotCoveredReason`, because that list is part of what the planner reads. The card has the reason `deferred_feature`, the detail `deferred_feature:<gate code>`, and the text for the user in `narrative_notice`. Each code has a sentence in `capabilities.REFUSALS`.
+- **Known limit until the rules are built:** a follow-up that only refers back ("and by region?") after a refused question has no rule word in its text. The gate cannot see it. REL-4 closes this.
 
 ### 3.6 Inventory
 
@@ -132,14 +136,62 @@ Checked in `b7_validate`, after policy and personal data, for the routes that as
 | INV-1 | `tests/fixtures/phase_a/fields.json`: every table and column of Phase A at a named commit, made by `scripts/phase_a_manifest.py` from the migrations of Phase A. It is not written by hand. |
 | INV-2 | `tests/fixtures/phase_a/inventory.json`: one decision for each column: used (with our place), deferred, or excluded (with a reason), and whether Phase A publishes it. |
 | INV-3 | A test fails when a column has no decision, when a decision names a column that does not exist, or when a place named by a used column is not a field of our contracts. |
-| INV-4 | `tests/fixtures/phase_a/export.yaml`: a made-up document in the form that Phase A publishes. One of its items is followed to an answer in step 5. |
+| INV-4 | `tests/fixtures/phase_a/export.yaml`: a made-up document in the form that Phase A publishes at the same commit (`generate_ossie_yaml`: list `semantic_model`, numbers at model level, `dialects` in expressions, extra data as JSON text in `custom_extensions`). `published` in the inventory means that the value of the column reaches this document; a test follows every published column to its place. One of its items is followed to an answer in step 5. |
 
 ## 4. Finished when (block A)
 
-- Every ID above has a passing test, and each test failed first.
+- Every ID of sections 2 and 3 has a passing test, and each test of new behaviour failed first. REL-1 to REL-4 are tested in the steps that build them; until then their questions are refused.
 - The full test suite passes, with no old test changed, except tests that pin a list of codes or settings.
 - The 46 hidden-company questions give the same results as before.
 
-## 5. Blocks B to F
+## 5. Block B, step 3: personal data (item 18)
+
+Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Security hotspot: the strongest review.
+
+**Protected column:** `pii` is `mask` or `allow_aggregate_only`. `hide` and `allow` stay as they are.
+
+### 5.1 Model
+
+| ID | Requirement |
+|---|---|
+| PRV-1 | `DimensionExt.mask_form`: `first_letter` or `full`. Default `full`, the safe one. `first_letter` shows the first character and "•••", `full` shows only "•••". This is the form of onboarding: first letter for names, nothing readable for the rest. We do not take over its hashed values, because a hash means nothing to a user. |
+| PRV-2 | `pii: mask` and `pii: allow_aggregate_only` load and publish. This replaces CHK-17. |
+| PRV-3 | Load check: a formula of a number may read a protected column only inside COUNT or COUNT(DISTINCT). Else `measure_shows_personal_data`. |
+| PRV-4 | Load check: a protected column cannot be a time column, and cannot be used by a default filter of an area, or by a filter, split or peer group of a benchmark. Else `personal_data_not_allowed_here`. The same holds for the filters of a confirmed number and the place of an event. |
+| PRV-5 | Load check: a `person_key` with several different names is a report line `person_key_not_unique:<member>` with the count, never a value. |
+
+### 5.2 Questions
+
+| ID | Requirement |
+|---|---|
+| PRV-6 | **Mask, as a split:** allowed when the column has a `person_key`. The database groups by the key and returns the masked text. Two people with the same masked name, or the same real name, stay two rows. Without a key: refused, `masked_list_needs_key`. |
+| PRV-7 | The masked text is made in the SQL. The real value is never in a result of the warehouse. The key is dropped directly after the query and replaced by a row number, before rows go to an answer, the store, a log or an AI prompt. |
+| PRV-8 | **Count only, as a split:** refused, `personal_data_count_only`. Its count is allowed. |
+| PRV-9 | **Filter, search, sort, list of values** on a protected column: refused, `personal_data_no_filter`. This includes "is empty". Code never looks the value up, so the answer is the same whether the person exists or not. |
+| PRV-10 | A masked split inside a comparison of two sides is refused, `masked_comparison_not_supported`. A ranking by a number ("top 10 customers") is allowed. |
+| PRV-11 | Values of protected columns never enter the value index, the live value search, the search cards or the vocabulary of the writer. The code tests "is not allow", not a list of kinds, so that a new kind is protected by default. |
+| PRV-12 | "Why" never uses a protected column as a split (as today). |
+
+### 5.3 Small groups
+
+| ID | Requirement |
+|---|---|
+| PRV-13 | **Protected count:** a COUNT(DISTINCT) of a protected column or of a `person_key`. |
+| PRV-14 | **Smallest group N:** `min_group_size` when the client sets it. Else 5 when the model has a protected column (open: owner decision 2 of the plan). Else 1, as today. |
+| PRV-15 | A protected count from 1 to N-1 is replaced by "fewer than N" directly after the query, before an answer, the store, a log or an AI prompt. 0 stays 0. |
+| PRV-16 | Each value calculated from a replaced count (difference, change, ratio, share) is replaced too. A chart shows no point for it. |
+| PRV-17 | A filter on a protected count with a limit that separates groups below N ("towns with exactly 1 customer") is refused, `small_group_filter`. |
+| PRV-18 | The answer says that small groups are not shown. The writer gets the text "fewer than N", never the number. |
+
+**Known limit:** a user can sometimes find a small group by subtracting two totals. Code makes this harder, not impossible.
+
+### 5.4 Tests
+
+- Both databases have invented people: two with the same name, two with the same masked name, one group of 1 person.
+- One marker test: the invented real names and keys are searched in the answer, the stored rows, the query log, the trace and every AI prompt. None may be found.
+- Each refusal gives the same text for a person who exists and one who does not.
+- A model without protected columns gives the same Cube model, byte for byte.
+
+## 6. Blocks C to F
 
 Written before each block starts. The requirements in section 2 already bind them.

@@ -10,6 +10,7 @@ import shutil
 import uuid
 
 import pytest
+import yaml
 
 from phase_b import config
 from phase_b.db import connect, migrate
@@ -97,6 +98,22 @@ def test_a_passing_load_publishes_version_1(alpha, pb_db, admin_conn, clean_tena
     stdout = capsys.readouterr().out
     assert "SELECT" not in stdout.upper() and "FROM" not in stdout.upper()
     assert "published" in stdout and "ok" in stdout
+
+
+# ---------- a blocked publication says why ----------
+def test_a_blocked_publication_prints_its_reasons(alpha, pb_db, admin_conn, clean_tenant, out_dir, capsys):
+    """PUB-1: the person who publishes sees the code and the name of every blocker."""
+    dsn, model = alpha
+    doc = yaml.safe_load(model.read_text(encoding="utf-8"))
+    link = doc["relationships"][0]
+    link["nonportable_extensions"] = [{"vendor_name": "CEPHEI", "data": {"join_type": "inner"}}]
+    draft = out_dir / "model.yaml"
+    draft.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    code = publish_model.main(_args(draft, out_dir / "o.json", pb_db), runner_factory=_factory(dsn, []))
+    assert code == 1
+    assert _count(admin_conn) == 0
+    err = capsys.readouterr().err
+    assert "publish_blocked" in err and f"join_type_inner_undecided: {link['name']}" in err
 
 
 # ---------- a refusal publishes nothing ----------

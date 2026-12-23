@@ -45,7 +45,7 @@ DEPS = object()
 
 
 def test_ask_calls_the_real_run_turn_with_the_deps(pb_db, keys, monkeypatch):
-    seen = {}
+    seen, headers = {}, _tok(keys)          # one token: a second one can carry the next second
 
     async def spy(token, question, session_id, *, deps):
         seen.update(token=token, question=question, session_id=session_id, deps=deps)
@@ -53,10 +53,10 @@ def test_ask_calls_the_real_run_turn_with_the_deps(pb_db, keys, monkeypatch):
     monkeypatch.setattr(turn, "run_turn", spy)
     c = TestClient(create_app(dbname=pb_db, public_key=keys.pub, turn_deps=DEPS,
                               span_exporter=lambda s: None))
-    r = c.post("/ask", json={"question": "hello", "session_id": "s1"}, headers=_tok(keys))
+    r = c.post("/ask", json={"question": "hello", "session_id": "s1"}, headers=headers)
     assert r.status_code == 200 and TurnResponse.model_validate(r.json())
     assert seen["deps"] is DEPS and seen["question"] == "hello" and seen["session_id"] == "s1"
-    assert seen["token"] == _tok(keys)["Authorization"][7:]
+    assert seen["token"] == headers["Authorization"][7:]
 
 
 def test_a_bad_token_never_reaches_run_turn(pb_db, keys, monkeypatch):

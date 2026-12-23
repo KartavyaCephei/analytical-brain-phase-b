@@ -1,0 +1,89 @@
+# Made-up document in the form of generate_ossie_yaml of Phase A (spec INV-4). Invented business, no real names.
+version: 0.1.1
+semantic_model:
+- name: onboarding
+  datasets:
+  - name: customers_x
+    description: One customer of the made-up parcel service
+    ai_context:
+      instructions: "When to use: names and regions of customers."
+    source: SELECT "customer_id", "region", "town" FROM "sales_x"."customers_x"
+    fields:
+    - name: customer_id
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: '"customer_id"'}
+      dimension: {is_time: false}
+    - name: region
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: '"region"'}
+      dimension: {is_time: false}
+    - name: town
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: '"town"'}
+      dimension: {is_time: false}
+    primary_key: [customer_id]
+  - name: orders_x
+    description: Orders of the made-up parcel service
+    ai_context:
+      instructions: "When to use: orders and their value.\nData note: Known data problem: late data. Late rows are missing."
+      examples: ["How many orders last month?"]
+      synonyms: [bookings]
+    source: SELECT "buyer_id", "order_date", "order_id", "value" FROM "sales_x"."orders_x"
+    fields:
+    - name: buyer_id
+      description: Who placed the order
+      ai_context:
+        synonyms: [buyer]
+        examples: [Orders of one buyer]
+        instructions: "Data note: 12 values had extra spaces; trimmed."
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: 'TRIM("buyer_id")'}
+      dimension: {is_time: false}
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"count_only": true, "masked": true, "vendor": "analytical_brain"}'
+    - name: order_date
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: '"order_date"'}
+      dimension: {is_time: true}
+    - name: order_value_line
+      expression:
+        dialects:
+        - {dialect: ANSI_SQL, expression: '"value"'}
+      dimension: {is_time: false}
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"additivity": "additive", "aggregation": "sum", "format": "0.00", "unit": "points", "vendor": "analytical_brain"}'
+    primary_key: [order_id]
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"grain": "one row per order", "vendor": "analytical_brain"}'
+  relationships:
+  - name: orders_to_customers
+    from: orders_x
+    to: customers_x
+    from_columns: [buyer_id]
+    to_columns: [customer_id]
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one", "vendor": "analytical_brain"}'
+  metrics:
+  - name: order_value
+    description: Total value of the orders without test orders
+    ai_context:
+      examples: [Order value by region]
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: 'SUM(CASE WHEN NOT COALESCE("orders_x"."value" < 0, FALSE) THEN "orders_x"."value" END)'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"additivity": "additive", "benchmarks": ["target"], "currency": "XXX", "drivers": ["formula"], "format": "0.00", "rules": ["refunds left out"], "scale": "thousand", "unit": "points", "vendor": "analytical_brain"}'
+  custom_extensions:
+  - vendor_name: COMMON
+    data: '{"hierarchies": [{"kind": "geography", "levels": [{"dataset": "customers_x", "field": "region", "name": "Region"}, {"dataset": "customers_x", "field": "town", "name": "Town"}], "name": "customer_places"}], "vendor": "analytical_brain"}'

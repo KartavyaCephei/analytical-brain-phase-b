@@ -7,7 +7,7 @@ Version 7, 23 Dec 2026. The reviewed version 6 of the developers, joined with th
 | # | Change | Where |
 |---|---|---|
 | 1 | All new RCA work, including its schemas and validators, is deferred. Items 14 and 15 have ordinary card uses only | Section 4 |
-| 2 | Links between tables: the reason in version 4 was wrong. "Drop" is stored but refused until its meaning is agreed | Item 22 |
+| 2 | Links between tables: the reason in version 4 was wrong. Both choices stay in the model, as in onboarding. The calculation is "keep"; a model with "drop" cannot be published yet | Item 22 |
 | 3 | A target is compared only when its period and split match the question | Item 11 |
 | 4 | Confirmed numbers are built directly after the places, with a publication gate for new versions and regression checks for engine changes | Item 9, section 5 |
 | 5 | Personal data: same masked names stay separate rows, no filter on a real value, minimum group size | Item 18 |
@@ -249,7 +249,9 @@ For "why". Onboarding has a table and a check for it, but no code was found that
 - **Collected:** a person chooses "keep" (left, the default) or "drop" (inner) for each link. It is saved, but not published.
 - **Correction:** version 4 said that our total differs from the total that the client confirmed. That was wrong. No calculation in onboarding was found that uses "drop", and its driver code keeps rows without a match (`services/rca/dimensions.py`), the same as our engine.
 - **Danger of "drop":** a link is used only when the question needs the second table. So "total sales" would keep the rows and "sales by shop" would drop them, and the two totals would not agree.
-- **Open for both teams:** A draft may record inner. Refuse publication with a named reason and keep the current live version serving. Keep left behavior unchanged. If sales total 140 and only 100 match a shop, both teams must agree whether standalone sales are 140 or 100 and what the grouped result represents. No inner-join implementation in this assignment.
+- **Owner, 23 December 2026:** follow the design of onboarding for now. Both choices stay in the model, and onboarding is not asked to change its screen. The owner raises the question with that team later.
+- **Calculation now: keep**, as in the driver code of onboarding. Rows without a match stay and show as "(no value)". Example: sales total 140, of which 100 match a shop. "Total sales" is 140; "sales by shop" is 100 for the shops and 40 without a value.
+- A draft may record inner. Its publication is refused with a named reason, and the live version keeps serving, because "drop" must not be ignored without a word. Onboarding does not publish this choice yet. Inner is not built in this assignment.
 - **Field:** `join_type` on the link: left or inner.
 - Double counting is already tested by our loader. The default way to total a column is not needed: each of our numbers has its own formula.
 
@@ -261,7 +263,7 @@ Compare this inventory with an independently maintained, versioned Phase A field
 ### Already in our layer
 | Item | Onboarding | Ours | Published |
 |---|---|---|---|
-| Name, description | `datasets`, `fields`, `metrics` | name, description, label | Yes |
+| Name, description | `datasets`, `fields`, `metrics` | name, description, label | Name and description: yes. Friendly name (`display_name`): no |
 | Extra names of columns and numbers | `synonyms` | `ai_context.synonyms` | Yes for columns; never filled for numbers |
 | Formula, with accepted data fixes | `expression`, `data_issues.handling_expression` | expression | Yes |
 | Can it be added up | `additivity` | `additivity` | Yes |
@@ -282,7 +284,7 @@ Compare this inventory with an independently maintained, versioned Phase A field
 | 1 | Business area | `datasets.domain` | `label`, `description` of the area | text | No |
 | 2 | Use for / not for | `datasets.when_to_use` | `when_to_use` | one line | Yes |
 | 3 | Glossary | `glossary_terms` | `glossary` | abbreviation, entity, concept, status, product | In the search index only |
-| | Friendly name of a table (found by the inventory check, 23 Dec) | `datasets.display_name` | `label` of the table | text | Yes |
+| | Friendly name of a table (found by the inventory check, 23 Dec) | `datasets.display_name` | `label` of the table | text | No |
 | 4 | What one row means | `datasets.grain` | `row_meaning` | text | Yes |
 | 5 | Data problems | `data_issues` | `data_problems` | severity: critical, warning, info; state: open, accepted, handled, ignored | Accepted ones, as notes |
 | 6 | Rules in words | `business_rules.description` | `rules` | text | Only the names |

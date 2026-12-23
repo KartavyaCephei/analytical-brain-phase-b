@@ -65,6 +65,11 @@ NON_ADDITIVE_OP = "non_additive_op"
 CUSTOM_FORMULA = "custom_cross_fact_formula_v1_1"
 RETAIL_CALENDAR = PREFIX + "retail_calendar"
 PII_MASK = PREFIX + "pii_mask"
+PII_COUNT_ONLY = PREFIX + "pii_count_only"
+DATE_NOT_SUPPORTED = "declared_date_not_supported"
+RULE_NOT_SUPPORTED = "calculated_rule_not_supported"
+MEANING_NOT_SUPPORTED = "value_meaning_not_supported"
+BENCHMARK_NOT_SUPPORTED = "benchmark_not_supported"
 
 
 # ================================================================ refusal codes
@@ -196,6 +201,12 @@ REFUSALS: dict[str, Refusal] = {
     PII_MASK: Refusal("Partly hidden private data is not supported yet."),
     PREFIX + "semi_additive_first": Refusal("Values taken at the start of a period are not supported yet."),
     PREFIX + "semi_additive_avg": Refusal("Average balances over a period are not supported yet."),
+    PII_COUNT_ONLY: Refusal("Private data that may only be counted is not supported yet."),
+    # ---- declarations of a model that are not built yet (DECLARATIONS)
+    DATE_NOT_SUPPORTED: Refusal("A number that has its own date cannot be calculated by that date yet."),
+    RULE_NOT_SUPPORTED: Refusal("A business rule that needs its own calculation is not supported yet."),
+    MEANING_NOT_SUPPORTED: Refusal("A column whose stored values have business words cannot be used yet."),
+    BENCHMARK_NOT_SUPPORTED: Refusal("A comparison with a benchmark is not supported yet."),
     "deferred_feature": Refusal("This question is not supported yet."),
 }
 SENTENCES: dict[str, str] = {code: r.says for code, r in REFUSALS.items()}
@@ -319,9 +330,19 @@ MODEL_SETTINGS: dict[str, Cell] = {
     "entitlement_table": PREFIX + "entitlement_rls",
     "column_masks": PREFIX + "column_mask",
     "pii:mask": PII_MASK,
+    "pii:allow_aggregate_only": PII_COUNT_ONLY,
     "semi_additive_rule:last": None, "semi_additive_rule:latest_snapshot": None,
     "semi_additive_rule:first": On(PREFIX + "semi_additive_first"),
     "semi_additive_rule:avg": On(PREFIX + "semi_additive_avg"),
+}
+
+# a declaration of a model that changes how a question must be calculated or disclosed (GEN-5) -> None when it is
+# built, else the code that refuses the question (flow/b7_gates.py). Change the entry in the commit that builds it.
+DECLARATIONS: dict[str, str | None] = {
+    "measure.date": DATE_NOT_SUPPORTED,
+    "calculated_rules": RULE_NOT_SUPPORTED,
+    "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
+    "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
 }
 
 
