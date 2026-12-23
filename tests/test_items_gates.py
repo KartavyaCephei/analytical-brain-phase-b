@@ -286,11 +286,10 @@ VALUE_USES = {
 
 
 @pytest.mark.parametrize("use", VALUE_USES)
-def test_a_dimension_with_value_meanings_is_refused(name, use):
-    """GAT-3."""
+def test_a_dimension_with_value_meanings_runs(name, use):
+    """GAT-3, updated by step 8 (VAL-25: value meanings are built, the declaration no longer refuses)."""
     r = _validate(_value_doc(name), name, VALUE_USES[use](name))
-    _refused(r, VALUE_CODE)
-    assert "channel name" in r.detail.casefold() and "stored_q1" not in r.detail
+    assert r.status == "ok" and r.code is None, r
 
 
 @pytest.mark.parametrize("plan", [lambda n: {}, lambda n: {"dimensions": [w.W[n].other_dim]}],
@@ -310,12 +309,12 @@ def test_a_locked_default_filter_is_not_a_use(name):
 
     def card(**kw):
         ir, _ = b6_resolve.apply_defaults(_ir(name, **kw), ctx)
-        assert Filter(**locked) in ir.filters
+        assert Filter(**{**locked, "values": ["north"]}) in ir.filters     # step 8 (VAL-12): the stored value as its word
         return w.card(plans=[ir])
 
     assert _validate(doc, name, card()).status == "ok"
     own = Filter(member=_mapped(name), op="eq", values=["north"])
-    _refused(_validate(doc, name, card(filters=[own])), VALUE_CODE)
+    assert _validate(doc, name, card(filters=[own])).status == "ok"     # step 8 (VAL-25): the user's filter runs too
 
 
 # ================================================================ GAT-4: typed benchmarks
@@ -374,7 +373,8 @@ def test_a_model_without_declarations_runs_as_before(name):
 def test_every_declaration_that_is_not_built_refuses(name):
     """GEN-5 GEN-3."""
     codes = {c for c in cap.DECLARATIONS.values() if c is not None}
-    assert set(GATE_CODES) <= codes <= set(GATES)
+    assert set(GATE_CODES) - {VALUE_CODE} <= codes <= set(GATES)   # step 8 (VAL-25): value meanings are built
+    assert VALUE_CODE not in codes
     for code in codes:
         build, card, question = GATES[code]
         _refused(_validate(build(name), name, card(name), question), code)
