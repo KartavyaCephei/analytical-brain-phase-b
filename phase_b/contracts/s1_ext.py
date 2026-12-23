@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import StrictInt, field_validator, model_validator
+from pydantic import Field, StrictInt, field_validator, model_validator
 
 
 from phase_b.contracts.base import Contract, check_timezone
@@ -114,6 +114,16 @@ class DatasetExt(Contract):
     # Surplus rows (rows - distinct grain keys) that the owner accepted: rows beyond the first
     # per grain key. Needs grain_keys (the loader refuses otherwise).
     accepted_repeated_grain_rows: StrictInt | None = None
+    label: str | None = None           # friendly name of the table
+    when_to_use: str | None = None
+    row_meaning: str | None = None
+
+    @field_validator("label", "when_to_use", "row_meaning")
+    @classmethod
+    def _one_line(cls, v):
+        if v is not None and len(v.splitlines()) > 1:
+            raise ValueError("one line of text only")
+        return v
 
     @field_validator("accepted_repeated_grain_rows")
     @classmethod
@@ -125,6 +135,44 @@ class DatasetExt(Contract):
 
 class FieldExt(Contract):
     row_filterable: bool = False
+
+
+Period = Literal["month", "quarter", "year"]
+_BENCHMARK_DETAILS = {      # kind -> (details that it needs, details that it may have)
+    "historical_baseline": (("offset_months",), ()),
+    "threshold": (("per",), ("warn", "bad")),
+    "target": (("measure", "per"), ("filters", "rule", "splits")),
+    "seasonal_baseline": (("years",), ()),
+    "peer": (("by",), ()),
+}
+
+
+class Benchmark(Contract):
+    """A typed benchmark of a measure: exactly the details of its kind."""
+    name: str
+    kind: Literal["historical_baseline", "threshold", "target", "seasonal_baseline", "peer"]
+    source: str                                     # who approved it
+    offset_months: int | None = Field(default=None, ge=1)
+    warn: float | None = None
+    bad: float | None = None
+    per: Period | None = None
+    measure: str | None = None
+    filters: list[Filter] = []
+    rule: str | None = None                         # name of a calculated rule
+    splits: list[str] = []                          # dimension ids for which the target has values
+    years: int | None = Field(default=None, ge=2)
+    by: str | None = None                           # dimension id
+
+    @model_validator(mode="after")
+    def _details(self):
+        needed, may = _BENCHMARK_DETAILS[self.kind]
+        given = {k for k in type(self).model_fields
+                 if k not in ("name", "kind", "source") and getattr(self, k) not in (None, [])}
+        if set(needed) - given or given - set(needed) - set(may):
+            raise ValueError(f"a {self.kind} benchmark takes exactly its own details")
+        if self.kind == "threshold" and self.warn is None and self.bad is None:
+            raise ValueError("a threshold needs warn or bad")
+        return self
 
 
 class MeasureExt(Contract):
@@ -140,17 +188,32 @@ class MeasureExt(Contract):
     higher_is_better: bool | None = None
     format: str | None = None
     drivers: list[str] = []
-    benchmarks: list[str] = []
+    benchmarks: list[str | Benchmark] = []          # text: a member id; list order = approved order
+    rules: list[str] = []                           # business rules in words
+    desired_direction: Literal["increase", "decrease", "neutral"] | None = None
+    display_scale: Literal["thousand", "lakh", "million", "crore", "billion"] | None = None
+    usual_change: float | None = Field(default=None, ge=0)     # fraction, from one month to the next
+    usual_change_source: str | None = None
+    high_months: list[int] = []
+    low_months: list[int] = []
+    date: str | None = None                         # member id of the time dimension of this number
 
     @model_validator(mode="after")
     def _check(self):
         if self.additivity == "semi_additive" and self.semi_additive_rule is None:
             raise ValueError("semi_additive needs semi_additive_rule")
+        if self.usual_change is not None and not (self.usual_change_source or "").strip():
+            raise ValueError("usual_change needs its source")
+        if any(not 1 <= m <= 12 for m in (*self.high_months, *self.low_months)):
+            raise ValueError("months are 1..12")
+        if set(self.high_months) & set(self.low_months):
+            raise ValueError("a month cannot be both high and low")
         return self
 
 
 class DimensionExt(Contract):
-    pii: Literal["allow", "mask", "hide"] = "allow"
+    pii: Literal["allow", "mask", "hide", "allow_aggregate_only"] = "allow"
+    person_key: str | None = None      # field of the same dataset that names one person
     lookup_mode: Literal["indexed", "live"] = "indexed"
     cardinality_cap: int = 50000
     dirty_value_map: dict[str, list[str]] = {}
@@ -165,6 +228,37 @@ class DimensionExt(Contract):
         if v <= 0:
             raise ValueError("cardinality_cap must be > 0")
         return v
+
+
+class GlossaryTerm(Contract):
+    term: str
+    meaning: str
+    kind: Literal["abbreviation", "entity", "concept", "status", "product"] | None = None
+    other_words: list[str] = []
+    linked: list[str] = []             # member ids
+
+
+class LevelList(Contract):
+    name: str
+    kind: Literal["org", "geography", "product", "customer", "time"] | None = None
+    members: list[str] = Field(min_length=2)       # dimension ids, top first
+
+
+class CalculatedRule(Contract):
+    name: str
+    other_words: list[str] = []
+    description: str
+    kind: Literal["classification", "threshold", "band", "mapping", "calculation"]
+    entity: str                        # dimension id
+    measure: str                       # measure id
+    op: Literal["gte", "lte"]
+    value: float
+    per: Literal["month", "quarter", "year", "none"]
+    labels: list[str] | None = Field(default=None, min_length=2, max_length=2)    # text when true, when false
+
+
+class RelationshipExt(Contract):
+    join_type: Literal["left", "inner"] = "left"
 
 
 class TimeDimExt(Contract):
@@ -183,6 +277,8 @@ class ViewExt(Contract):
     default_time_range: TimeRange | None = None
     default_kpis: list[str] = []
     timezone: str | None = None
+    label: str | None = None           # business name of the area
+    description: str | None = None
 
     @field_validator("timezone")
     @classmethod

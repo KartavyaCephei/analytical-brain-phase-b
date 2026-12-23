@@ -18,6 +18,8 @@ section 5). The first failure wins; one card never blocks a sibling.
    a dimension or time dimension) -> error (logged); shared_dimensions vs the dispatch
    case is checked right after step 6 (it needs the dispatch)
 5. filter on a numeric fact column that is not row_filterable -> row_level_fact_filter_v1_1
+4b. declarations of the model that are not built yet (flow/b7_gates.py, spec 3.5), for the warehouse routes; a
+    clarify card gets the two text gates before its question is asked
 6. cross-view: closed op set, unit_mismatch, non_additive_op (R1), grain, dispatch case 1-4
 7. cost: estimated statements of the card > max_total_warehouse_statements_per_turn (Q1)
 
@@ -28,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Sequence
 
 from pydantic import ValidationError
 
@@ -37,7 +39,7 @@ from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import PlannedSubQuestion, PlanOutput
 from phase_b.db import connect
 from phase_b.engine import capabilities
-from phase_b.flow import security_audit
+from phase_b.flow import b7_gates, security_audit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b5_clarify import merge_patch
 from phase_b.flow.routes import DISTINCT_REFUSED_TEXT, NO_DEFINITION_TEXT, PII_TEXT
@@ -108,6 +110,7 @@ class ValidateResult:
     dispatch: Dispatch | None = None
     offered_alternative: str | None = None     # "case_3" with no_shared_dimension
     denied_sides: tuple[int, ...] = ()         # query_plans indexes refused by policy / PII
+    notice: str | None = None                  # text for the user of a gate of the model's declarations
 
 
 class _Stop(Exception):
@@ -391,8 +394,8 @@ def _check_deferred(ctx, info, sq, plan_refs) -> None:
             if mext is not None and mext.semi_additive_rule is not None:
                 need(f"semi_additive_rule:{mext.semi_additive_rule}")
             dext = info.dim_ext.get(r.member)
-            if dext is not None and dext.pii == "mask":
-                need("pii:mask")
+            if dext is not None and dext.pii in ("mask", "allow_aggregate_only"):
+                need(f"pii:{dext.pii}")
 
 
 # ---------------------------------------------------------------- 4: contract gaps
@@ -608,11 +611,17 @@ def _estimate(sq: PlannedSubQuestion, dispatch: Dispatch | None) -> int:
     return n
 
 
+def _gate_result(gate: b7_gates.Refused) -> ValidateResult:
+    return ValidateResult("not_covered", gate.code, gate.text, notice=gate.text)
+
+
 # ---------------------------------------------------------------- entry point
 def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
-             clarify_base: IRv1 | None = None) -> ValidateResult:
+             clarify_base: IRv1 | None = None, question: str | None = None,
+             spans: Sequence[str] = ()) -> ValidateResult:
     """Validate one card. `conn` is an idle app connection (used only for the audit row).
-    `clarify_base`: the paused IR the clarify option patches apply to (B5); None = empty."""
+    `clarify_base`: the paused IR the clarify option patches apply to (B5); None = empty.
+    `question`: the whole question of the turn; `spans`: the question_span of every card of the turn."""
     info = policy.get_model(ctx.manifest)
     patched = _patched(sq, clarify_base)
     plan_refs: list[tuple[str, list[_Ref], int | None]] = [
@@ -636,7 +645,16 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
             return ValidateResult("not_covered", sq.not_covered_reason,
                                   sq.not_covered_detail or "")
         if sq.route == "clarify":
+            # the answer keeps only the part of this card, so the text gates read the whole question now
+            gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans, only=b7_gates.TEXT_GATES,
+                                  plans=[p for p in (clarify_base, *patched) if p is not None])
+            if gate is not None:
+                return _gate_result(gate)
             return ValidateResult("clarify")
+        if sq.route in WAREHOUSE_ROUTES:
+            gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans)
+            if gate is not None:
+                return _gate_result(gate)
         _check_row_filter(info, plan_refs)
         dispatch = _check_cross_view(ctx, info, sq)
         _check_shared_dimensions(sq, dispatch)

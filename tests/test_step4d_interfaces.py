@@ -19,6 +19,7 @@ from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import CrossFactCombine, PlannedSubQuestion, PlanOutput
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
+from phase_b.flow.b7_validate import ValidateResult
 from phase_b.flow import b10_shape, steps, turn
 
 
@@ -179,8 +180,7 @@ def harness(monkeypatch):
         return SimpleNamespace(status="ok", plan=plans[t.ctx.user.user_id], llm=None), None
 
     async def validate(t, sq, clarify_base):
-        return SimpleNamespace(status=validation.get(sq.sub_question_id, "ok"),
-                               code="deferred_feature", detail=None, offered_alternative=None)
+        return ValidateResult(validation.get(sq.sub_question_id, "ok"), "deferred_feature")
 
     def no_connection():
         raise AssertionError("C3 tests must not open a database connection")

@@ -181,7 +181,7 @@
    "condition_ast": {
     "decision": "used",
     "place": "CalculatedRule.op",
-    "published": false
+    "published": true
    },
    "compiled_sql": {
     "decision": "excluded",
@@ -739,7 +739,7 @@
    "measurement": {
     "decision": "excluded",
     "reason": "the size is in the text of the problem",
-    "published": false
+    "published": true
    },
    "impact_text": {
     "decision": "used",
@@ -749,7 +749,7 @@
    "proposed_handling": {
     "decision": "excluded",
     "reason": "a proposal; the accepted fix is in the formula",
-    "published": false
+    "published": true
    },
    "handling_expression": {
     "decision": "used",
@@ -796,7 +796,7 @@
    "display_name": {
     "decision": "used",
     "place": "DatasetExt.label",
-    "published": true
+    "published": false
    },
    "description": {
     "decision": "used",
@@ -826,7 +826,7 @@
    "ai_context": {
     "decision": "excluded",
     "reason": "no code of Phase A fills it",
-    "published": false
+    "published": true
    },
    "status": {
     "decision": "excluded",
@@ -1119,7 +1119,7 @@
    "display_name": {
     "decision": "used",
     "place": "ossie:Field.label",
-    "published": true
+    "published": false
    },
    "description": {
     "decision": "used",
@@ -1134,12 +1134,12 @@
    "field_role": {
     "decision": "used",
     "place": "ViewSpec.dimensions",
-    "published": true
+    "published": false
    },
    "data_type": {
     "decision": "used",
     "place": "ossie:Field.datatype",
-    "published": true
+    "published": false
    },
    "is_time": {
     "decision": "used",
@@ -1154,17 +1154,17 @@
    "default_aggregation": {
     "decision": "excluded",
     "reason": "each number has its own formula",
-    "published": false
+    "published": true
    },
    "additivity": {
     "decision": "excluded",
     "reason": "we keep it on the number, not on the column",
-    "published": false
+    "published": true
    },
    "unit": {
     "decision": "excluded",
     "reason": "we keep it on the number, not on the column",
-    "published": false
+    "published": true
    },
    "format": {
     "decision": "used",
@@ -1174,7 +1174,7 @@
    "ai_context": {
     "decision": "excluded",
     "reason": "no code of Phase A fills it",
-    "published": false
+    "published": true
    },
    "status": {
     "decision": "excluded",
@@ -1390,7 +1390,7 @@
    "name": {
     "decision": "excluded",
     "reason": "the label of the column is the name",
-    "published": false
+    "published": true
    },
    "field_id": {
     "decision": "used",
@@ -1484,7 +1484,7 @@
    "display_name": {
     "decision": "used",
     "place": "ossie:Metric.display_name",
-    "published": true
+    "published": false
    },
    "description": {
     "decision": "used",
@@ -1509,7 +1509,7 @@
    "depends_on": {
     "decision": "used",
     "place": "MeasureExt.ratio",
-    "published": true
+    "published": false
    },
    "rule_ids": {
     "decision": "used",
@@ -1534,12 +1534,12 @@
    "currency": {
     "decision": "used",
     "place": "MeasureExt.currency_column",
-    "published": false
+    "published": true
    },
    "scale": {
     "decision": "used",
     "place": "MeasureExt.display_scale",
-    "published": false
+    "published": true
    },
    "format": {
     "decision": "used",
@@ -1564,7 +1564,7 @@
    "ai_context": {
     "decision": "excluded",
     "reason": "no code of Phase A fills it",
-    "published": false
+    "published": true
    },
    "status": {
     "decision": "excluded",
@@ -1884,7 +1884,7 @@
    "column_name": {
     "decision": "excluded",
     "reason": "scan of the database",
-    "published": false
+    "published": true
    },
    "ordinal": {
     "decision": "excluded",
@@ -1951,12 +1951,12 @@
    "schema_name": {
     "decision": "excluded",
     "reason": "scan of the database",
-    "published": false
+    "published": true
    },
    "table_name": {
     "decision": "excluded",
     "reason": "scan of the database",
-    "published": false
+    "published": true
    },
    "first_seen_snapshot": {
     "decision": "excluded",

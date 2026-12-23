@@ -35,6 +35,7 @@ class ModelInfo:
         self._m = m
         self.tenant = m.tenant
         self.views = {v.name: v for v in m.views}
+        self.rules = m.rules                     # calculated rules (item 19)
         self.roles = {r.name: r for r in m.tenant.roles}
         lineage = Lineage(m)
         self.blocks = {r.name: lineage.expand(r.column_blocks) for r in m.tenant.roles}

@@ -24,9 +24,10 @@ from sqlglot import exp
 from phase_b.config import LIMITS
 from phase_b.contracts.ident import Ident
 from phase_b.contracts.s1_ext import (
-    DatasetExt, DimensionExt, FieldExt, MeasureExt, TenantExt, TimeDimExt, ViewSpec,
+    CalculatedRule, DatasetExt, DimensionExt, FieldExt, GlossaryTerm, LevelList, MeasureExt, TenantExt, TimeDimExt,
+    ViewSpec,
 )
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import item_checks, measure_shapes
 from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
 from phase_b.s1.ossie import VENDOR_NAME, validate_ossie
 from phase_b.s1.fabric_runner import FabricError
@@ -34,7 +35,6 @@ from phase_b.s1.fabric_runner import FabricError
 _QUERY_FAILED = ("fabric_query_failed", "warehouse_query_failed")  # a statement failed; the model is at fault
 from phase_b.s1.runner import SqlRunner
 
-_DIRECTION = {"higher_is_better": True, "lower_is_better": False}
 # server errors whose message names only schema objects (safe to show); all others: class only
 _SCHEMA_ERRORS = (
     psycopg.errors.UndefinedColumn, psycopg.errors.UndefinedTable,
@@ -58,6 +58,7 @@ class LoadItem:
 class LoadReport:
     model: dict                      # the validated Ossie document, derived flags set
     items: list[LoadItem] = field(default_factory=list)
+    blockers: list[item_checks.Blocker] = field(default_factory=list)     # these stop `publish`, not the load
 
 
 def _refuse(code: str, **detail) -> LoaderRefusal:
@@ -140,11 +141,17 @@ class _Model:
         self.dialect = dialect
         self._document_shape()
         data = _ext(doc, "model")
-        _only_keys(data, {"tenant", "views"}, "model", {"tenant", "views"})
+        _only_keys(data, {"tenant", "views", "glossary", "levels", "calculated_rules"}, "model", {"tenant", "views"})
         self.tenant = _parse(TenantExt, data["tenant"], "model.tenant")
         if not isinstance(data["views"], list):
             raise _refuse("cephei_ext_invalid", where="model.views", reason="not a list")
         self.views = [_parse(ViewSpec, v, "model.views") for v in data["views"]]
+        lists = {}
+        for key, contract in (("glossary", GlossaryTerm), ("levels", LevelList), ("calculated_rules", CalculatedRule)):
+            if not isinstance(data.get(key, []), list):
+                raise _refuse("cephei_ext_invalid", where=f"model.{key}", reason="not a list")
+            lists[key] = [_parse(contract, v, f"model.{key}") for v in data.get(key, [])]
+        self.glossary, self.levels, self.rules = lists["glossary"], lists["levels"], lists["calculated_rules"]
         self.ds: dict[str, dict] = {}
         self.ds_ext: dict[str, DatasetExt] = {}
         self.fields: dict[str, dict] = {}                 # "ds.field" -> field dict
@@ -219,8 +226,10 @@ def _refuse_deferred(m: _Model) -> None:
     if t.min_group_size > 1:
         raise _refuse("deferred_feature:k_anonymity", field="min_group_size")
     for mid, ext in m.field_ext.items():
-        if ext["dimension"] is not None and ext["dimension"].pii == "mask":
-            raise _refuse("deferred_feature:pii_mask", field="pii", member=mid)
+        if ext["dimension"] is not None and ext["dimension"].pii in ("mask", "allow_aggregate_only"):
+            code = capabilities.setting(f"pii:{ext['dimension'].pii}")
+            if code:
+                raise _refuse(code, field="pii", member=mid)
     if t.warehouse_policy.max_bytes_scanned is not None:
         raise _refuse("deferred_feature:max_bytes_scanned",
                       field="warehouse_policy.max_bytes_scanned")
@@ -326,16 +335,15 @@ def _refuse_inconsistent(m: _Model) -> None:
             raise _not_found(dataset=name, freshness_column=ext.freshness_column)
     for mid, met in m.metrics.items():
         ext = m.metric_ext[mid]
-        direction = (met.get("extended_metadata") or {}).get("desired_direction")
-        if ext.higher_is_better is not None and direction is not None \
-                and _DIRECTION.get(direction) is not ext.higher_is_better:
-            raise _refuse("direction_mismatch", member=mid,
-                          higher_is_better=ext.higher_is_better, desired_direction=direction)
+        if item_checks.direction_conflict(met, ext):
+            raise _refuse("direction_mismatch", member=mid, higher_is_better=ext.higher_is_better,
+                          desired_direction=ext.desired_direction,
+                          ossie_direction=(met.get("extended_metadata") or {}).get("desired_direction"))
         ds = mid.split(".", 1)[0]
         for part in ext.ratio or ():
             if (part if "." in part else f"{ds}.{part}") not in m.metrics:
                 raise _not_found(member=mid, ratio=part)
-        for ref in list(ext.drivers) + list(ext.benchmarks):
+        for ref in list(ext.drivers) + [b for b in ext.benchmarks if isinstance(b, str)]:
             if ref not in m.metrics and ref not in m.fields:
                 raise _not_found(member=mid, reference=ref)
     for rel in m.doc.get("relationships", []):
@@ -624,6 +632,8 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
     _refuse_deferred(m)
     _refuse_unsupported_measures(m)
     _refuse_inconsistent(m)
+    item_checks.check_static(m)
+    blocked = item_checks.blockers(m)
     _refuse_untranslatable(m)
     _translate_gate(m)
 
@@ -638,6 +648,7 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
         _check_joins(m, run, sample, items)
         _check_measures(m, run, sample, items)
         _check_shared_dimensions(m, run, items)
+        items += item_checks.check_values(m, run, sample, LoadItem, _rows)
     finally:
         runner.close()
     for v in m.views:
@@ -662,4 +673,4 @@ def load(path_or_doc: str | Path | dict, runner: SqlRunner) -> LoadReport:
 
     for mid, code in wording_warnings(policy_index.ModelInfo(doc)):      # NAM-5: warnings, never a refusal
         items.append(LoadItem(f"wording:{code}:{mid}", "ok", f"warning: {code}"))
-    return LoadReport(model=doc, items=items)
+    return LoadReport(model=doc, items=items, blockers=blocked)

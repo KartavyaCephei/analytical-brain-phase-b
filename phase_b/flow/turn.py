@@ -51,7 +51,7 @@ from phase_b.engine.cube.engine import CubeEngine
 from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
-from phase_b.flow import b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
+from phase_b.flow import b7_gates, b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
 from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -218,7 +218,8 @@ class _Turn:
     bases: dict[str, b6_resolve.ResolvedIR] = field(default_factory=dict)      # card with one plan -> what a follow-up starts from
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
     choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
-    question: str = ""              # for the writer and its check
+    question: str = ""              # for the writer, its check and the B7 gates
+    spans: tuple[str, ...] = ()     # question_span of every card of the turn, for the B7 gates
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -546,13 +547,17 @@ def _write_clarify(conn, ctx: LoadedContext, turn_id: str, sq: PlannedSubQuestio
 async def _validate(t: _Turn, sq: PlannedSubQuestion, clarify_base: IRv1 | None):
     """B7 on `sq` as given (for a data card: its FINAL IRs, after B6 and the detectors)."""
     return await t.db(lambda conn: b7_validate.validate(conn, t.ctx, sq, turn_id=t.turn_id,
-                                                        clarify_base=clarify_base))
+                                                        clarify_base=clarify_base, question=t.question or None,
+                                                        spans=t.spans))
 
 
 def _refusal(sq: PlannedSubQuestion, vr) -> AnswerCard | None:
     """The card of a B7 result that is not ok (None when B7 is ok or asks to clarify)."""
     if vr.status == "policy_denied":
         return _status_card(sq, "policy_denied")
+    if vr.status == "not_covered" and vr.notice:     # a gate: its code is not a NotCoveredReason (spec 3.5)
+        detail = vr.code if vr.code == b7_gates.GENERAL else f"{b7_gates.GENERAL}:{vr.code}"
+        return _status_card(sq, "not_covered", b7_gates.GENERAL, detail, narrative_notice=vr.notice)
     if vr.status == "not_covered":
         return _status_card(sq, "not_covered", vr.code, vr.detail or None,
                             offered_alternative=vr.offered_alternative)
@@ -1044,6 +1049,7 @@ async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str 
             card = await _ask_full_question(t, question)
             return await _finish(deps, t, turn_id, trace_id, session_id, [card], [], [], b4, steps_ms, started)
         planned = [changed]
+    t.spans = tuple(sq.question_span for sq in planned)
     pairs = await graph.run_cards(_card_fn(t), planned)
     steps_ms["cards"] = int((time.monotonic() - t0) * 1000)
     cards = [c for c, _ in pairs]
@@ -1140,7 +1146,8 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
             return await finish([_refused_card(span, "error", sq_id)])
         return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started,
                                    session_ir_active=res.paused_ir is not None)
-    t.question = span
+    # the clarify state holds the part of the paused card only, not the whole question of the earlier turn
+    t.question, t.spans = span, (span,)
     # run_option: B6 -> B7 (final IR, clarify_base = the paused IR; B7 ALWAYS runs on resume) -> run
     why = res.route == "why"
     sq = PlannedSubQuestion(sub_question_id=sq_id, question_span=span, route=res.route, query_plans=[res.ir],
