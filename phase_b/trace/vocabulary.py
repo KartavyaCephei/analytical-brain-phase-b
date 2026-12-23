@@ -67,9 +67,15 @@ deferred_feature:entitlement_rls deferred_feature:pii_mask
 deferred_feature:column_mask'''.split())
 LOADER_CODES = LOADER_CODES | {"deferred_feature:semi_additive_first",
                              "deferred_feature:semi_additive_avg"}
+# phase_b/offline: the plan runner of the replay and of the confirmed numbers (task 2)
+OFFLINE_CODES = frozenset('''no_stored_plan version_not_loaded no_full_access_role stored_plan_invalid
+route_not_data compare_baseline_missing result_truncated value_ambiguous cube_start_failed
+path_not_in_a_client_folder out_is_not_a_file_in_a_folder file_not_readable file_not_yaml file_not_a_list
+record_invalid tolerance_invalid stored_record_invalid number_unknown report_not_written member_not_found
+result_not_one_value value_out_of_range'''.split())
 
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
-    GATEWAY_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
+    GATEWAY_CODES | OFFLINE_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
     set(capabilities.REFUSALS) | set(CONTRACT_HELP) |
     {'pass', 'fail', 'skipped', 'no_text', 'error', 'cancelled', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
     'no_view', 'no_grant_with_values',

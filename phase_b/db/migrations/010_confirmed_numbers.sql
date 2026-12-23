@@ -11,7 +11,7 @@ CREATE TABLE phase_b.confirmed_numbers (
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
   retired_at timestamptz,
   PRIMARY KEY (tenant_id, number_id),
-  created_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK ((status = 'retired') = (retired_at IS NOT NULL))
 );
 CREATE TABLE phase_b.confirmed_runs (
@@ -22,8 +22,12 @@ CREATE TABLE phase_b.confirmed_runs (
   number_ids text[] NOT NULL DEFAULT '{}',   -- the numbers that this run calculated (PUG-4)
   results jsonb NOT NULL DEFAULT '[]',       -- ids, areas, states and codes; never a value
   PRIMARY KEY (tenant_id, run_id),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- PUG-1 and PUG-4 compare these times, so they are the moment of the insert, not the start of the transaction. The loader
+-- and `confirmed.store` insert under the same lock of the tenant: the order of the times is the order of the inserts.
+ALTER TABLE phase_b.model_versions ALTER COLUMN created_at SET DEFAULT clock_timestamp();
 
 -- PUG-5: what a person accepted; counts only
 ALTER TABLE phase_b.publish_log
