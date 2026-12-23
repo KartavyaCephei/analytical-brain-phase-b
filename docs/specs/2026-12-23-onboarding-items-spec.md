@@ -140,6 +140,85 @@ Checked in `b7_validate`, after policy and personal data, for the routes that as
 - The full test suite passes, with no old test changed, except tests that pin a list of codes or settings.
 - The 46 hidden-company questions give the same results as before.
 
+## 4b. Block B, step 2: confirmed numbers
+
+Task 2, Dev 4. Status: **for the review of the lead**. The open questions are in 4b.7; each has the answer that the tests assume today.
+
+### 4b.1 The plan runner (`offline/engine_runner.py`)
+
+It replaces `refusing_runner` where an approved question or a confirmed number exists. It implements the `PlanRunner` interface of `offline/replay.py`.
+
+| ID | Requirement |
+|---|---|
+| PRN-1 | `EngineRunner(engine, store_connect, role=None).run(tenant_id, model_version, payload, as_of_date)` runs `payload["plan"]`, a stored `PlannedSubQuestion` of route `data`, on **exactly** the stored model version that is asked for, also when that version is not live. It returns `{"columns": [...], "rows": [[...]]}`. No AI is called. |
+| PRN-2 | It uses the same steps as a question: dates and defaults (B6), checks (B7), then the engine and the gateway. A plan with one query, with a comparison (`compare`) and with several sides (`combine`) gives the same values as the question flow. |
+| PRN-3 | `as_of_date` is "today" in the time zone of the area, for every time zone. The clock of the computer is never read. |
+| PRN-4 | Every warehouse statement goes through the gateway: read-only, with an audit row. Each run has its own turn id. The result cache is not used. |
+| PRN-5 | The check user has one role of that model version that sees all rows: `access_scope: all_rows`, all areas, no deny rule, no blocked and no masked column. `role` names it; without it the first such role by name is used. No such role, or a named role that is not one: refused with `no_full_access_role`. |
+| PRN-6 | It fails closed. `PlanRunRefused(code)` for: no stored plan (`no_stored_plan`), a version that is not stored (`version_not_loaded`), a B6 or B7 refusal (its full code, for example `deferred_feature:having_derived`), an engine status that is not ok or empty (its code), a cut result (`result_truncated`). The error has a code and never a value. |
+| PRN-7 | The values can be compared: a decimal number is a number, a date is ISO text, and the rows have a fixed order that does not depend on the warehouse. Empty is a result with no rows; a total without data can also be one row with an empty value. |
+| PRN-7b | Form of the rows. One query: the split values (sorted), then the measures. A comparison: the split values, then current, before and each asked difference, as in `to_compare_rows`. Several sides without a split: one row with the total of each side. |
+| PRN-8 | The stored plan is in its own column, `approved_questions.plan`. It is not in `payload`, because the search gives `payload` to the AI. `create_candidate(..., plan=None)` stores it; `replay` adds it to the payload for the runner only. An approved question without a plan blocks the replay. |
+| PRN-9 | Command line: `--runner phase_b.offline.engine_runner:RUNNER`. It is built on first use from the settings of the warehouse. A missing setting: `PlanRunRefused` with the name of the setting only, exit code 2. |
+
+### 4b.2 Storing confirmed numbers (`offline/confirmed.py`)
+
+| ID | Requirement |
+|---|---|
+| CNF-1 | `store(conn, tenant_id, number)` keeps one `ConfirmedNumber` (PLC-15) and returns its id. `retire(conn, tenant_id, number_id)` stops its use; nothing is deleted. A period that is not finished at the data cutoff is refused with `period_not_closed` (CHK-21). |
+| CNF-2 | Tables: `confirmed_numbers` and `confirmed_runs`, with forced row security. Only the admin connection writes them. The runtime role can read only `tenant_id` and `created_at` of `confirmed_numbers`: it needs them for PUG-1, and never sees a value. "Delete a client" removes both. |
+| CNF-3 | A confirmed value is never in `confirmed_runs`, `publish_log`, a log line, an error text, the normal output of the command, or the model. |
+
+### 4b.3 The check
+
+| ID | Requirement |
+|---|---|
+| CNF-4 | `check(conn, tenant_id, version, runner)` calculates every active number of the client on that version, for its exact period, at the date `data_cutoff`. It returns a `CheckRun`: `run_id`, `status`, `results`. |
+| CNF-5 | A result has: number id, measure, period, data cutoff, expected, found, status. `ok`: \|found − expected\| ≤ \|expected\| × `tolerance_pct` / 100. The limit itself is inside. With tolerance 0 only the noise of decimal numbers is allowed (the same limit as in `replay`). |
+| CNF-6 | `wrong`: outside the limit, or no data was found. `not_run`: the runner refused; the result has the code. One failed number does not stop the others. |
+| CNF-7 | `status` of the run: `passed` when every result is ok; `blocked` when one is not; `nothing_checked` when the client has no active number. The run is stored with ids and states only. |
+| CNF-8 | The number is calculated in the areas that have the measure and all members of the filters, on the date of the measure (PLC-11), else on the main date of the area. No such area: `not_run` with `member_not_found`. Several areas: the number must be right in each one. |
+| CNF-9 | Command line: `confirm-add --tenant --file`, `confirm-retire --tenant --number`, `confirm-check --tenant --version --runner --out`. The screen shows ids, states and counts. The full report (measure, period, cutoff, expected, found, inside or not) goes only to `--out`, which must be in a git-ignored folder; so must `--file`. Without numbers the screen says "no confirmed numbers: nothing was checked". Exit code 3 when blocked. |
+
+### 4b.4 The gate
+
+| ID | Requirement |
+|---|---|
+| PUG-1 | **First version.** The lowest version of a client is served without a gate (as today) only when the client had no confirmed number at the time that this version was loaded. A number that is retired later, or before, still counts here (the runtime role cannot see the state). Else it waits for `publish`. So a version that is live today stays live, also when numbers are added later. |
+| PUG-2 | While no version is served, the answer is `no_published_model`, as today. |
+| PUG-3 | `publish(conn, tenant, 0, N)` publishes a version when the client has no live version. It needs no replay, because there is nothing to compare with. When a version is live, `0` is refused. |
+| PUG-4 | Every `publish` of a client with active confirmed numbers needs a check run of that version, made after the version was loaded and after the last change of the numbers. The latest such run counts. A missing or old run cannot be overridden. This comes in addition to the replay. |
+| PUG-5 | A `blocked` check run stops the version, and the live version keeps serving. An `Override` with name and reason accepts it; the log keeps `overridden`, the name and the reason, as today. An empty name or reason is refused. |
+| PUG-6 | A client without active confirmed numbers: the gate of today, nothing more. |
+| PUG-7 | The rule "which version is served" is in one place, `b1_load`. |
+
+### 4b.5 The engine check (`offline/engine_check.py`)
+
+| ID | Requirement |
+|---|---|
+| ECK-1 | `run_cases(cases, runner, ...)` runs fixed made-up cases (a stored plan, a date, the expected rows) and compares them as in CNF-5, with tolerance 0. It needs no published version and no confirmed number of a client. |
+| ECK-2 | Cases: total of a closed period, total with a filter, breakdown, ratio, stock at the last day, comparison with the period before, numbers of two areas. The expected values come from hand-written SQL. |
+| ECK-3 | It runs in the normal test suite, so on every engine change. |
+| ECK-4 | A mistake in the engine that a test puts in on purpose (a period one day too long; a filter that is lost) is found, and the report names the case. |
+
+### 4b.6 Finished when
+
+Every ID above has a passing test that failed first, no old test is changed (except tests that pin a list of tables), and the measures hold: a wrong number stops a first and a second version; a right one passes; an old live version keeps serving; an accepted one is logged with name and reason.
+
+### 4b.7 Questions for the lead
+
+| # | Question | What the tests assume |
+|---|---|---|
+| 1 | Number of the migration (two tables, the column `approved_questions.plan`, the read right of CNF-2) | The next number, one file |
+| 2 | `ConfirmedNumber` has no area, but one measure can be in several areas with other default filters | CNF-8: right in every area that fits. The default filters of the area apply, as in a question. If the client counted without them, the number is reported as wrong |
+| 3 | PUG-1 depends on the order: the numbers of a new client must be stored **before** its first version is loaded. If not, that version is live at once, unchecked, as today. A stricter rule would hold the first version of every new client, but then a client without numbers does not work as today | The order rule |
+| 4 | The approved questions that are stored today have no full plan, only area, members and filters, so no runner can run them | PRN-8: a new column; an old entry blocks the replay |
+| 5 | A second version of a client without approved questions is blocked by the replay (`no_approved_questions`), also when all confirmed numbers are right | No change; `allow_empty` with name and reason, as today |
+| 6 | A number that could not be calculated (`not_run`): may a person accept it? | Yes, as a failed replay today |
+| 7 | The brief says "when the engine changes". The repository has no automatic test run, so ECK-3 works only when somebody runs the tests | In the test suite only |
+| 8 | A data cutoff is a date. Is that day complete? | `end` (exclusive) may be equal to the cutoff, not later |
+| 9 | `scripts/e2e_live_target.py` has its own copy of the rule "which version is served". It is not my file | I give the rule in `b1_load`; the owner of the script uses it |
+
 ## 5. Blocks B to F
 
 Written before each block starts. The requirements in section 2 already bind them.
