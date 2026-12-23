@@ -363,8 +363,8 @@ def test_pii_mask_is_not_covered_like_b7(fx, pb_db, app_conn):
     from tests.fixtures import helpers as h
     world = _world(fx, pb_db)
     doc = h.clone(world.doc)
-    h.dim_ext(doc, *fx.meta["pii_dim"])["pii"] = "mask"      # the loader refuses mask; the
-    ds, f = fx.meta["pii_dim"]                               # route must still agree with B7
+    h.dim_ext(doc, *fx.meta["pii_dim"])["pii"] = "mask"
+    ds, f = fx.meta["pii_dim"]                               # behind B7: the same code (PRV-9)
     tenant = world.tenant
     user = w4.user(tenant, _all_role(fx))
     ctx = LoadedContext(user=user, tenant_id=tenant, model_version=1, manifest=doc,
@@ -376,7 +376,7 @@ def test_pii_mask_is_not_covered_like_b7(fx, pb_db, app_conn):
     res = routes.distinct_values(app_conn, ctx, req, src)
     assert res.card.status == "not_covered" and src.calls == [] and res.statements == 0
     assert res.card.not_covered_reason == "deferred_feature"
-    assert res.card.not_covered_detail == "deferred_feature:pii_mask"
+    assert res.card.not_covered_detail == "deferred_feature:personal_data_no_filter"
     assert len(_audit(app_conn, ctx)) == before
 
 

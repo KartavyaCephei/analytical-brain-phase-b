@@ -12,7 +12,7 @@ from typing import Literal
 
 from phase_b.contracts.s1_ext import DimensionExt
 from phase_b.contracts.user import UserContext
-from phase_b.s1 import loader, measure_shapes
+from phase_b.s1 import loader, measure_shapes, personal
 from phase_b.s1.lineage import Lineage
 
 NON_EQUALITY_OPS = frozenset({"neq", "not_in", "gte", "lte", "between"})
@@ -68,6 +68,11 @@ class ModelInfo:
         for r in m.tenant.roles:
             for g in r.deny_rules:
                 self.deny_by_ds.setdefault(self.dataset_of_ident[tuple(g.dataset.parts)], []).append(g)
+
+    @property
+    def personal(self) -> personal.Personal:
+        """Which columns are protected and which numbers count people (item 18)."""
+        return personal.of(self._m)
 
     # --- members ---
     def field(self, member_id: str) -> dict | None:

@@ -7,7 +7,7 @@ B7 (b7_validate) runs before the route and applies the same policy and PII rules
 re-checks them as defence in depth, with the same rules: a member (or filter member) must be
 visible in the view (a plain dataset field in a filter counts when the user's dataset access
 allows it, as in B7); `pii: hide` is policy_denied; `pii: mask` is not_covered
-(deferred_feature:pii_mask). Owner decision (3): an id that is not in the model (view, dimension
+(personal_data_no_filter). Owner decision (3): an id that is not in the model (view, dimension
 or filter member) is refused quietly (no audit row); a known member the user may not see is
 policy_denied with exactly one security_audit event (SEC-8) that holds known ids only. Both show
 the same card."""
@@ -172,8 +172,8 @@ def _denied(text: str, sub_question_id: str, question_span: str) -> DistinctValu
 
 
 def _pii(info: policy.ModelInfo, member: str) -> str | None:
-    ext = info.dim_ext.get(member)
-    return ext.pii if ext is not None and ext.pii in ("hide", "mask") else None
+    kind = info.personal.kind(member)
+    return None if kind == "allow" else kind
 
 
 def _hash(value: object) -> str:
@@ -204,7 +204,7 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
        not in the model is also asked, the card is the one of 1 (a hidden id at that spot stops
        at 1), so the card does not tell unknown from hidden; the audit row stays pii_hidden;
     3. an id that is not in the model -> the same card as 1, no audit row (owner decision 3);
-    4. a member is `pii: mask` -> not_covered (deferred_feature:pii_mask);
+    4. a member is protected personal data (s1/personal.py) -> not_covered (personal_data_no_filter);
     5. the dimension is a measure -> error (distinct_values_not_a_dimension), no audit row.
     With a view that is not in the model, a known member is hidden when no allowed view shows it."""
     info = policy.get_model(ctx.manifest)
@@ -253,10 +253,10 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
                     pii_hide, [req.view] if view_known else [])
     if unknown:
         return refused                              # quiet: no audit row, same card as 1
-    if any(_pii(info, m) == "mask" for m in members):
+    if any(_pii(info, m) is not None for m in members):
         card = _card("distinct_values", "not_covered", sub_question_id, question_span,
                      narrative=PII_TEXT, not_covered_reason="deferred_feature",
-                     not_covered_detail=capabilities.PII_MASK)
+                     not_covered_detail=f"deferred_feature:{capabilities.NO_PERSONAL_FILTER}")
         return DistinctValuesResult(card=card, run=None)
     if info.kinds.get(dim) not in _DIM_KINDS:       # visible, but a measure: a shape error
         card = _card("distinct_values", "error", sub_question_id, question_span,

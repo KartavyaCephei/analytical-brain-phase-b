@@ -428,11 +428,11 @@ def test_the_date_of_the_rule_is_a_member_of_the_rule(world, validate, change):
 
 
 def test_personal_data_as_the_entity_is_refused(world):
-    """RUL-23 until step 3: never calculated on the protected column."""
+    """RUL-23: never calculated on the protected column. With a key: test_items_rules_personal.py."""
     doc = model()
     h.dim_ext(doc, "r_orders", "customer_ref")["pii"] = "allow_aggregate_only"
-    refused(world.ask(question(ORDERS), doc=doc), "calculated_rule_not_supported",
-            "A business rule that needs its own calculation is not supported yet.")
+    refused(world.ask(question(ORDERS), doc=doc), "masked_list_needs_key",
+            "A list by this personal data is not available, because people with the same name could not be kept apart.")
 
 
 @pytest.mark.parametrize("change", [dict(value=0), dict(value=-1), dict(measure=O + "value_average")],

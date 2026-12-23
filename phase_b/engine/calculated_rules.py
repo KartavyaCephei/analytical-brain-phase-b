@@ -10,11 +10,14 @@ Fail closed: `prepare` refuses, with a code of the spec, each measure, period an
 right. A Cube query cut at LIMITS.rule_inner_cap gives no number: the row counts of both come back in hidden columns, also
 when no group is left (RUL-29), and `read` removes them.
 
+An entity that is personal data (RUL-23) is read by the key of the person, inside the statement only: a count of such
+people goes through personal_rows.finish, a list needs a masked split, and the key is no column of the answer.
+
 Texts for the user name the rule only after `hidden` said that the user may see it (SHR-5)."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Sequence
@@ -23,7 +26,7 @@ import sqlglot
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1, TimeRange
-from phase_b.engine import capabilities, unit_guard
+from phase_b.engine import capabilities, personal_rows, unit_guard
 from phase_b.engine.base import RuleMeta, RuleNote, Status
 from phase_b.engine.bucket_position import align_range, bucket_calendar
 from phase_b.engine.calc import _bucket_start, _next_bucket
@@ -59,6 +62,7 @@ class Plan:
     condition: str                          # SQL operator between the value of an entity and the value of the rule
     value: str
     dimensions: tuple[str, ...]             # IR ids, as asked
+    splits: tuple[str, ...]                 # and their Cube members
     trend: bool
     counted: frozenset[str]                 # measures that count the entity; the others are added
     zero: frozenset[str]                    # counts: a total over nobody is 0
@@ -67,6 +71,8 @@ class Plan:
     having: tuple[tuple[str, str, str], ...]
     entity_name: str
     notes: tuple[RuleNote, ...]
+    person: str | None = None               # the entity (IR id) when it is personal data
+    people: personal_rows.RowPlan | None = None     # what `execute` must protect in the rows
 
 
 # ================================================================ the rules of a model, and who may see them
@@ -165,7 +171,8 @@ def _belongs_to_one_entity(info: policy.ModelInfo, measure: str, entity: str) ->
 def _counted(ir: IRv1, info: policy.ModelInfo, rule, dialect: str) -> frozenset[str]:
     """RUL-15, RUL-16: the measures of the question that count the entity. Refused: one that is not such a count and whose
     values cannot be added."""
-    dataset, entity_sql = rule.entity.split(".", 1)[0], info.field(rule.entity)["expression"]["sql"]
+    entity = info.personal.person_key(rule.entity) if info.personal.protected(rule.entity) else None
+    dataset, entity_sql = rule.entity.split(".", 1)[0], info.field(entity or rule.entity)["expression"]["sql"]
 
     def counts(mid: str) -> bool:
         return mid.split(".", 1)[0] == dataset and rule_checks.counts(
@@ -208,7 +215,28 @@ def _number(value: float) -> str:
 
 
 # ================================================================ the two queries
-def prepare(ir: IRv1, manifest: dict, user, *, today: date | None, dialect: str) -> Plan:
+def _people(info: policy.ModelInfo, ir: IRv1, rule, people: personal_rows.RowPlan | None, counted: frozenset[str]
+            ) -> personal_rows.RowPlan | None:
+    """RUL-23: what must be protected in the rows. A count of the entity is a count of people."""
+    p = info.personal
+    if any(p.protected(d) and p.kind(d) != "mask" for d in ir.dimensions):
+        raise RuleRefusal("not_covered", capabilities.COUNT_ONLY, capabilities.SENTENCES[capabilities.COUNT_ONLY])
+    if people is not None and people.calculated:                        # its hidden counts are no columns here
+        code = "rule_measure_not_counted"
+        raise RuleRefusal("not_covered", code, capabilities.user_text(code, rule=rule.name))
+    if not p.protected(rule.entity) or not counted or p.smallest_group <= 1:
+        return people
+    people = people or personal_rows.RowPlan(p.smallest_group)
+    return replace(people, counts=tuple(dict.fromkeys([*people.counts, *(m for m in ir.measures if m in counted)])))
+
+
+def _split(info: policy.ModelInfo, view: str, mid: str) -> str:
+    """The Cube member of a split: the key of the person for personal data."""
+    return translate.person_member(info, view, mid) if info.personal.protected(mid) else _member(view, mid)
+
+
+def prepare(ir: IRv1, manifest: dict, user, *, today: date | None, dialect: str,
+            people: personal_rows.RowPlan | None = None) -> Plan:
     """The two plain questions and what `build` needs. The caller has asked deferred.single_view_code: one rule, no share,
     no comparison."""
     info, use = policy.get_model(manifest), ir.rules[0]
@@ -218,15 +246,20 @@ def prepare(ir: IRv1, manifest: dict, user, *, today: date | None, dialect: str)
     if rule is None or hidden(info, user, members(info, rule, ir.view)):
         raise RuleRefusal("not_covered", "deferred_feature", capabilities.SENTENCES["deferred_feature"])
     measure_ext = info.metric_ext(rule.measure)
-    protected = info.dim_ext.get(rule.entity) is None or info.dim_ext[rule.entity].pii != "allow"      # RUL-23: step 3
-    if protected or rule.kind not in ("classification", "threshold") or rule.per == "none" \
+    if info.dim_ext.get(rule.entity) is None or rule.kind not in ("classification", "threshold") or rule.per == "none" \
             or not rule_checks.value_supported(rule) \
             or not rule_checks.measure_supported(info.field(rule.measure)["expression"]["sql"], measure_ext, dialect):
         code = capabilities.RULE_NOT_SUPPORTED
         raise RuleRefusal("not_covered", code, capabilities.SENTENCES[code])
     if not {*members(info, rule, ir.view)} <= {*info.view_members(ir.view)}:
         raise RuleRefusal("not_covered", "rule_not_in_area", capabilities.user_text("rule_not_in_area", rule=rule.name))
+    protected = info.personal.protected(rule.entity)
+    try:
+        members_of = {x: _split(info, ir.view, x) for x in (rule.entity, *ir.dimensions)}
+    except translate.UnsupportedMember as e:                            # no key: people with one name would be one
+        raise RuleRefusal("not_covered", e.code, capabilities.SENTENCES[e.code]) from None
     counted = _counted(ir, info, rule, dialect)
+    people = _people(info, ir, rule, people, counted)
     time, cut = _period(ir, info, rule, user, today)
     default_day = info.views[ir.view].ext.default_time_dim
     base = IRv1(view=ir.view, measures=[rule.measure], dimensions=[rule.entity], time_grain=rule.per,
@@ -237,7 +270,7 @@ def prepare(ir: IRv1, manifest: dict, user, *, today: date | None, dialect: str)
     condition = {("gte", "yes"): ">=", ("gte", "no"): "<", ("lte", "yes"): "<=", ("lte", "no"): ">"}[rule.op, use.keep]
     return Plan(
         rule_ir=base, ask_ir=ask, rule_guard=unit_guard.GuardPlan(guards, True) if guards else None,
-        entity=_member(ir.view, rule.entity), rule_time=_member(ir.view, measure_ext.date or default_day),
+        entity=members_of[rule.entity], rule_time=_member(ir.view, measure_ext.date or default_day),
         ask_time=_member(ir.view, time.time_dim or default_day), rule_measure=_member(ir.view, rule.measure),
         condition=condition, value=_number(rule.value),
         dimensions=tuple(ir.dimensions), trend=ir.time_grain is not None, counted=counted,
@@ -245,7 +278,9 @@ def prepare(ir: IRv1, manifest: dict, user, *, today: date | None, dialect: str)
                        and rule_checks.is_count(info.field(m)["expression"]["sql"], ext, dialect)),
         order_by=tuple((m, d) for m, d in ir.order_by if "." in m), limit=ir.limit,
         having=tuple((h.measure, op, number) for h in ir.having for op, number in translate.group_conditions(h, whole=False)),
-        entity_name=display_name(info, rule.entity), notes=_notes(ir, info, rule, use.keep, counted, cut))
+        entity_name=display_name(info, rule.entity), notes=_notes(ir, info, rule, use.keep, counted, cut),
+        person=rule.entity if protected else None, people=people,
+        splits=tuple(members_of[d] for d in ir.dimensions))
 
 
 # ================================================================ the outer query
@@ -296,9 +331,11 @@ def build(rule_part, ask_part, dialect: str, plan: Plan, guard: unit_guard.Guard
     # ---- the columns of the result
     grouped = bool(plan.dimensions) or plan.trend
     view, alias = plan.ask_ir.view, {}                                  # IR id -> alias
-    groups = [_one(ask_cols, _member(view, d)) for d in plan.dimensions]
+    groups = [_one(ask_cols, x) for x in plan.splits]
     alias.update(zip(plan.dimensions, groups))
-    ids = list(plan.dimensions)
+    masks = plan.people.masks if plan.people is not None else ()
+    keys = {d: key for d, key, _ in masks}
+    ids = [keys.get(d, d) for d in plan.dimensions]
     if plan.trend:
         day = _ir_id(plan.ask_time + ".x")
         groups.append(a_per)
@@ -312,6 +349,11 @@ def build(rule_part, ask_part, dialect: str, plan: Plan, guard: unit_guard.Guard
     select = [q(g) for g in groups] + [f"{v} AS {q(alias[m])}" for m, v in values.items()]
     ids += values
     shown = groups + [alias[m] for m in values]
+    for d, _, mask in masks:                                            # the masked text of one person
+        name = _one(ask_cols, f"{view}.{personal_rows.mask_name(*d.split('.', 1))}")
+        select.append(f"MIN({q(name)}) AS {q(name)}")
+        shown.append(name)
+        ids.append(mask)
     for g in guard.columns if guard is not None else ():                # over the kept rows only (RUL-26)
         for part, gid in zip(unit_guard.PARTS, g.ids()):
             name = _one(ask_cols, f"{view}.{unit_guard.view_name(g.dataset, g.column, part)}")

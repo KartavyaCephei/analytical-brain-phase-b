@@ -70,13 +70,15 @@ def _static_route(info: policy.ModelInfo, dimension_id: str) -> Route:
     ext = info.dim_ext.get(dimension_id)
     if ext is None or info.kinds.get(dimension_id) != "dimension":
         return "excluded"
-    if ext.pii in ("mask", "hide"):
+    if info.personal.kind(dimension_id) != "allow":
         return "excluded"
     if ext.lookup_mode == "live":
         return "live"
     ds = info.dataset_of(dimension_id)
     if info.deny_by_ds.get(ds):
         return "live"
+    if any(info.personal.protected(f"{ds}.{g.column}") for g in info.grants_by_ds.get(ds, [])):
+        return "live"                       # PRV-11: the policy tags of the index would hold person keys
     if any(g.op in policy.NON_EQUALITY_OPS for g in info.grants_by_ds.get(ds, [])):
         return "live"
     return "indexed"

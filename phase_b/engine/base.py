@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
+from phase_b.engine.personal_rows import RowPlan
 from phase_b.engine.unit_guard import GuardPlan, Units
 from phase_b.gateway.gateway import GatewayContext
 
@@ -53,6 +54,7 @@ class CompiledQuery:
     semi: SemiMeta | None = None
     rule: RuleMeta | None = None
     guard: GuardPlan | None = None  # hidden currency / unit columns: checked and removed by `execute`
+    personal: RowPlan | None = None     # personal data in the rows: `execute` protects them before anything reads them
 
 
 @dataclass(frozen=True)

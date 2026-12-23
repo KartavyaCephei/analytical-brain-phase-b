@@ -25,6 +25,8 @@ TEXTS = {
     "total_before_group_filter": "The total was taken before the filter on the value, so it includes the groups that "
                                  "are not shown",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
+    "small_groups": "Groups with fewer than {v} people are not shown with their number, and neither is a value "
+                    "calculated from it",
     "rank_ties": "Rows with the same value share a place in the ranking, so there are more than {v}",
     "rank_periods": "Periods without any data are not in the ranking",
     "periods_differ": "The two periods do not have the same number of {v}s, so a {v} that is only in the longer one "

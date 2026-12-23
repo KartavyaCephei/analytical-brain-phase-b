@@ -73,6 +73,12 @@ BENCHMARK_NOT_SUPPORTED = "benchmark_not_supported"
 RULE_ONLY_ONE = "rule_only_one"
 RULE_WITH_SHARE = "rule_with_share"
 BENCHMARK_WITH_OTHER_PARTS = "benchmark_with_other_parts"
+MASK_NEEDS_KEY = "masked_list_needs_key"
+COUNT_ONLY = "personal_data_count_only"
+NO_PERSONAL_FILTER = "personal_data_no_filter"
+MASKED_COMPARISON = "masked_comparison_not_supported"
+SMALL_GROUP_FILTER = "small_group_filter"
+PERSONAL_CODES = (NO_PERSONAL_FILTER, COUNT_ONLY, MASK_NEEDS_KEY, MASKED_COMPARISON, SMALL_GROUP_FILTER)
 
 
 # ================================================================ refusal codes
@@ -233,6 +239,13 @@ REFUSALS: dict[str, Refusal] = {
     "benchmark_kind_not_supported": Refusal("This kind of benchmark is not supported yet."),
     "benchmark_not_used": Refusal("The question names a benchmark that the calculation did not use, so please ask the "
                                   "question again in other words."),
+    # ---- personal data (flow/b7_personal.py, spec 5)
+    NO_PERSONAL_FILTER: Refusal("Personal data cannot be searched, filtered, sorted or listed."),
+    COUNT_ONLY: Refusal("This personal data can be counted but not shown."),
+    MASK_NEEDS_KEY: Refusal("A list by this personal data is not available, because people with the same name could "
+                            "not be kept apart."),
+    MASKED_COMPARISON: Refusal("A list of people with hidden names cannot be compared side by side."),
+    SMALL_GROUP_FILTER: Refusal("A filter that separates very small groups of people is not allowed."),
     "deferred_feature": Refusal("This question is not supported yet."),
 }
 SENTENCES: dict[str, str] = {code: r.says for code, r in REFUSALS.items()}
@@ -378,12 +391,12 @@ CONFLICTS: dict[frozenset[str], Cells] = {
 MODEL_SETTINGS: dict[str, Cell] = {
     "calendar:gregorian": None, "calendar:fiscal_month": None,
     "calendar:4-4-5": RETAIL_CALENDAR, "calendar:4-5-4": RETAIL_CALENDAR, "calendar:5-4-4": RETAIL_CALENDAR,
-    "min_group_size": PREFIX + "k_anonymity",
+    "min_group_size": On(PREFIX + "k_anonymity"),
     "max_bytes_scanned": PREFIX + "max_bytes_scanned",
     "entitlement_table": PREFIX + "entitlement_rls",
     "column_masks": PREFIX + "column_mask",
-    "pii:mask": PII_MASK,
-    "pii:allow_aggregate_only": PII_COUNT_ONLY,
+    "pii:mask": On(PII_MASK),
+    "pii:allow_aggregate_only": On(PII_COUNT_ONLY),
     "semi_additive_rule:last": None, "semi_additive_rule:latest_snapshot": None,
     "semi_additive_rule:first": On(PREFIX + "semi_additive_first"),
     "semi_additive_rule:avg": On(PREFIX + "semi_additive_avg"),

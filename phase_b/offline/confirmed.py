@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from phase_b.contracts.beside import ConfirmedNumber
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import PlannedSubQuestion
+from phase_b.engine.hidden import Hidden
 from phase_b.index import policy
 from phase_b.index.scope import scoped
 from phase_b.offline.replay import ABS_TOL, REL_TOL, PlanRunner, PlanRunRefused
@@ -227,6 +228,8 @@ def _check_number(info: policy.ModelInfo, number_id: str, number: ConfirmedNumbe
             results.append(result(area, "wrong"))        # no data
         elif len(rows) != 1 or len(rows[0]) != 1:
             results.append(result(area, "not_run", code="result_not_one_value"))
+        elif isinstance(rows[0][0], Hidden):             # PRV-15: a count of very few people has no number here
+            results.append(result(area, "not_run", code="small_group_hidden"))
         else:
             found = as_decimal(rows[0][0])
             results.append(result(area, "ok" if within(number.value, found, number.tolerance_pct) else "wrong", found))

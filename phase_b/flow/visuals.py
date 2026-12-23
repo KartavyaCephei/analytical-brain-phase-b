@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from phase_b.config import LIMITS
+from phase_b.engine.hidden import Hidden, Masked
 from phase_b.contracts.run import TableSpec, VisualSpec
 from phase_b.flow.b10_shape import baseline_col, derived_key, period_text, split_derived_key
 from phase_b.flow.naming import split_side, unique_names
@@ -136,6 +137,10 @@ def _spec(kind, sr, priority, *, dimension=None, dimension_label=None, series=()
                       measure=measure or _measure(sr), dimension=dimension,
                       dimension_label=dimension_label or sr.dimension_label,
                       series=list(series), partial_buckets=list(partial), priority=priority)
+
+
+def _has(sr, kind) -> bool:
+    return any(isinstance(v, kind) for r in sr.rows for v in r.values())
 
 
 def _table(sr, title: str | None = None) -> TableSpec:
@@ -344,12 +349,14 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
             continue
         seen.add(key)
         keys = len(_dims(sr)) + (sr.run.ir.time_grain is not None)
-        if sr.run.shape in _TABLE_SHAPES or (sr.run.shape == "ranking" and keys > 1):     # a bar has one name
+        if sr.run.shape in _TABLE_SHAPES or (sr.run.shape == "ranking" and keys > 1) \
+                or (sr.run.shape == "time_series" and _has(sr, Masked)):
+            # a bar has one name; a line would join people with the same masked text
             out.tables.append(_table(sr))
             continue
         if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)) or \
-                sr.run.shape == "time_series" and _compare(sr):
-            out.tables.append(_table(sr))       # both values and every change: a chart holds only a part of them
+                sr.run.shape == "time_series" and _compare(sr) or sr.run.shape != "scalar" and _has(sr, Hidden):
+            out.tables.append(_table(sr))       # both values and every change: a chart holds only a part of them, and no hidden number
         k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived)
         kpis += k
         charts += c

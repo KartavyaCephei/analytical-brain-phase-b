@@ -60,6 +60,7 @@ glossary_term_repeated rule_name_repeated level_repeated level_on_personal_data
 value_meaning_on_personal_data value_meaning_repeated value_meaning_mismatch
 benchmark_repeated benchmark_unit_mismatch measure_date_not_in_view
 rule_kind_not_supported rule_period_required period_invalid period_not_closed
+measure_shows_personal_data personal_data_not_allowed_here
 publish_blocked join_type_inner_undecided
 value_meaning_empty value_meaning_character value_meaning_wrong_type value_meaning_on_key
 rule_measure_not_supported rule_value_invalid rule_members_apart benchmark_limits_reversed'''.split())
@@ -74,7 +75,7 @@ OFFLINE_CODES = frozenset('''no_stored_plan version_not_loaded no_full_access_ro
 route_not_data compare_baseline_missing result_truncated value_ambiguous cube_start_failed
 path_not_in_a_client_folder out_is_not_a_file_in_a_folder file_not_readable file_not_yaml file_not_a_list
 record_invalid tolerance_invalid stored_record_invalid number_unknown report_not_written member_not_found
-result_not_one_value value_out_of_range date_split_not_supported'''.split())
+result_not_one_value small_group_hidden value_out_of_range date_split_not_supported'''.split())
 
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
     GATEWAY_CODES | OFFLINE_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |

@@ -6,6 +6,7 @@ from __future__ import annotations
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.engine.crossview import SIDE_BUCKET, CrossViewResult
+from phase_b.engine.hidden import shown
 from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
 from phase_b.flow.b6_resolve import ResolvedCompare, exact_range
 
@@ -50,5 +51,5 @@ def to_compare_rows(res: CrossViewResult, ir: IRv1) -> tuple[list[str], list[tup
         return [names.get(res.columns[i], res.columns[i]) for i in keep], \
             [tuple(r[i] for i in keep) for r in res.rows[:ir.limit]]
     values = {**{f"{side}:{m}": v for side, i in (("a", 0), ("b", 1)) for m, v in res.side_totals[i].items()},
-              **res.derived_metrics}
+              **{k: shown(v, res.derived_labels.get(k)) for k, v in res.derived_metrics.items()}}
     return list(names.values()), [tuple(values[c] for c in names)]

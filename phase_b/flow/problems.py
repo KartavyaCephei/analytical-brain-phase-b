@@ -130,7 +130,8 @@ def _hidden_names(info, hidden: set[str]) -> re.Pattern | None:
     """Business names, synonyms and column names of the members that this user may not see."""
     names: set[str] = set()
     for member in hidden:
-        names |= {display_name(info, member), member.split(".", 1)[1], *_synonyms(info.field(member) or {})}
+        names |= {display_name(info, member), member.split(".", 1)[1], *_synonyms(info.field(member) or {}),
+                  *info.glossary_names(member)}
     words = sorted((n.strip() for n in names if n.strip()), key=len, reverse=True)
     return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, words))})(?!\w)", re.IGNORECASE) if words else None
 

@@ -6,7 +6,7 @@ import math
 
 from sqlglot import exp
 
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import measure_shapes, personal
 from phase_b.s1.errors import LoaderRefusal
 
 
@@ -64,7 +64,9 @@ def check(m) -> None:
 def without_count(m) -> list[str]:
     """RUL-16: the rules whose entity no area of the rule can count."""
     def counted(rule) -> bool:
-        dataset, sql = rule.entity.split(".", 1)[0], m.fields[rule.entity]["expression"]["sql"]
+        p = personal.of(m)
+        named = p.person_key(rule.entity) if p.protected(rule.entity) else None
+        dataset, sql = rule.entity.split(".", 1)[0], m.fields[named or rule.entity]["expression"]["sql"]
         return any(mid.split(".", 1)[0] == dataset
                    and counts(m.metrics[mid]["expression"]["sql"], m.metric_ext[mid], sql, m.dialect)
                    for v in _areas(m, rule) for mid in v.measures)

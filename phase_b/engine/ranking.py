@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from phase_b.contracts.ir import Rank
+from phase_b.engine.hidden import order_value
 
 
 def _sorted_nulls_last(rows: list[tuple], perm: list[int], at: int, desc: bool) -> list[int]:
-    present = [j for j in perm if rows[j][at] is not None]
-    present.sort(key=lambda j: rows[j][at], reverse=desc)
-    return present + [j for j in perm if rows[j][at] is None]
+    value = {j: order_value(rows[j][at]) for j in perm}     # a hidden count: below every count that is shown
+    present = [j for j in perm if value[j] is not None]
+    present.sort(key=value.__getitem__, reverse=desc)
+    return present + [j for j in perm if value[j] is None]
 
 
 def rank_rows(rows: list[tuple], by: int, rank: Rank, partition: list[int]) -> tuple[list[int], dict[int, int]]:
