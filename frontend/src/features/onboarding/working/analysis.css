@@ -1,0 +1,12 @@
+@keyframes analysis-catalog { 0%,100% { opacity:0;transform:translate(-120px,24px) } 25%,82% { opacity:1;transform:none } 95% {opacity:0;transform:translate(16px,16px)} }
+@keyframes analysis-laser { from {transform:translateY(-78px)} to {transform:translateY(78px)} }
+@keyframes analysis-redact { 0%,100% {transform:scaleX(0)} 15%,80% {transform:scaleX(1)} }
+@keyframes analysis-isolate-row { 0%,100% {transform:none} 30%,65% {transform:translate(-52px,-52px)} }
+@keyframes analysis-attach-tag {0%,100% {opacity:0; transform:translateX(-90px)} 20%,80% {opacity:1;transform:none} }
+@keyframes analysis-caption {0%,15%,100% {opacity:0;transform:translateY(28px)} 40%,85% {opacity:1;transform:none} }
+@keyframes analysis-seal {0%,100% {transform:translateY(-9px)} 45%,72% {transform:translateY(10px)} }
+@keyframes analysis-rank {50% {transform:translate(-17px,-17px)} }
+@keyframes analysis-verify {0%,100% {stroke-dasharray:0 1} 30%,80% {stroke-dasharray:1 0} }
+@keyframes analysis-combine {0% {transform:translateX(-24px)} 100% {transform:translateX(24px)} }
+@keyframes analysis-weigh {from {transform:scaleX(.42)} to {transform:scaleX(1)}}
+@keyframes analysis-align-results {0%,100% {transform:translateX(-53px)} 25%,75% {transform:none}}
