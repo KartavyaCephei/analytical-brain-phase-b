@@ -206,7 +206,7 @@ def harness(monkeypatch):
     monkeypatch.setattr(turn, "_db", db)
     monkeypatch.setattr(turn, "gateway_context", lambda ctx, tid: SimpleNamespace(turn_id=tid))
     monkeypatch.setattr(turn.policy, "get_model", lambda manifest: None)         # the fake context has no model
-    monkeypatch.setattr(turn.dates, "split", lambda info, sq: sq)
+    monkeypatch.setattr(turn.dates, "split", lambda info, user, sq: sq)
     monkeypatch.setattr(turn.b6_resolve, "resolve_ir", lambda query, ctx, **kw: Resolved(query))
     monkeypatch.setattr(turn, "_resolve_all", lambda conn, live, ctx, queries: [[] for _ in queries])
     monkeypatch.setattr(turn, "_detect", lambda conn, live, ctx, sq, resolved: (resolved.ir, None, None))

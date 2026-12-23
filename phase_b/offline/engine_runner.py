@@ -113,7 +113,7 @@ class EngineRunner:
         gctx = gateway_context(ctx, turn_id)         # no data freshness: the result cache is not used (PRN-4)
 
         # ---- the dates of the measures, before B6 (as in turn._data_card)
-        split = dates.split(policy.get_model(ctx.manifest), sq)
+        split = dates.split(policy.get_model(ctx.manifest), ctx.user, sq)
         if isinstance(split, b7_gates.Refused):
             await asyncio.to_thread(self._validate, ctx, sq, turn_id)        # B7 first: its refusal wins
             raise PlanRunRefused(split.code)

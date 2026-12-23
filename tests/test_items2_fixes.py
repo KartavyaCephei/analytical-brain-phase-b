@@ -359,15 +359,15 @@ def test_prn2_the_dates_of_the_measures_are_split_before_b6(world, monkeypatch):
     pub = load(world)
     other = absolute("2024-01-01", "2024-04-01")
 
-    def one(info, sq):
+    def one(info, user, sq):
         assert pub.manifest and info.views
         return sq.model_copy(update={"query_plans": [sq.query_plans[0].model_copy(update={"time": other})]})
     monkeypatch.setattr(dates, "split", one)
     same(run(world, pub, plan(ir()))["rows"],
          ref(world.dsn, f"SELECT SUM(amount_b) {FLOWS} AND date_b >= '2024-01-01' AND date_b < '2024-04-01'"))
     for split, code in (
-            (lambda info, sq: b7_gates.Refused("synthetic_date_refusal", "text"), "synthetic_date_refusal"),
-            (lambda info, sq: sq.model_copy(update={"query_plans": sq.query_plans * 2,
+            (lambda info, user, sq: b7_gates.Refused("synthetic_date_refusal", "text"), "synthetic_date_refusal"),
+            (lambda info, user, sq: sq.model_copy(update={"query_plans": sq.query_plans * 2,
                                                     "purposes": sq.purposes * 2}), "date_split_not_supported")):
         monkeypatch.setattr(dates, "split", split)
         with pytest.raises(PlanRunRefused) as e:
