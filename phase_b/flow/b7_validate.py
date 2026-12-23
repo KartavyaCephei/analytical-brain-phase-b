@@ -36,7 +36,7 @@ from pydantic import ValidationError
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
-from phase_b.contracts.plan import PlannedSubQuestion, PlanOutput
+from phase_b.contracts.plan import TERM_PREFIX, PlannedSubQuestion, PlanOutput
 from phase_b.db import connect
 from phase_b.engine import capabilities
 from phase_b.flow import b7_gates, security_audit
@@ -232,7 +232,7 @@ def restricted(plan: PlanOutput, info: policy.ModelInfo, user) -> bool:
             dv = sq.distinct_values
             groups.append((dv.view, [_Ref(dv.dimension, "group", None)] +
                            [_Ref(f.member, "filter", None) for f in dv.filters]))
-        if any(m not in allowed for m in sq.explain_members):
+        if any(m not in allowed and not m.startswith(TERM_PREFIX) for m in sq.explain_members):
             return True
         for view, refs in groups:
             if view not in views_ok:
@@ -308,7 +308,7 @@ def _check_policy(conn, ctx, sq, turn_id, info, plan_refs, extra, dv_refs
     explain_views, ex_unknown = [], False
     view_ids = {policy.view_member_id(v): v for v in info.views}
     for m in extra:
-        if m in allowed:
+        if m in allowed or m.startswith(TERM_PREFIX):      # a term is no member: routes.explain answers it
             continue
         if m in view_ids:
             explain_views.append(view_ids[m])

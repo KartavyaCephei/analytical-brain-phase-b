@@ -24,6 +24,9 @@ NotCoveredReason = Literal[
 Route = Literal["data", "why", "explain", "catalog_overview", "distinct_values", "acknowledge",
                 "clarify", "not_covered"]
 
+# an entry of explain_members with this prefix is a glossary term, not a member id
+TERM_PREFIX = "term:"
+
 
 class ClarifyOption(Contract):
     label: str
@@ -109,7 +112,7 @@ class PlannedSubQuestion(Contract):
 
 class FollowUpEdit(Contract):
     op: Literal["set_grouping", "set_measure", "set_period", "period_before", "set_time_grain",
-                "add_filter", "replace_filter", "remove_filter", "set_order"]
+                "add_filter", "replace_filter", "remove_filter", "set_order", "level_down"]
     dimensions: list[str] | None = None
     measure: str | None = None
     time: TimeRange | None = None
@@ -126,7 +129,7 @@ class FollowUpEdit(Contract):
         required = {"set_grouping": {"dimensions"}, "set_measure": {"measure"}, "set_period": {"time"},
                     "period_before": {"unit", "n"}, "set_time_grain": set(),
                     "add_filter": {"filter"}, "replace_filter": {"filter"},
-                    "remove_filter": {"member"}, "set_order": {"order_by"}}[self.op]
+                    "remove_filter": {"member"}, "set_order": {"order_by"}, "level_down": set()}[self.op]
         optional = {"set_order": {"limit"}, "set_time_grain": {"grain"}}.get(self.op, set())
         present = {name for name in type(self).model_fields if name != "op" and getattr(self, name) is not None}
         if not required <= present or present - required - optional:

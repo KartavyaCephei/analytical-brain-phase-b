@@ -3,7 +3,8 @@
 One folder per company: model.yaml (the semantic model), data.py (tables, hand-written rows, users) and
 expected.sql (named queries, written by hand, never copied from the engine).
 
-`load_company(name, conn)` gives the model, the users and the expected results (run on `conn`).
+`load_company(name, conn)` gives the model, the users and the expected results (run on `conn`). With `items=True`
+it gives model_items.yaml and the records of beside_items.yaml (only some companies have such a file).
 `warehouse(name, admin_dsn)` builds the throw-away database of one company, gives the DSN of its SELECT-only
 login, and drops database and login again, also when the build or the test fails."""
 from __future__ import annotations
@@ -12,7 +13,7 @@ import importlib.util
 import re
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import psycopg
@@ -74,18 +75,21 @@ class Company:
     users: dict[str, UserContext]
     queries: dict[str, str]
     conn: psycopg.Connection | None
+    records: dict = field(default_factory=dict)          # beside_items.yaml: kind of record -> list
 
     def expected(self, key: str) -> list[tuple]:
         """Rows of one named query of expected.sql."""
         return [tuple(r) for r in self.conn.execute(self.queries[key]).fetchall()]
 
 
-def load_company(name: str, conn: psycopg.Connection | None) -> Company:
+def load_company(name: str, conn: psycopg.Connection | None, *, items: bool = False) -> Company:
     """`conn`: a connection with the read-only login of the company's database (None: model and users only)."""
     users = {key: UserContext(tenant_id=tenant_of(name), user_id=f"user_{key}", roles=list(roles),
                               attributes=attributes)
              for key, (roles, attributes) in data_of(name).USERS.items()}
-    return Company(name, h.read_doc(_folder(name) / "model.yaml"), users, read_queries(name), conn)
+    beside = _folder(name) / "beside_items.yaml"
+    return Company(name, h.read_doc(_folder(name) / ("model_items.yaml" if items else "model.yaml")), users,
+                   read_queries(name), conn, h.read_doc(beside) if items and beside.exists() else {})
 
 
 @contextmanager

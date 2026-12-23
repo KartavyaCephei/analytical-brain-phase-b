@@ -8,14 +8,18 @@
   asks back when there are two or more cards, no usable card, or an edit that cannot be applied (all edits or none)."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import ClassVar
 
 from pydantic import ValidationError
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption, FollowUp, FollowUpEdit, PlannedSubQuestion
+from phase_b.engine import capabilities
 from phase_b.flow import b6_resolve
+from phase_b.index import policy
 
 Q_WHICH = "Which answer do you want to change?"
 Q_FULL = "I cannot tell which earlier answer to change, or how. Please ask the full question."
@@ -24,6 +28,13 @@ _GOOD = ("ok", "empty", "partial")
 
 class EditRefused(Exception):
     """An edit that cannot be applied. Nothing of the list is applied."""
+
+
+@dataclass(frozen=True)
+class Message:
+    """The whole answer to a follow-up is this text: one card, no query."""
+    route: ClassVar[str] = "acknowledge"
+    text: str
 
 
 # ---------------------------------------------------------------- what is saved, what may be used
@@ -39,6 +50,10 @@ def base_of(resolved, ctx) -> dict | None:
                          calendar=time.calendar, time_dim=time.time_dim)
     elif resolved.time.source == "date_filter":
         time = None                                      # a changed filter may bring the default time range back
+    if capabilities.DECLARATIONS["measure.date"] is None and time is not None and time.time_dim:
+        info = policy.get_model(ctx.manifest)
+        if time.time_dim in {info.metric_ext(m).date for m in ir.measures}:
+            time = time.model_copy(update={"time_dim": None})    # a changed measure brings its own date
     return ir.model_copy(update={"filters": [f for f in ir.filters if f not in fixed], "time": time}
                          ).model_dump(mode="json")
 
@@ -124,6 +139,8 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         if len(kept) == len(d["filters"]):
             raise EditRefused("no_such_filter")
         d["filters"] = kept
+    elif e.op == "level_down":
+        raise EditRefused("level")                       # level_down is not built yet
     else:                                                # set_order
         d["order_by"], d["limit"] = list(e.order_by), e.limit
 
@@ -146,8 +163,10 @@ def _data(question: str, ir: IRv1) -> PlannedSubQuestion:
                               purposes=[purpose])
 
 
-def sub_question(question: str, follow_up: FollowUp, turns: list[dict]) -> PlannedSubQuestion | None:
-    """The changed card, a question back with one option per card, or None: the user must ask the full question."""
+def sub_question(question: str, follow_up: FollowUp, turns: list[dict],
+                 ctx=None) -> PlannedSubQuestion | Message | None:
+    """The changed card, a question back with one option per card, a Message, or None: the user must ask the full
+    question. `ctx`: the model and the user, for the edits that need them."""
     cards = active_cards(turns)
     unknown = False
     if follow_up.card is not None:                       # the question names one card

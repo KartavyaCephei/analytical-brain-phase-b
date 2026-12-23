@@ -191,6 +191,13 @@ datasets:
     expression: {sql: overdue_amount}
     datatype: Decimal
     display_name: Overdue amount
+  - name: snapshot_date
+    expression: {sql: snapshot_date}
+    datatype: Date
+    display_name: Snapshot date
+    description: Day on which the overdue amount was taken
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
   metrics:
   - name: overdue_amount_total
     expression: {sql: SUM(overdue_amount)}
@@ -238,6 +245,12 @@ nonportable_extensions:
                    branch_office.region_name]
       time_dimensions: [loan_book.paid_out_on]
       ext: {default_time_dim: loan_book.paid_out_on, default_kpis: [loan_book.principal_total]}
+    - name: arrears
+      datasets: [bank_locations]
+      measures: [bank_locations.overdue_amount_total]
+      dimensions: [bank_locations.region, bank_locations.state, bank_locations.city]
+      time_dimensions: [bank_locations.snapshot_date]
+      ext: {default_time_dim: bank_locations.snapshot_date}
     # Item 7 (levels): region, state, city as dimension ids, top first. "Springfield" is in two states,
     # so one lower value has several upper values and code groups by both levels.
     levels:

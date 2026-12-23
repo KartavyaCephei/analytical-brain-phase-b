@@ -25,7 +25,7 @@ CREATE TABLE wh_bank.loan_book (
 -- Levels: region, state, city. "Springfield" is one city name in two states (S1, S2), with different amounts.
 CREATE TABLE wh_bank.bank_locations (
   branch_code text PRIMARY KEY, region text NOT NULL, state text NOT NULL, city text NOT NULL,
-  overdue_amount numeric(14,2) NOT NULL);
+  overdue_amount numeric(14,2) NOT NULL, snapshot_date date NOT NULL);
 """
 
 USERS = {
@@ -64,10 +64,10 @@ def rows() -> dict[str, list[tuple]]:
              ("LN-06", "BR-HAFEN", date(2025, 2, 14), 120000, "business"),
              ("LN-07", None, date(2025, 3, 1), 7000, "home")]
     BANK_LOCATIONS = [
-        ("LOC-1", "Seeland", "S1", "Springfield", Decimal("1000.00")),
-        ("LOC-2", "Seeland", "S2", "Springfield", Decimal("2000.00")),
-        ("LOC-3", "Seeland", "S1", "Rivertown", Decimal("500.00")),
-        ("LOC-4", "Bergland", "S3", "Hilltop", Decimal("300.00")),
+        ("LOC-1", "Seeland", "S1", "Springfield", Decimal("1000.00"), date(2025, 3, 31)),
+        ("LOC-2", "Seeland", "S2", "Springfield", Decimal("2000.00"), date(2025, 3, 31)),
+        ("LOC-3", "Seeland", "S1", "Rivertown", Decimal("500.00"), date(2025, 3, 31)),
+        ("LOC-4", "Bergland", "S3", "Hilltop", Decimal("300.00"), date(2025, 3, 31)),
     ]
     # "Springfield" is one city name in two states (S1, S2) with different overdue amounts.
     return {"branch_office": BRANCHES,

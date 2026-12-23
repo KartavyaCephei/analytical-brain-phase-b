@@ -52,6 +52,7 @@ from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_gates, b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
+from phase_b.flow import dates
 from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -602,6 +603,13 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
 
 async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | None,
                      detect: bool) -> tuple[AnswerCard, list[QueryRun]]:
+    # ---- the dates of the measures, before B6
+    split = dates.split(policy.get_model(t.ctx.manifest), sq)
+    if isinstance(split, b7_gates.Refused):
+        # B7 first on the given plan, as on the B6 error path below
+        refused = _refusal(sq, await _validate(t, sq, clarify_base))
+        return refused or _refusal(sq, b7_validate._gate_result(split)), []
+    sq = split
     # ---- B6 on every plan
     try:
         resolved = [b6_resolve.resolve_ir(p, t.ctx, now=t.now) for p in sq.query_plans]
@@ -1043,10 +1051,13 @@ async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str 
     t0 = time.monotonic()
     planned = list(b4.plan.sub_questions)
     if b4.plan.follow_up is not None:
-        changed = followup.sub_question(question, b4.plan.follow_up, t.ctx.session_turns)
+        changed = followup.sub_question(question, b4.plan.follow_up, t.ctx.session_turns, ctx=t.ctx)
         await t.span("follow_up", edits=len(b4.plan.follow_up.edits), route=changed.route if changed else "clarify")
         if changed is None:
             card = await _ask_full_question(t, question)
+            return await _finish(deps, t, turn_id, trace_id, session_id, [card], [], [], b4, steps_ms, started)
+        if isinstance(changed, followup.Message):
+            card = _card("sq_1", question, changed.route, "ok", narrative=changed.text)
             return await _finish(deps, t, turn_id, trace_id, session_id, [card], [], [], b4, steps_ms, started)
         planned = [changed]
     t.spans = tuple(sq.question_span for sq in planned)
