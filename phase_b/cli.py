@@ -91,6 +91,8 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                 if r is None:
                     print("refused: no plan runner (--runner module:attr)", file=sys.stderr)
                     return REFUSED
+                if hasattr(r, "use_store"):         # the runner reads the models of the same store
+                    r.use_store(db)
                 run = replay.replay(conn, args.tenant, args.from_v, args.to_v, r,
                                     default_as_of=date.fromisoformat(args.as_of),
                                     profile=args.profile)
@@ -108,7 +110,7 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
     except replay.PublishBlocked as e:
         print(f"blocked: {e}", file=sys.stderr)
         return BLOCKED
-    except (candidate.CandidateRefused, ValueError, dt.NotAdminRole) as e:
+    except (candidate.CandidateRefused, replay.PlanRunRefused, ValueError, dt.NotAdminRole) as e:
         print(f"refused: {e}", file=sys.stderr)
         return REFUSED
 

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from phase_b import cli
-from phase_b.contracts.ir import Compare, Filter, Having, IRv1, TimeRange
+from phase_b.contracts.ir import Compare, Filter, Having, IRv1, Rank, TimeRange
 from phase_b.contracts.plan import CrossFactCombine, PlannedSubQuestion
 from phase_b.db import connect
 from phase_b.engine.cube.process import CubeProcess
@@ -294,6 +294,72 @@ def test_prn6_an_engine_refusal_keeps_its_code(world):
     doc = beta_doc(world.dsn)
     h.tenant(doc)["warehouse_policy"]["load_windows"] = ["00:00-23:59"]
     _refused(world, load(world, doc), plan(ir()), "load_window")
+
+
+def test_prn6_b7_gets_no_question_text(world, pub, monkeypatch):
+    """PRN-6: B7 sees the plan without the words of the question: not in the plan, not as an argument."""
+    from phase_b.flow import b7_validate
+    real, seen = b7_validate.validate, []
+
+    def spy(*args, **kw):
+        seen.append((repr(args[2:]) + repr(kw), set(kw)))
+        return real(*args, **kw)
+    monkeypatch.setattr(b7_validate, "validate", spy)
+    run(world, pub, plan(ir(), span="words_of_the_question"))
+    assert seen and all("words_of_the_question" not in text and "question" not in names for text, names in seen)
+
+
+def test_prn6_a_b7_refusal_that_is_new_keeps_its_code(world, pub, monkeypatch):
+    """PRN-6: B7 refuses a declared date, rule, value meaning or benchmark that is not built yet: the runner has no
+    list of codes, it gives the code of B7, and no statement runs."""
+    from phase_b.flow import b7_validate
+
+    def refuse(*args, **kw):
+        return b7_validate.ValidateResult("not_covered", code="deferred_feature:synthetic")
+    monkeypatch.setattr(b7_validate, "validate", refuse)
+    monkeypatch.setattr(world.wh, "run", lambda *a, **kw: pytest.fail("a statement ran"))
+    _refused(world, pub, plan(ir()), "deferred_feature:synthetic")
+
+
+@pytest.mark.parametrize("op, values, code", [
+    ("in", ["chan_1", "no_such_value"], "value_no_match"), ("neq", ["no_such_value"], "value_no_match")])
+def test_prn6_a_filter_value_that_does_not_exist_is_never_dropped_in_silence(world, pub, op, values, code):
+    """PRN-6: a question drops such a value and says so; a check has nobody to tell, so it is refused."""
+    _refused(world, pub, plan(ir(filters=[Filter(member=CH, op=op, values=values)])), code)
+
+
+def test_prn6_a_filter_without_any_value_that_exists_gives_no_rows(world, pub):
+    """PRN-6, PRN-7: as in a question, nothing matches: the result is empty."""
+    got = run(world, pub, plan(ir(filters=[Filter(member=CH, op="eq", values=["no_such_value"])])))
+    assert got["rows"] == []
+
+
+def test_prn6_a_plan_of_another_route_is_refused(world, pub):
+    """PRN-1: only route data."""
+    _refused(world, pub, {**plan(ir()), "route": "why"}, "route_not_data")
+
+
+def test_prn2_a_top_n_plan_gives_the_n_largest(world, pub):
+    """PRN-2: the ranking of a question is applied; the rows are then sorted by the split value (PRN-7)."""
+    stored = plan(ir(dimensions=[CH], rank=Rank(by=MD, n=2)))
+    top = ref(world.dsn, f"SELECT channel_b, SUM(amount_b) {FLOWS} AND {IN_2024} GROUP BY 1 ORDER BY 2 DESC LIMIT 2")
+    everything = ref(world.dsn, f"SELECT COUNT(DISTINCT channel_b) {FLOWS} AND {IN_2024}")[0][0]
+    assert everything > 2
+    same(run(world, pub, stored)["rows"], sorted(top))
+
+
+def test_prn6_a_limit_that_leaves_rows_out_is_refused(world, pub):
+    """PRN-6: a plan with a limit of its own, not a ranking, leaves rows out: a cut result."""
+    _refused(world, pub, plan(ir(dimensions=[CH], limit=1)), "result_truncated")
+
+
+def test_prn1_the_runner_works_inside_a_running_event_loop(world, pub):
+    """PRN-1: the caller may have an event loop of its own."""
+    import asyncio
+
+    async def caller():
+        return run(world, pub, plan(ir()))
+    same(asyncio.run(caller())["rows"], [[total(world)]])
 
 
 def test_prn6_a_cut_result_is_refused(world, pub, monkeypatch):

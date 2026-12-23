@@ -27,6 +27,14 @@ class PlanRunner(Protocol):
             as_of_date: date) -> Any: ...
 
 
+class PlanRunRefused(Exception):
+    """A runner did not run a plan. It has a code, never a value."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
 class PublishBlocked(Exception):
     pass
 
@@ -72,7 +80,7 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
     the run is stored as passed. Only publish() flips the gate — replay() never writes "published"."""
     with scoped(conn, tenant_id):
         rows = conn.execute(
-            "SELECT question_id, status, payload, as_of_date FROM phase_b.approved_questions "
+            "SELECT question_id, status, payload, as_of_date, plan FROM phase_b.approved_questions "
             "WHERE tenant_id = %s ORDER BY question_id", (tenant_id,)).fetchall()
         loaded = dict(conn.execute(
             "SELECT version, created_at FROM phase_b.model_versions WHERE tenant_id = %s AND "
@@ -92,11 +100,13 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
             return run
     compared, skipped, regressions = 0, 0, []
     try:
-        for qid, status, payload, as_of in rows:
+        for qid, status, payload, as_of, plan in rows:
             if status != "active" or not payload.get("approved"):
                 skipped += 1
                 continue
             when = as_of or default_as_of
+            # PRN-8: only the runner gets the stored plan; without one it gets none (the real runner refuses that)
+            payload = {k: v for k, v in payload.items() if k != "plan"} | ({} if plan is None else {"plan": plan})
             old = runner.run(tenant_id=tenant_id, model_version=from_version, payload=payload,
                              as_of_date=when)
             new = runner.run(tenant_id=tenant_id, model_version=to_version, payload=payload,

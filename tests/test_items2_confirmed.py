@@ -8,6 +8,7 @@ import json
 import logging
 import uuid
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -26,7 +27,7 @@ from tests.test_items2_runner import (CH, MD, ME, MG, beta_doc, beta_fx, changed
                                       load as load_version)
 
 REPO = Path(__file__).resolve().parents[1]
-SECRET = 918273.64                  # a value that nothing else contains
+SECRET = Decimal("918273.64")                  # a value that nothing else contains
 NO_NUMBERS = "no confirmed numbers: nothing was checked"
 
 
@@ -46,7 +47,7 @@ def number(**over):
 
 
 def record(**over) -> dict:
-    return {"measure": MD, "start": "2024-01-01", "end": "2024-04-01", "filters": [], "value": 200.0,
+    return {"measure": MD, "start": "2024-01-01", "end": "2024-04-01", "filters": [], "value": "200",
             "tolerance_pct": 5, "data_cutoff": "2024-04-15", "source": "synthetic report",
             "confirmed_by": "synthetic owner", **over}
 
@@ -129,14 +130,44 @@ def test_cnf1_store_keeps_numbers_and_retire_stops_one_without_deleting(beta, ad
 
 
 def test_cnf1_a_period_that_is_not_finished_at_the_data_cutoff_is_refused(beta, admin_conn):
-    """CNF-1, CHK-21, CNF-3: period_not_closed; nothing is stored and the text has no value."""
+    """CNF-1, CHK-21, CNF-3: period_not_closed; nothing is stored and the text has no value. The cutoff is the last
+    complete day: `end` (exclusive) may be one day after it, not two."""
     confirmed = _confirmed()
     from phase_b.contracts.beside import ConfirmedNumber  # noqa: F401 - import outside the raises block
     with pytest.raises(Exception, match="period_not_closed") as e:
-        confirmed.store(admin_conn, beta.id, number(end="2024-04-25", data_cutoff="2024-04-15", value=SECRET))
+        confirmed.store(admin_conn, beta.id, number(end="2024-04-02", data_cutoff="2024-03-31", value=SECRET))
     assert "918273" not in str(e.value)
     assert rows(admin_conn, "confirmed_numbers", beta.id) == []
-    assert confirmed.store(admin_conn, beta.id, number(end="2024-04-15", data_cutoff="2024-04-15"))
+    assert confirmed.store(admin_conn, beta.id, number(end="2024-04-01", data_cutoff="2024-03-31"))
+
+
+def test_cnf1_the_period_is_checked_by_check_period(beta, admin_conn, monkeypatch):
+    """CNF-1: the rule is the one of phase_b.s1.beside, not a copy: what it refuses is not stored."""
+    confirmed = _confirmed()
+    seen = []
+
+    class Refused(Exception):
+        pass
+
+    def refuse(rec):
+        seen.append(rec)
+        raise Refused("period_not_closed")
+    monkeypatch.setattr("phase_b.s1.beside.check_period", refuse)
+    monkeypatch.setattr(confirmed, "check_period", refuse, raising=False)
+    with pytest.raises(Refused):
+        confirmed.store(admin_conn, beta.id, number())
+    assert len(seen) == 1 and rows(admin_conn, "confirmed_numbers", beta.id) == []
+
+
+def test_cnf1_cnf5_the_value_stays_an_exact_decimal(beta, admin_conn):
+    """CNF-1: a value with more digits than a float can hold is stored and given back exactly."""
+    exact = Decimal("12345678901234567.89")
+    assert Decimal(float(exact)) != exact
+    beta.load()
+    add(admin_conn, beta, value=exact, tolerance_pct=0)
+    [result] = check(admin_conn, beta, runner=Fake(float(exact))).results
+    assert isinstance(result.expected, Decimal) and result.expected == exact
+    assert str(exact) in json.dumps(rows(admin_conn, "confirmed_numbers", beta.id, "record::text"))
 
 
 # ---------------------------------------------------------------- CNF-2 the tables
@@ -203,12 +234,12 @@ def test_cnf4_each_number_runs_on_that_version_for_its_exact_period_at_its_cutof
     (-200.0, 5, -210.0, "ok"), (-200.0, 5, -190.0, "ok"), (-200.0, 5, -210.001, "wrong"),
     (-200.0, 5, -189.999, "wrong"), (-200.0, 5, 200.0, "wrong"),
     (0.0, 5, 0.0, "ok"), (0.0, 5, 0.001, "wrong"),
-    (SECRET, 0, SECRET + 1e-10, "ok"), (SECRET, 0, SECRET + 0.01, "wrong"),
+    (SECRET, 0, float(SECRET) + 1e-10, "ok"), (SECRET, 0, float(SECRET) + 0.01, "wrong"),
     (200.0, 5, None, "wrong"), (200.0, 5, "no_rows", "wrong"), (0.0, 5, None, "wrong"), (0.0, 5, "no_rows", "wrong")])
 def test_cnf5_cnf6_inside_or_outside_the_allowed_difference(beta, admin_conn, expected, tolerance, found, status):
     """CNF-5, CNF-6, CNF-7: |found - expected| <= |expected| * tolerance / 100, the limit inside; no data is wrong."""
     beta.load()
-    add(admin_conn, beta, value=expected, tolerance_pct=tolerance)
+    add(admin_conn, beta, value=str(expected), tolerance_pct=tolerance)
     done = check(admin_conn, beta, runner=Fake(found))
     assert [r.status for r in done.results] == [status]
     assert done.status == ("passed" if status == "ok" else "blocked")
@@ -275,7 +306,11 @@ def test_cnf8_the_number_must_be_right_in_each_area(beta, admin_conn, wrong_view
     runner = Fake(lambda v, plan: 999.0 if plan["view"] == wrong_view else 200.0)
     done = check(admin_conn, beta, runner=runner)
     assert sorted({c[2]["view"] for c in runner.calls}) == ["view_b", "view_e"]
-    assert done.status == status and {r.number_id for r in done.results} == {nid}
+    assert done.status == status
+    assert {(r.number_id, r.area): r.status for r in done.results} == \
+        {(nid, v): "wrong" if v == wrong_view else "ok" for v in ("view_b", "view_e")}      # the area of each result
+    [(stored,)] = rows(admin_conn, "confirmed_runs", beta.id, "results::text")
+    assert "view_b" in stored and "view_e" in stored
 
 
 def test_cnf8_an_area_without_a_member_of_the_filters_is_left_out(beta, admin_conn):
@@ -322,7 +357,7 @@ def test_cnf3_a_confirmed_value_is_in_no_run_log_error_or_screen(beta, admin_con
     confirmed = _confirmed()
     add(admin_conn, beta, value=SECRET)
     done = confirmed.check(admin_conn, beta.id, 1, Fake(1.0))
-    assert done.status == "blocked" and float(done.results[0].expected) == SECRET
+    assert done.status == "blocked" and done.results[0].expected == SECRET
     out = REPO / "exports" / f"test_report_{uuid.uuid4().hex}.json"
     out.parent.mkdir(exist_ok=True)
     try:
@@ -367,7 +402,7 @@ def test_cnf9_add_check_and_retire(beta, admin_conn, files, capsys):
     _confirmed()
     beta.load()
     listing, out = files("numbers.yaml"), files("report.json")
-    listing.write_text(yaml.safe_dump([record(value=SECRET), record(measure=ME, value=50.0)]), encoding="utf-8")
+    listing.write_text(yaml.safe_dump([record(value=str(SECRET)), record(measure=ME, value="50")]), encoding="utf-8")
     assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(listing)) == 0
     ids = [r[0] for r in rows(admin_conn, "confirmed_numbers", beta.id, "number_id")]
     screen = capsys.readouterr().out
@@ -380,7 +415,7 @@ def test_cnf9_add_check_and_retire(beta, admin_conn, files, capsys):
         assert hidden not in shown.out + shown.err
     assert all(i in shown.out for i in ids) and "wrong" in shown.out
     report = out.read_text(encoding="utf-8")
-    for part in ("918273.64", "777.5", MD, "2024-01-01", "2024-04-15", "wrong", *ids):
+    for part in ("918273.64", "777.5", MD, "view_b", "2024-01-01", "2024-04-15", "wrong", *ids):
         assert part in report
 
     for i in ids:
@@ -400,8 +435,8 @@ def test_cnf9_a_passed_check_exits_0(beta, admin_conn, files):
 
 
 @pytest.mark.parametrize("which", ["file", "out"])
-def test_cnf9_files_outside_a_git_ignored_folder_are_refused(beta, admin_conn, files, capsys, which):
-    """CNF-9, CNF-3: --file and --out must be in a git-ignored folder."""
+def test_cnf9_files_in_a_tracked_folder_are_refused(beta, admin_conn, files, capsys, which):
+    """CNF-9, CNF-3: inside the repository --file and --out may only be in tenants/, logs/ or exports/."""
     beta.load()
     _confirmed()
     good = files("numbers.yaml")
@@ -409,7 +444,7 @@ def test_cnf9_files_outside_a_git_ignored_folder_are_refused(beta, admin_conn, f
     assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(good)) == 0
     bad = files("x.yaml", ignored=False)
     if which == "file":
-        bad.write_text(yaml.safe_dump([record(value=SECRET)]), encoding="utf-8")
+        bad.write_text(yaml.safe_dump([record(value=str(SECRET))]), encoding="utf-8")
         assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(bad)) == 2
         assert len(rows(admin_conn, "confirmed_numbers", beta.id)) == 1
     else:
@@ -420,10 +455,63 @@ def test_cnf9_files_outside_a_git_ignored_folder_are_refused(beta, admin_conn, f
     assert "918273" not in shown.out + shown.err
 
 
+@pytest.mark.parametrize("folder", ["tenants", "logs", "exports", "outside"])
+def test_cnf9_allowed_folders(beta, admin_conn, tmp_path, monkeypatch, folder):
+    """CNF-9: the three folders in the repository, and any path outside it. Git is not called."""
+    import subprocess
+    _confirmed()
+    beta.load()
+    base = tmp_path if folder == "outside" else REPO / folder
+    made = not base.exists()
+    base.mkdir(exist_ok=True)
+
+    def no_git(*args, **kw):
+        raise AssertionError("no process may be started")
+    monkeypatch.setattr(subprocess, "Popen", no_git)
+    listing, out = (base / f"_tmp_{uuid.uuid4().hex}_{n}" for n in ("numbers.yaml", "report.json"))
+    try:
+        listing.write_text(yaml.safe_dump([record()]), encoding="utf-8")
+        assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(listing)) == 0
+        argv = ("confirm-check", "--tenant", beta.id, "--version", "1", "--out", str(out))
+        assert cli_(beta, *argv, runner=Fake()) == 0 and out.exists()
+    finally:
+        listing.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+        if made and folder != "outside":
+            base.rmdir()
+
+
+def test_cnf9_a_path_that_climbs_out_of_an_allowed_folder_is_refused(beta, admin_conn, files):
+    """CNF-9: the real path counts, not its text."""
+    _confirmed()
+    beta.load()
+    bad = files("x.json", ignored=False)
+    sneaky = REPO / "exports" / ".." / "tests" / bad.name
+    argv = ("confirm-check", "--tenant", beta.id, "--version", "1", "--out", str(sneaky))
+    assert cli_(beta, *argv, runner=Fake()) == 2 and not bad.exists()
+
+
+@pytest.mark.parametrize("state", ["never_checked", "checked", "nothing_live"])
+def test_cnf9_confirm_add_says_when_the_live_version_was_never_checked(beta, admin_conn, files, capsys, state):
+    """CNF-9, PUG-1: the number of the live version and the command that checks it; no value."""
+    _confirmed()
+    if state != "nothing_live":
+        beta.load()
+    if state == "checked":
+        add(admin_conn, beta)
+        check(admin_conn, beta)
+    listing = files("numbers.yaml")
+    listing.write_text(yaml.safe_dump([record(value=str(SECRET))]), encoding="utf-8")
+    assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(listing)) == 0
+    shown = capsys.readouterr().out
+    assert "918273" not in shown
+    assert (f"confirm-check --tenant {beta.id} --version 1" in shown) == (state == "never_checked")
+
+
 def test_cnf9_cnf1_an_open_period_is_refused_on_the_command_line(beta, admin_conn, files, capsys):
     """CNF-9, CNF-1: exit 2 with the code, without the value."""
     listing = files("numbers.yaml")
-    listing.write_text(yaml.safe_dump([record(end="2024-05-01", value=SECRET)]), encoding="utf-8")
+    listing.write_text(yaml.safe_dump([record(end="2024-05-01", value=str(SECRET))]), encoding="utf-8")
     assert cli_(beta, "confirm-add", "--tenant", beta.id, "--file", str(listing)) == 2
     shown = capsys.readouterr()
     assert "period_not_closed" in shown.out + shown.err and "918273" not in shown.out + shown.err
@@ -553,6 +641,42 @@ def test_pug4_a_run_older_than_a_changed_number_does_not_count(beta, admin_conn,
     assert replay.publish(admin_conn, beta.id, 1, 2) == "published"
 
 
+def test_pug4_a_number_stored_during_the_check_was_not_checked(beta, admin_conn):
+    """PUG-4: the run is newer than the new number but did not calculate it: publish is refused, also with an
+    override."""
+    live_v1_with_a_number(beta, admin_conn)
+    late = []
+
+    def value(version, plan):
+        if not late:
+            late.append(add(admin_conn, beta, measure=ME))
+        return 200.0
+    done = check(admin_conn, beta, 2, Fake(value))
+    assert done.status == "passed" and late[0] not in {r.number_id for r in done.results}
+    # the run is stored after the number: the times alone would accept it
+    [(run_at,)] = rows(admin_conn, "confirmed_runs", beta.id, "created_at")
+    assert run_at >= rows(admin_conn, "confirmed_numbers", beta.id, "created_at")[-1][0]
+    blocked(admin_conn, beta, 1, 2)
+    blocked(admin_conn, beta, 1, 2, WHY)
+    assert beta.served() == 1
+    check(admin_conn, beta, 2)
+    assert replay.publish(admin_conn, beta.id, 1, 2) == "published"
+
+
+def test_pug5_a_person_may_accept_numbers_that_could_not_run_and_the_log_counts_them(beta, admin_conn):
+    """PUG-5: one number is wrong and two could not run: the log says so, with name and reason."""
+    live_v1_with_a_number(beta, admin_conn)
+    for _ in range(2):
+        add(admin_conn, beta, measure="flows_b.no_such_measure")
+    done = check(admin_conn, beta, 2, Fake(1.0))
+    assert sorted(r.status for r in done.results) == ["not_run", "not_run", "wrong"]
+    blocked(admin_conn, beta, 1, 2)
+    assert replay.publish(admin_conn, beta.id, 1, 2, override=WHY) == "overridden"
+    assert rows(admin_conn, "publish_log", beta.id,
+                "outcome, actor, reason, check_run_id, numbers_wrong, numbers_not_run")[-1] == \
+        ("overridden", "someone", "why", done.run_id, 1, 2)
+
+
 @pytest.mark.parametrize("values, outcome", [((200.0, 1.0), "blocked"), ((1.0, 200.0), "published")],
                          ids=["later_wrong", "later_right"])
 def test_pug4_the_latest_run_counts(beta, admin_conn, values, outcome):
@@ -635,13 +759,13 @@ def test_pug_cnf_a_wrong_number_stops_a_first_and_a_second_version(world, admin_
     def checked(version):
         return confirmed.check(admin_conn, tenant, version, engine_runner(world))
 
-    wrong = confirmed.store(admin_conn, tenant, number(value=round(truth * 1.1, 2), tolerance_pct=1))
+    wrong = confirmed.store(admin_conn, tenant, number(value=str(round(truth * 1.1, 2)), tolerance_pct=1))
     load_version(world, tenant=tenant)
     assert checked(1).status == "blocked" and served() == "no_published_model"
     with pytest.raises(replay.PublishBlocked):
         replay.publish(admin_conn, tenant, 0, 1)
     confirmed.retire(admin_conn, tenant, wrong)
-    confirmed.store(admin_conn, tenant, number(value=truth, tolerance_pct=0))
+    confirmed.store(admin_conn, tenant, number(value=str(truth), tolerance_pct=0))
     done = checked(1)
     assert done.status == "passed" and float(done.results[0].found) == pytest.approx(truth)
     assert replay.publish(admin_conn, tenant, 0, 1) == "published" and served() == 1
