@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from phase_b.contracts.beside import DataProblem
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
 from phase_b.index import policy
@@ -26,6 +27,7 @@ class LoadedContext:
     settings: dict
     allowed_views: set[str]
     session_turns: list[dict]
+    data_problems: list[DataProblem] = field(default_factory=list)      # HON-04: for the cards only
 
 
 def _grant(g) -> dict:
@@ -116,6 +118,10 @@ def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedCon
                 "SELECT payload FROM phase_b.session_turns WHERE tenant_id = %s AND session_id = %s "
                 "AND user_id = %s ORDER BY created_at, turn_id",
                 (user.tenant_id, session_id, user.user_id))]
+        records = [] if row is None else [
+            DataProblem(**dict(zip(DataProblem.model_fields, r))) for r in conn.execute(
+                f"SELECT {', '.join(DataProblem.model_fields)} FROM phase_b.data_problems WHERE tenant_id = %s "
+                "ORDER BY affected_start NULLS FIRST, target, text", (user.tenant_id,))]
     if row is None:
         raise LoadRefused("no_published_model")
     version, manifest = row
@@ -126,4 +132,5 @@ def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedCon
     digest = policy_hash(user.tenant_id, version, manifest, user)
     return LoadedContext(user=user.model_copy(update={"policy_hash": digest}),
                          tenant_id=user.tenant_id, model_version=version, manifest=manifest,
-                         settings=settings, allowed_views=views, session_turns=turns)
+                         settings=settings, allowed_views=views, session_turns=turns,
+                         data_problems=records)

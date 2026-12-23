@@ -22,6 +22,9 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Mapping
 
+import sqlglot
+from sqlglot import exp
+
 from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, TableSpec
@@ -29,6 +32,7 @@ from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow import fmt, notes
 from phase_b.flow.naming import display_name
 from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
+from phase_b.flow import problems
 from phase_b.index import policy
 
 from phase_b.flow.disclosures import DISCLOSURE, HIDDEN_DEFAULT_FILTER, GRAIN_TEXT, MIXED_TEXT, NOTE, TEXTS as _TEXTS, shown as disclosures
@@ -105,6 +109,35 @@ def _time_text(time) -> str:
     return str(time.model_copy(update={"time_dim": None}))
 
 
+def _counts_rows(info, measure: str) -> bool:
+    """HON-40: COUNT(*), COUNT(1), COUNT(column), COUNT(DISTINCT column)."""
+    try:
+        tree = sqlglot.parse_one(info.field(measure)["expression"]["sql"], read=info._m.dialect)
+    except sqlglot.errors.SqlglotError:
+        return False
+    if not isinstance(tree, exp.Count):
+        return False
+    what = tree.this
+    if isinstance(what, exp.Distinct):
+        return len(what.expressions) == 1 and isinstance(what.expressions[0], exp.Column)
+    return isinstance(what, (exp.Star, exp.Column)) or (isinstance(what, exp.Literal) and what.this == "1")
+
+
+def _measure_notes(info, irs: list) -> list[str]:
+    """HON-30, HON-40: the business rules of each used measure, and the meaning of one row for a count."""
+    out: list[str] = []
+    measures = [m for i in irs for m in [*i.measures, *([i.rank.by] if i.rank and "." in str(i.rank.by) else [])]]
+    for mid in dict.fromkeys(measures):
+        if not info.is_metric(mid):
+            continue
+        ext = info.metric_ext(mid)
+        out += [f"Business rule for {display_name(info, mid)}: {rule}" for rule in (ext.rules if ext else [])]
+        dataset = info._m.ds_ext.get(info.dataset_of(mid))
+        if dataset is not None and dataset.row_meaning and _counts_rows(info, mid):
+            out.append(f"Meaning of one row for {display_name(info, mid)}: {dataset.row_meaning}")
+    return out
+
+
 def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: datetime,
               shaped: Mapping[str, ShapedRun] | None = None) -> HowMade | None:
     own = [r for r in runs if r.ir is not None]
@@ -129,6 +162,9 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
                 text = _TEXTS["remainder" if additive else "remainder_not_added"]
                 if text not in texts:
                     texts.append(text)
+    for text in _measure_notes(info, irs):
+        if text not in texts:
+            texts.append(text)
     for ds in dict.fromkeys(datasets):
         n = _repeated_rows(info, ds)
         if n:
@@ -143,7 +179,11 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
     as_of = {r.ir.view: r.data_as_of for r in own}
     as_of.update({i.view: None for i in irs if i.view not in as_of})          # a side with no own timestamp
     stale_after = timedelta(hours=info.tenant.stale_after_hours)
-    stale = any(d is not None and now - d > stale_after for d in as_of.values())
+    stale = any(d is not None and now - d > stale_after for d in (r.data_as_of for r in own if r.stale_from is None))
+    stale = stale or any(now > r.stale_from for r in own if r.stale_from is not None)      # HON-55: table limits
+    dated = [r.data_as_of for r in own if r.stale_from is not None]
+    if dated:       # a further side of a joined run has the date of the card
+        as_of = {view: d or min(dated) for view, d in as_of.items()}
     ranges = [fmt.localize_dates(shaped[r.run_id].subtitle, loc) if shaped and r.run_id in shaped
               else _time_text(r.ir.time) for r in own if r.ir.time is not None]
     ranges += [_time_text(i.time) for i in irs[len(own):] if i.time is not None]
@@ -204,8 +244,12 @@ class AnswerBuilder:
         for c in cards:
             runs = runs_by_card.get(c.sub_question_id, [])
             how = _how_made(ctx, c, runs, now, shaped) if ctx is not None else None
-            out.append(c.model_copy(update={"verdict_target_id": f"{turn_id}:{c.sub_question_id}",
-                                            "how_made": how if how is not None else c.how_made}))
+            update = {"verdict_target_id": f"{turn_id}:{c.sub_question_id}",
+                      "how_made": how if how is not None else c.how_made}
+            days = [r.data_as_of.date() for r in runs if r.stale_from is not None]
+            if how is not None and how.stale and days and c.route == "data" and c.status in ("ok", "partial", "empty"):
+                update["data_problems"] = problems.with_late_warning(ctx.manifest, c.data_problems, min(days))
+            out.append(c.model_copy(update=update))
         out = _cap_charts(out, self._max)
         summary = None
         ran = [c for c in out if any(r.status in ("ok", "empty") for r in runs_by_card.get(c.sub_question_id, []))]

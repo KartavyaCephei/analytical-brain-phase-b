@@ -8,6 +8,7 @@
     uv run python -m phase_b.cli confirm-add --tenant T --file F
     uv run python -m phase_b.cli confirm-retire --tenant T --number I
     uv run python -m phase_b.cli confirm-check --tenant T --version N --runner module:attr --out F
+    uv run python -m phase_b.cli load-data-problems --tenant T --file F   (replaces the whole list of the client)
 
 approve and retire use the RLS-bound app role (tenant scope). replay, publish and delete-tenant use
 the admin DSN (STORE_DSN), as do the confirm-* commands: the publish gate
@@ -41,7 +42,7 @@ from phase_b.admin import delete_tenant as dt
 from phase_b.db import connect, migrate
 from phase_b.flow import b1_load
 from phase_b.index.scope import scoped
-from phase_b.offline import candidate, confirmed, replay
+from phase_b.offline import candidate, confirmed, data_problems, replay
 
 OK, REFUSED, BLOCKED = 0, 2, 3
 REPO = Path(__file__).resolve().parents[1]
@@ -72,6 +73,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--to", dest="to_v", type=int, required=True)
     s.add_argument("--override", action="store_true")
     s.add_argument("--reason")
+    s = sub.add_parser("load-data-problems")
+    s.add_argument("--tenant", required=True)
+    s.add_argument("--file", required=True)
     s = sub.add_parser("delete-tenant")
     s.add_argument("--tenant", required=True)
     s.add_argument("--confirm", required=True, help="repeat the tenant id to confirm")
@@ -202,6 +206,9 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                 candidate.approve(conn, args.tenant, args.question)
             elif args.cmd == "retire":
                 candidate.retire(conn, args.tenant, args.question)
+            elif args.cmd == "load-data-problems":
+                n = data_problems.replace(conn, args.tenant, data_problems.read_file(args.file))
+                print(f"loaded data problems: {n}")
             elif args.cmd == "replay":
                 r = runner or (_load_runner(args.runner) if args.runner else None)
                 if r is None:
@@ -242,6 +249,9 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                     r.use_store(db)
                 return _confirm_check(conn, args.tenant, args.version, r, out)
         return OK
+    except data_problems.Refused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return REFUSED
     except replay.PublishBlocked as e:
         print(f"blocked: {e}", file=sys.stderr)
         return BLOCKED

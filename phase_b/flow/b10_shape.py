@@ -510,7 +510,12 @@ class Shaper:
         if share is not None:
             parts.append(f"share of {share.share_scope} total")
         if run.data_as_of is not None:
-            parts.append(f"data as of {Shaper._as_of_date(run, resolved).isoformat()}")
+            # HON-52: the day in the zone of the area, else of the client; the zone of the user never moves it
+            inst = run.data_as_of if run.data_as_of.utcoffset() is not None \
+                else run.data_as_of.replace(tzinfo=timezone.utc)
+            view = self.info.views.get(run.ir.view) if run.ir is not None else None
+            zone = (view.ext.timezone if view else None) or self.info.tenant.calendar.timezone
+            parts.append(f"data as of {local_today(inst, zone).isoformat()}")
         return " | ".join(parts)
 
     # ------------------------------------------------------------ empty result

@@ -174,7 +174,8 @@ def harness(monkeypatch):
         return SimpleNamespace(user_id=token, tenant_id="tenant_synthetic", policy_hash="policy_synthetic")
 
     async def load(deps, user, session_id):
-        return SimpleNamespace(user=user, tenant_id=user.tenant_id, model_version=1, manifest=None)
+        return SimpleNamespace(user=user, tenant_id=user.tenant_id, model_version=1, manifest=None,
+                               data_problems=[])
 
     async def plan(t, text, timings, **kwargs):
         return SimpleNamespace(status="ok", plan=plans[t.ctx.user.user_id], llm=None), None

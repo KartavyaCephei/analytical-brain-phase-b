@@ -21,7 +21,7 @@ TENANT_TABLES = [
     "model_versions", "member_cards", "value_index", "approved_questions", "session_turns",
     "result_cache", "clarify_state", "security_audit", "trace_turn", "trace_span", "gateway_audit",
     "s2_routes", "turn_statements", "verdicts", "turn_ratings", "replay_runs", "publish_log", "member_name_vectors",
-    "confirmed_numbers", "confirmed_runs"]
+    "confirmed_numbers", "confirmed_runs", "data_problems"]
 # NOT NULL columns without a default, per table (besides tenant_id)
 EXTRA = {
     "model_versions": "version", "member_cards": "model_version, member_id",
@@ -34,7 +34,8 @@ EXTRA = {
     "replay_runs": "run_id, from_version, to_version, status",
     "publish_log": "from_version, to_version, outcome",
     "member_name_vectors": "model_version, member_id, term, embedding",
-    "confirmed_numbers": "number_id, record", "confirmed_runs": "run_id, model_version, status"}
+    "confirmed_numbers": "number_id, record", "confirmed_runs": "run_id, model_version, status",
+    "data_problems": "target, kind, severity, text, state, repaired, source, as_of"}
 VALUES = {
     "version": "1", "model_version": "1", "member_id": "'m'", "dimension_id": "'d'",
     "value": "'v'", "question_id": "'q'", "turn_id": "'t1'", "payload": "'{}'::jsonb",
@@ -43,7 +44,9 @@ VALUES = {
     "rating": "3", "run_id": "'r'", "from_version": "1", "to_version": "2", "status": "'passed'",
     "outcome": "'published'", "statements": "1",
     "term": "'t'", "embedding": "array_fill(0::real, ARRAY[384])::vector",
-    "number_id": "'n'", "record": "'{}'::jsonb"}
+    "number_id": "'n'", "record": "'{}'::jsonb",
+    "target": "'x'", "kind": "'k'", "severity": "'info'", "text": "'x'", "state": "'open'",
+    "repaired": "false", "source": "'s'", "as_of": "'2025-01-01'"}
 CKPT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
 
 

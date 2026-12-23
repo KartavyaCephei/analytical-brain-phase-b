@@ -260,6 +260,11 @@ class CubeEngine:
                                       row_units={m: u[:n] for m, u in res.row_units.items()})
         return res
 
+    async def read(self, sql: str, ctx: GatewayContext):
+        """One value of one statement of the product's own (no Cube query, no parameters), through the gateway."""
+        res = await self._gateway.run(sql, [], ctx, use_cache=False)
+        return res.rows[0][0] if res.rows else None
+
     async def execute(self, cq: CompiledQuery, ctx: GatewayContext) -> EngineResult:
         try:
             res = await self._gateway.run(cq.sql, cq.params, ctx)

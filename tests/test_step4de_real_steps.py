@@ -11,7 +11,7 @@ def test_real_steps_gives_the_four_real_steps_for_turn_deps():
     from phase_b.flow.step_visuals import DefaultCardVisualsStep
 
     out = real_steps(engine=object(), llm=object(), store_connect=lambda: None)
-    assert set(out) == {"shape", "card_visuals", "narrate", "number_check"}
+    assert set(out) == {"shape", "card_visuals", "narrate", "number_check", "freshness_for"}
     assert isinstance(out["shape"], B10ShapeStep) and isinstance(out["shape"], steps.ShapeStep)
     assert isinstance(out["card_visuals"], DefaultCardVisualsStep)
     assert isinstance(out["card_visuals"], steps.CardVisualsStep)
