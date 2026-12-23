@@ -205,6 +205,8 @@ def _name_entries(sr: Any, info: Any, allowed: set[str], question: str) -> list[
         typed = [s for s in _synonyms(field_) if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", question, re.IGNORECASE)]
         entry = {"name": c.name, "is": _COLUMN_WORDS[c.kind],
                  "meaning": meaning if not raw_names_in(meaning, raw) else None, "user_calls_it": typed}
+        ext = info.metric_ext(c.member_id)
+        entry["rules"] = ext.rules if ext is not None else None           # HON-31: data, not facts
         out.append({k: v for k, v in entry.items() if v})
     return out
 

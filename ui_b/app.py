@@ -100,6 +100,8 @@ with ask_tab:
                 st.markdown(f"**{card.route}** - {card.status}")
                 if card.narrative:
                     st.write(card.narrative)
+                for problem in card.data_problems:              # HON-25: directly under the answer
+                    st.warning(problem.text)
                 _draw_values(card, turn.locale)
                 if card.clarify_question:
                     st.info(card.clarify_question)

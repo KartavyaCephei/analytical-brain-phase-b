@@ -4,6 +4,7 @@
     uv run python -m phase_b.cli replay --tenant T --from N --to M --profile P --as-of YYYY-MM-DD
     uv run python -m phase_b.cli publish --tenant T --from N --to M [--override --reason R]  (actor = OS login user)
     uv run python -m phase_b.cli delete-tenant --tenant T --confirm T
+    uv run python -m phase_b.cli load-data-problems --tenant T --file F   (replaces the whole list of the client)
 
 approve and retire use the RLS-bound app role (tenant scope). replay, publish and delete-tenant use
 the admin DSN (STORE_DSN): the publish gate tables must not be writable by the runtime role. `replay` needs an engine: `--runner module:attr` names an object with
@@ -23,7 +24,7 @@ import psycopg
 from phase_b import config
 from phase_b.admin import delete_tenant as dt
 from phase_b.db import connect, migrate
-from phase_b.offline import candidate, replay
+from phase_b.offline import candidate, data_problems, replay
 
 OK, REFUSED, BLOCKED = 0, 2, 3
 
@@ -49,6 +50,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--to", dest="to_v", type=int, required=True)
     s.add_argument("--override", action="store_true")
     s.add_argument("--reason")
+    s = sub.add_parser("load-data-problems")
+    s.add_argument("--tenant", required=True)
+    s.add_argument("--file", required=True)
     s = sub.add_parser("delete-tenant")
     s.add_argument("--tenant", required=True)
     s.add_argument("--confirm", required=True, help="repeat the tenant id to confirm")
@@ -86,6 +90,9 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                 candidate.approve(conn, args.tenant, args.question)
             elif args.cmd == "retire":
                 candidate.retire(conn, args.tenant, args.question)
+            elif args.cmd == "load-data-problems":
+                n = data_problems.replace(conn, args.tenant, data_problems.read_file(args.file))
+                print(f"loaded data problems: {n}")
             elif args.cmd == "replay":
                 r = runner or (_load_runner(args.runner) if args.runner else None)
                 if r is None:
@@ -105,6 +112,9 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                 ov = replay.Override(getpass.getuser(), args.reason) if args.override else None
                 print(replay.publish(conn, args.tenant, args.from_v, args.to_v, override=ov))
         return OK
+    except data_problems.Refused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return REFUSED
     except replay.PublishBlocked as e:
         print(f"blocked: {e}", file=sys.stderr)
         return BLOCKED

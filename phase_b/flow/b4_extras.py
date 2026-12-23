@@ -39,7 +39,8 @@ def turns_for_llm(turns: list[dict]) -> list[dict]:
         if "cards" not in t:
             out.append(t)
             continue
-        cards = [{**{k: v for k, v in c.items() if k != "runs"}, "run_ids": [r["run_id"] for r in c.get("runs", [])]}
+        cards = [{**{k: v for k, v in c.items() if k not in ("runs", "data_problems")},      # HON-04: never to the planner
+                  "run_ids": [r["run_id"] for r in c.get("runs", [])]}
                  for c in map(_with_base, t.get("cards", []))]
         out.append({**{k: v for k, v in t.items() if k not in ("cards", "model_version", "policy_hash")},
                     "cards": cards})
