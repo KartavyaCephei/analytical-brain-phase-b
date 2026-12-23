@@ -27,6 +27,10 @@ CREATE TABLE wh_shop.shop_orders2 (
 CREATE TABLE wh_shop.shop_targets (
   region text NOT NULL, month date NOT NULL, target_value numeric(10,2) NOT NULL,
   PRIMARY KEY (region, month));
+-- New table for task T2 (release conversation). Existing tables and rows are untouched.
+CREATE TABLE wh_shop.shop_customer_targets (
+  region text NOT NULL, month date NOT NULL, target_customers int NOT NULL,
+  PRIMARY KEY (region, month));
 """
 
 USERS = {
@@ -62,6 +66,10 @@ TARGETS = [
     ("North", date(2025, 3, 1), Decimal("1200.00")),   # above target (order value 1300)
     ("South", date(2025, 3, 1), Decimal("300.00")),    # below target (order value 250)
 ]
+CUSTOMER_TARGETS = [
+    ("North", date(2025, 3, 1), 3),   # active-customer target for March 2025
+    ("South", date(2025, 3, 1), 1),
+]
 
 
 def rows() -> dict[str, list[tuple]]:
@@ -83,4 +91,5 @@ def rows() -> dict[str, list[tuple]]:
                 refunds.append((300 + len(refunds), line_no, placed + timedelta(days=9), reason, refunded))
             lines.append((line_no, 7000 + i, PRODUCTS[(line_no * 5) % 6][0], units, value, refunded))
     return {"products": PRODUCTS, "orders": orders, "order_lines": lines, "refunds": refunds,
-            "shop_orders2": ORDERS2, "shop_targets": TARGETS}
+            "shop_orders2": ORDERS2, "shop_targets": TARGETS,
+            "shop_customer_targets": CUSTOMER_TARGETS}

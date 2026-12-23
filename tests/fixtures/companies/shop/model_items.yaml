@@ -248,6 +248,18 @@ datasets:
              benchmarks: [{name: monthly target, kind: target, source: commercial,
                             measure: shop_targets.target_value_total, per: month,
                             splits: [shop_orders2.region]}]}
+  - name: customer_count
+    expression: {sql: COUNT(DISTINCT customer_ref)}
+    datatype: Integer
+    display_name: Customers
+    description: Number of different customers with an order, dated by the order date (item 17)
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: non_additive, date: shop_orders2.order_date,
+             benchmarks: [{name: cancelled active customers target, kind: target, source: commercial,
+                            measure: shop_customer_targets.target_customers_total, per: month,
+                            rule: active customers, splits: [shop_orders2.region],
+                            filters: [{member: shop_orders2.status_code, op: in, values: [Cancelled]}]}]}
 - name: shop_targets
   source: {kind: table, identifier: [wh_shop, shop_targets]}
   primary_key: [region, month]
@@ -286,6 +298,45 @@ datasets:
   nonportable_extensions:
   - vendor_name: CEPHEI
     data: {ident: {parts: [wh_shop, shop_targets]}, grain_keys: [region, month]}
+- name: shop_customer_targets
+  source: {kind: table, identifier: [wh_shop, shop_customer_targets]}
+  primary_key: [region, month]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_shop, shop_customer_targets]}
+      grain_keys: [region, month]
+      label: Active customer targets
+  fields:
+  - name: region
+    expression: {sql: region}
+    datatype: String
+    display_name: Region
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: month
+    expression: {sql: month}
+    datatype: Date
+    display_name: Month
+    description: First day of the month (a real date column)
+    dimension: {is_time: true}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {}, time_dimension: {grain: month}}
+  - name: target_customers
+    expression: {sql: target_customers}
+    datatype: Integer
+    display_name: Target customers
+  metrics:
+  - name: target_customers_total
+    expression: {sql: SUM(target_customers)}
+    datatype: Integer
+    display_name: Target customers
+    description: Active-customer target for a region and a month
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_shop, shop_customer_targets]}, grain_keys: [region, month]}
 relationships:
 - {name: line_to_order, from: order_lines, to: orders,
    from_columns: [order_no], to_columns: [order_no], cardinality: ManyToOne}
@@ -326,7 +377,8 @@ nonportable_extensions:
       ext: {default_time_dim: refunds.refunded_on, default_kpis: [refunds.paid_back]}
     - name: shopping
       datasets: [shop_orders2]
-      measures: [shop_orders2.order_count, shop_orders2.delivery_count, shop_orders2.order_value_total]
+      measures: [shop_orders2.order_count, shop_orders2.delivery_count, shop_orders2.order_value_total,
+                 shop_orders2.customer_count]
       dimensions: [shop_orders2.customer_ref, shop_orders2.region, shop_orders2.status_code]
       time_dimensions: [shop_orders2.order_date, shop_orders2.delivery_date]
       ext: {default_time_dim: shop_orders2.order_date, alternate_time_dims: [shop_orders2.delivery_date]}
@@ -336,6 +388,12 @@ nonportable_extensions:
       dimensions: [shop_targets.region]
       time_dimensions: [shop_targets.month]
       ext: {default_time_dim: shop_targets.month, default_kpis: [shop_targets.target_value_total]}
+    - name: target_customers
+      datasets: [shop_customer_targets]
+      measures: [shop_customer_targets.target_customers_total]
+      dimensions: [shop_customer_targets.region]
+      time_dimensions: [shop_customer_targets.month]
+      ext: {default_time_dim: shop_customer_targets.month, default_kpis: [shop_customer_targets.target_customers_total]}
     # Item 19 (rules that calculate): "active customers", at least 2 orders per month,
     # entity shop_orders2.customer_ref, measure shop_orders2.order_count.
     calculated_rules:

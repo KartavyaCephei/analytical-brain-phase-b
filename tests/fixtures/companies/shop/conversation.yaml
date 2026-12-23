@@ -1,0 +1,33 @@
+# Release conversation (task T2, part 1), company shop. No real entities.
+# The four turns of the conversation, with hand-written expected results (never from the engine).
+# depends_on: the turn this follow-up keeps period, filters and rule from (REL-4), or null for a
+# fresh question (REL-4).
+company: shop
+conversation:
+  - turn: 1
+    question: How many active customers with cancelled orders did we have in March 2025?
+    depends_on: null
+    expected:
+      columns: [active_customers_with_cancelled_orders]
+      rows: [[2]]
+  - turn: 2
+    question: By region
+    depends_on: 1
+    expected:
+      columns: [region, active_customers_with_cancelled_orders]
+      rows: [["North", 2], ["South", 1]]
+    # The total is computed over the distinct customers, never by adding the regions:
+    # North 2 + South 1 would be 3, but the right total stays 2 (A1, E5).
+    expected_total: 2
+  - turn: 3
+    question: Is that below target?
+    depends_on: 2
+    expected:
+      columns: [region, active_customers_with_cancelled_orders, target_customers, below_target]
+      rows: [["North", 2, 3, true], ["South", 1, 1, false]]
+  - turn: 4
+    question: How many deliveries did we have in March 2025?
+    depends_on: null
+    expected:
+      columns: [deliveries_in_march_2025]
+      rows: [[7]]
