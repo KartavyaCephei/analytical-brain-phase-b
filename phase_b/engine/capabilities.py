@@ -70,6 +70,9 @@ DATE_NOT_SUPPORTED = "declared_date_not_supported"
 RULE_NOT_SUPPORTED = "calculated_rule_not_supported"
 MEANING_NOT_SUPPORTED = "value_meaning_not_supported"
 BENCHMARK_NOT_SUPPORTED = "benchmark_not_supported"
+RULE_ONLY_ONE = "rule_only_one"
+RULE_WITH_SHARE = "rule_with_share"
+BENCHMARK_WITH_OTHER_PARTS = "benchmark_with_other_parts"
 
 
 # ================================================================ refusal codes
@@ -84,6 +87,14 @@ _NOT_MODELLED = ", when no measure or dimension already holds it"
 # The order counts: when a question holds several refused parts, the first code of this list is the one given.
 REFUSALS: dict[str, Refusal] = {
     # ---- parts of a query plan (TABLE, CONFLICTS): every one needs a planner text
+    RULE_ONLY_ONE: Refusal("Only one business rule can be used in one question.",
+                           "more than one entry in rules in one query plan"),
+    RULE_WITH_SHARE: Refusal("A share of the total cannot be combined with a business rule yet.",
+                             "a share together with rules in one query plan"),
+    BENCHMARK_WITH_OTHER_PARTS: Refusal(
+        "A benchmark can be used for one number at a time, without a ranking, a share or another comparison.",
+        "a benchmark together with several measures, compare, rank, share or compared query plans. For usual_change and "
+        "for a benchmark, leave compare out: code makes the comparison"),
     HAVING: Refusal("A filter on a calculated value is not supported yet.",
                     "a filter on the value of a measure (having)"),
     HAVING_DERIVED: Refusal("A filter on a calculated difference or ratio is not supported yet.",
@@ -207,9 +218,45 @@ REFUSALS: dict[str, Refusal] = {
     RULE_NOT_SUPPORTED: Refusal("A business rule that needs its own calculation is not supported yet."),
     MEANING_NOT_SUPPORTED: Refusal("A column whose stored values have business words cannot be used yet."),
     BENCHMARK_NOT_SUPPORTED: Refusal("A comparison with a benchmark is not supported yet."),
+    # ---- value meanings, business rules and benchmarks: the text with the names of the model is in USER_TEXTS
+    "value_meaning_order": Refusal(
+        'This field holds words, so "more than", "less than" and "between" cannot be used on it.'),
+    "rule_period_not_complete": Refusal(
+        "This business rule needs one complete period, or numbers for each such period."),
+    "rule_measure_not_counted": Refusal("This number cannot be calculated together with a business rule."),
+    "rule_count_measure_missing": Refusal(
+        "The data has no approved count for this business rule, so it cannot be counted."),
+    "rule_not_in_area": Refusal("This business rule cannot be used for this part of the data."),
+    "rule_not_used": Refusal("The question names a business rule that the calculation did not use, so please ask the "
+                             "question again in other words."),
+    "rule_too_many_rows": Refusal("There is too much data in this period to calculate the business rule safely."),
+    "benchmark_kind_not_supported": Refusal("This kind of benchmark is not supported yet."),
+    "benchmark_not_used": Refusal("The question names a benchmark that the calculation did not use, so please ask the "
+                                  "question again in other words."),
     "deferred_feature": Refusal("This question is not supported yet."),
 }
 SENTENCES: dict[str, str] = {code: r.says for code, r in REFUSALS.items()}
+
+# the full text for the user, where it names something of the model or has two sentences (spec block D). Names go in only
+# when the user may see the rule; without them the sentence above is used.
+USER_TEXTS: dict[str, str] = {
+    **{c: SENTENCES[c] for c in ("value_meaning_order", RULE_ONLY_ONE, RULE_WITH_SHARE, BENCHMARK_WITH_OTHER_PARTS,
+                                 "benchmark_kind_not_supported")},
+    "rule_period_not_complete": 'The rule "{rule}" is counted per {period}. Ask for one complete {period}, or ask for the '
+                                'numbers by {period}.',
+    "rule_measure_not_counted": 'This number cannot be calculated together with the rule "{rule}".',
+    "rule_count_measure_missing": 'The data has no approved count for the rule "{rule}", so it cannot be counted.',
+    "rule_not_in_area": 'The rule "{rule}" cannot be used for this part of the data.',
+    "rule_not_used": 'The question uses the rule "{rule}", but the calculation did not use it. Please ask the question '
+                     'again in other words.',
+    "rule_too_many_rows": "There are too many {entity} in this period to calculate the rule safely.",
+    "benchmark_not_used": "The question names a benchmark, but the calculation did not use it. Please ask the question "
+                          "again in other words.",
+}
+
+
+def user_text(code: str, **names: str) -> str:
+    return USER_TEXTS[code].format(**names)
 
 
 # ================================================================ the table
@@ -292,6 +339,9 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("order_by:derived", "", _single(ORDER_BY_DERIVED)),
     ("order_by:not_selected", "", _by(ORDER_BY_NOT_SELECTED, BUILT, BUILT)),      # the database would drop the order
     ("limit", "", _all(BUILT)),
+    ("rules", "", _all(BUILT)),                         # refused by DECLARATIONS until it is built: see `not_built`
+    ("rules:several", "", _all(RULE_ONLY_ONE)),
+    ("benchmark", "", {**_all(BENCHMARK_WITH_OTHER_PARTS), "single": BUILT}),
     ("combine", "", _by(On(SINGLE_VIEW_COMPARE), On(CROSS_VIEW), On(CROSS_VIEW))),
     ("combine.side_indices", "", _all(BUILT)),
     ("combine.shared_dimensions", "", _all(BUILT)),
@@ -315,6 +365,9 @@ CONFLICTS: dict[frozenset[str], Cells] = {
     frozenset({"compare", "rank.by:not_selected"}): {**_all(BUILT), "same_view_compare": COMPARE_RANK_NOT_SELECTED},
     frozenset({"rank.partition_by", "share"}): {**_all(BUILT), "single": RANK_WITH_SHARE},
     frozenset({"rank", "time_grain", "share"}): {**_all(BUILT), "single": RANK_WITH_SHARE},
+    frozenset({"rules", "share"}): _all(RULE_WITH_SHARE),
+    frozenset({"benchmark", "rank"}): _all(BENCHMARK_WITH_OTHER_PARTS),
+    frozenset({"benchmark", "share"}): _all(BENCHMARK_WITH_OTHER_PARTS),
     frozenset({"limit", "dimensions"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"limit", "time_grain"}): _by(BUILT, BUILT, TOTALS_LIMIT),
     frozenset({"order_by", "dimensions"}): _by(BUILT, BUILT, TOTALS_ORDER_BY),
@@ -344,6 +397,13 @@ DECLARATIONS: dict[str, str | None] = {
     "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
     "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
 }
+
+
+def not_built(ir: IRv1) -> str | None:
+    """The refusal code of a part of the plan whose declaration is not built. The engine asks it too: a rule or a
+    benchmark is never left out silently."""
+    return (DECLARATIONS["calculated_rules"] if ir.rules else None) or \
+        (DECLARATIONS["measure.benchmarks"] if ir.benchmark is not None else None)
 
 
 # ================================================================ reading the table
@@ -460,6 +520,8 @@ def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
             ops.add("rank.by:not_selected")
     if any("." not in member for member, _ in ir.order_by):
         ops.add("order_by:derived")
+    if len(ir.rules) > 1:
+        ops.add("rules:several")
     return frozenset(ops)
 
 
@@ -517,26 +579,32 @@ def op_refusal(info: policy.ModelInfo, op: str, measures: Iterable[str]) -> str 
 
 
 # ================================================================ the planner prompt
-def refused_codes() -> list[str]:
-    """The codes that the table gives now, on any path, for any measure type and dialect, in the order of REFUSALS."""
-    cells = [(c, m, d) for row in (*TABLE.values(), *CONFLICTS.values()) for c in row.values()
+_MODEL_PARTS = frozenset({"rules", "benchmark"})       # parts of a plan that only some models can use
+
+
+def refused_codes(parts: frozenset[str] = frozenset()) -> list[str]:
+    """The codes that the table gives now, on any path, for any measure type and dialect, in the order of REFUSALS.
+    `parts`: those of _MODEL_PARTS that this planner may use; the codes of the others are left out."""
+    left_out = _MODEL_PARTS - parts
+    rows = [(frozenset({op}), row) for op, row in TABLE.items()] + list(CONFLICTS.items())
+    cells = [(c, m, d) for ops, row in rows if not left_out & {op.partition(":")[0] for op in ops} for c in row.values()
              for m in MEASURE_TYPES for d in DIALECTS]
     found = {_read(*x) for x in cells}
     return [code for code in REFUSALS if code in found]
 
 
-def prompt_rules() -> str:
-    """The limits of the product for the planner. A part that a plan can hold must stay in the plan: the product then
+def prompt_rules(parts: frozenset[str] = frozenset()) -> str:
+    """The limits of the product for the planner (`parts`: see refused_codes). A part that a plan can hold must stay in the plan: the product then
     refuses it with its own code, and nothing is dropped silently."""
     in_table = {c for row in (*TABLE.values(), *CONFLICTS.values()) for c in _codes_in(row)}
     no_plan = [f"  - {code}: {r.planner}" for code, r in REFUSALS.items() if r.planner and code not in in_table]
-    not_built = [f"  - {REFUSALS[code].planner}" for code in refused_codes()]
+    refused = [f"  - {REFUSALS[code].planner}" for code in refused_codes(parts)]
     return "\n".join([
         "- A query plan cannot hold these. Return route not_covered with this not_covered_reason and a short",
         "  not_covered_detail:", *no_plan,
         "- These are not built yet. If a line names another way, use that way. Otherwise, if the question asks for one,",
         "  still write it in the plan and never leave it out: the product refuses it and tells the user why:",
-        *not_built])
+        *refused])
 
 
 _off()                              # a wrong name in config stops the start, not a question

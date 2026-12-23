@@ -8,7 +8,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from phase_b.config import LIMITS
 from phase_b.contracts.base import Contract
-from phase_b.contracts.ir import Filter, IRv1, TimeRange
+from phase_b.contracts.ir import BenchmarkUse, Filter, IRv1, RuleUse, TimeRange
 from phase_b.contracts.run import Purpose
 
 NotCoveredReason = Literal[
@@ -112,7 +112,8 @@ class PlannedSubQuestion(Contract):
 
 class FollowUpEdit(Contract):
     op: Literal["set_grouping", "set_measure", "set_period", "period_before", "set_time_grain",
-                "add_filter", "replace_filter", "remove_filter", "set_order", "level_down"]
+                "add_filter", "replace_filter", "remove_filter", "set_order", "set_rule", "remove_rule",
+                "set_benchmark", "level_down"]
     dimensions: list[str] | None = None
     measure: str | None = None
     time: TimeRange | None = None
@@ -123,13 +124,16 @@ class FollowUpEdit(Contract):
     member: str | None = None
     order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None
     limit: int | None = Field(default=None, ge=1)
+    rule: RuleUse | None = None
+    benchmark: BenchmarkUse | None = None
 
     @model_validator(mode="after")
     def _fields(self):
         required = {"set_grouping": {"dimensions"}, "set_measure": {"measure"}, "set_period": {"time"},
                     "period_before": {"unit", "n"}, "set_time_grain": set(),
                     "add_filter": {"filter"}, "replace_filter": {"filter"},
-                    "remove_filter": {"member"}, "set_order": {"order_by"}, "level_down": set()}[self.op]
+                    "remove_filter": {"member"}, "set_order": {"order_by"},
+                    "set_rule": {"rule"}, "remove_rule": set(), "set_benchmark": {"benchmark"}, "level_down": set()}[self.op]
         optional = {"set_order": {"limit"}, "set_time_grain": {"grain"}}.get(self.op, set())
         present = {name for name in type(self).model_fields if name != "op" and getattr(self, name) is not None}
         if not required <= present or present - required - optional:

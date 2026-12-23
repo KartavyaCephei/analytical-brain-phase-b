@@ -15,9 +15,10 @@ from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.s1_ext import Benchmark
 from phase_b.contracts.user import UserContext
 from phase_b.engine import capabilities
-from phase_b.flow import b4_ambiguity
+from phase_b.flow import b4_ambiguity, benchmarks
 from phase_b.flow.naming import display_name
 from phase_b.index import policy, s2
+from phase_b.s1.item_checks import _word
 
 GENERAL = "deferred_feature"
 
@@ -124,6 +125,36 @@ def _dimensions_used(info, sq: PlannedSubQuestion) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- what a user may see
+UNKNOWN = (None,)               # the members of a rule that does not exist: no user sees them (SHR-5)
+
+
+def _hidden(info, user: UserContext, members: Sequence[str | None]) -> bool:
+    allowed = policy.allowed_members(info, user)
+    return any(x not in allowed or (info.dim_ext.get(x) is not None and info.dim_ext[x].pii == "hide")
+               for x in members)
+
+
+def rule_members(info, rule) -> list[str]:
+    """Every member that a calculated rule names (SHR-4)."""
+    date = info.metric_ext(rule.measure).date
+    return [rule.entity, rule.measure, *([date] if date is not None else [])]
+
+
+def _rule_text(rule) -> str:
+    return f"The question uses the business rule \"{rule.name}\". A calculation with this rule is not supported yet."
+
+
+def _named_benchmarks(info, sq, *, plans, question, spans):
+    """(members, benchmark) of every typed benchmark of a used measure whose name is in the text of the card."""
+    for mid in _used_measures(info, plans):
+        for b in info.metric_ext(mid).benchmarks:
+            if not isinstance(b, Benchmark) or not _in_text(b.name, sq, question, spans):
+                continue
+            members = [x for x in (mid, b.measure, b.by, *b.splits, *(f.member for f in b.filters)) if x]
+            yield members + [x for r in info.rules if r.name == b.rule for x in rule_members(info, r)], b
+
+
 # ---------------------------------------------------------------- the four gates
 def _date(info, sq, *, plans, **_):
     for ir in plans:
@@ -135,13 +166,15 @@ def _date(info, sq, *, plans, **_):
 
 
 def _rule(info, sq, *, plans, question, spans):
+    for use in (use for ir in plans for use in ir.rules):           # the field, also when the text does not say it
+        rule = next((r for r in info.rules if _word(r.name) == _word(use.name)), None)
+        yield (UNKNOWN, "") if rule is None else (rule_members(info, rule), _rule_text(rule))
     own = [phrase for mid in _used_measures(info, plans) for phrase in b4_ambiguity.phrases(info, mid)]
     phrases = [{_stem(t) for t in phrase} for phrase in own]
     for rule in info.rules:
         for words in (rule.name, *rule.other_words, *(rule.labels or [])):
             if _in_text(words, sq, question, spans) and not any(_content(words) <= p for p in phrases):
-                yield [rule.entity, rule.measure], (f"The question uses the business rule \"{rule.name}\". "
-                                                    "A calculation with this rule is not supported yet.")
+                yield rule_members(info, rule), _rule_text(rule)
                 break
 
 
@@ -154,14 +187,34 @@ def _meaning(info, sq, **_):
 
 
 def _benchmark(info, sq, *, plans, question, spans):
-    for mid in _used_measures(info, plans):
-        for b in info.metric_ext(mid).benchmarks:
-            if not isinstance(b, Benchmark) or not _in_text(b.name, sq, question, spans):
-                continue
-            members = [x for x in (mid, b.measure, b.by, *b.splits, *(f.member for f in b.filters)) if x]
-            members += [x for r in info.rules if r.name == b.rule for x in (r.entity, r.measure)]
-            yield members, (f"The question names the benchmark \"{b.name}\". "
-                            "A comparison with it is not supported yet.")
+    if any(ir.benchmark is not None for ir in plans):               # the field: no name, whether it exists or not
+        yield (), capabilities.SENTENCES[capabilities.BENCHMARK_NOT_SUPPORTED]
+    for members, b in _named_benchmarks(info, sq, plans=plans, question=question, spans=spans):
+        yield members, f"The question names the benchmark \"{b.name}\". A comparison with it is not supported yet."
+
+
+def benchmark_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: str | None = None,
+                  spans: Sequence[str] = ()) -> Refused | None:
+    """BEN-7 to BEN-9: a benchmark that the plan cannot use, or that the question names and the plan leaves out. Asks
+    nothing until benchmarks are built."""
+    if capabilities.DECLARATIONS["measure.benchmarks"] is not None:
+        return None
+
+    def refused(code: str) -> Refused:
+        return Refused(code, capabilities.user_text(code))
+
+    uses = [ir for ir in sq.query_plans if ir.benchmark is not None]
+    if any(sq.combine is not None or len(ir.measures) != 1 or ir.compare is not None or ir.rank is not None
+           or ir.share is not None for ir in uses):
+        return refused(capabilities.BENCHMARK_WITH_OTHER_PARTS)
+    for ir in uses:
+        chosen = benchmarks.choose(info, user, ir.measures[0], ir.benchmark) if ir.benchmark.kind == "benchmark" else None
+        if chosen is not None and chosen.kind in ("seasonal_baseline", "peer"):
+            return refused("benchmark_kind_not_supported")
+    if not uses and any(not _hidden(info, user, members) for members, _ in
+                        _named_benchmarks(info, sq, plans=sq.query_plans, question=question, spans=spans)):
+        return refused("benchmark_not_used")
+    return None
 
 
 _GATES = (("measure.date", _date), ("calculated_rules", _rule), ("dimension.dirty_value_map", _meaning),
@@ -184,8 +237,5 @@ def check(info, user: UserContext, sq: PlannedSubQuestion, *, question: str | No
         if found is None:
             continue
         members, text = found
-        allowed = policy.allowed_members(info, user)
-        hidden = any(x not in allowed or (info.dim_ext.get(x) is not None and info.dim_ext[x].pii == "hide")
-                     for x in members)
-        return Refused(GENERAL, capabilities.SENTENCES[GENERAL]) if hidden else Refused(code, text)
+        return Refused(GENERAL, capabilities.SENTENCES[GENERAL]) if _hidden(info, user, members) else Refused(code, text)
     return None

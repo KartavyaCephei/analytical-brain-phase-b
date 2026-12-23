@@ -14,7 +14,7 @@ from typing import get_args
 import pytest
 
 from phase_b import config
-from phase_b.contracts.ir import Compare, Filter, Having, IRv1, Rank, Share
+from phase_b.contracts.ir import BenchmarkUse, Compare, Filter, Having, IRv1, Rank, RuleUse, Share
 from phase_b.contracts.plan import CrossFactCombine, NotCoveredReason
 from phase_b.contracts.s1_ext import CalendarConfig, DimensionExt, MeasureExt
 from phase_b.engine import capabilities as cap
@@ -34,7 +34,8 @@ RATIO, STOCK, STOCK_KEY, TIME = "flows_b.ratio_b", "snap_b.measure_h", "snap_b.e
 ROWS = [*cap.TABLE.items(), *cap.CONFLICTS.items()]
 MODEL_OPS = {"measures:not_one_query", "order_by:not_selected", "time_grain:fiscal_bucket", "rank.partition_by:not_grouped",
              "filters.values:several_dates", "filters.values:unclear"}              # added by cap.refusal
-OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
+OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides",
+             "rules:several"}
 
 
 # ================================================================ every contract value has a cell (CAP-3)
@@ -139,6 +140,11 @@ EXAMPLES = {
     "share": dict(share=Share(measure=MD, by=EK_B)),
     "order_by:derived": dict(order_by=[("diff", "desc")]),
     "order_by:not_selected": dict(order_by=[("flows_b.measure_e", "desc")], limit=5),
+    "rules:several": dict(rules=[RuleUse(name="a"), RuleUse(name="b")]),
+    "benchmark": dict(benchmark=BenchmarkUse()),
+    frozenset({"rules", "share"}): dict(rules=[RuleUse(name="a")], share=Share(measure=MD, by=EK_B)),
+    frozenset({"benchmark", "rank"}): dict(benchmark=BenchmarkUse(), rank=Rank(by=MD, n=3)),
+    frozenset({"benchmark", "share"}): dict(benchmark=BenchmarkUse(), share=Share(measure=MD, by=EK_B)),
     frozenset({"compare", "time_grain"}): dict(compare=Compare(kind="previous_period"), time_grain="month"),
     frozenset({"compare", "rank.by:not_selected"}): dict(rank=Rank(by="flows_b.measure_e", n=3)),
     frozenset({"rank.partition_by", "share"}): dict(rank=Rank(by=MD, n=3, partition_by=[EK_B]), share=Share(measure=MD, by=EK_B)),

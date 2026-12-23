@@ -9,7 +9,7 @@ import sqlglot
 from sqlglot import exp
 
 from phase_b.contracts.s1_ext import Benchmark, RelationshipExt
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import benchmark_checks, measure_shapes, rule_checks
 from phase_b.s1.errors import LoaderRefusal
 
 _UP, _DOWN = "up", "down"
@@ -192,6 +192,8 @@ def check_static(m) -> None:
             raise _refuse("rule_kind_not_supported", rule=rule.name, kind=rule.kind)
         if rule.per == "none":                                          # CHK-19
             raise _refuse("rule_period_required", rule=rule.name)
+    rule_checks.check(m)
+    benchmark_checks.check(m)
 
 
 def blockers(m) -> list[Blocker]:

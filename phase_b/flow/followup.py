@@ -141,8 +141,10 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         d["filters"] = kept
     elif e.op == "level_down":
         raise EditRefused("level")                       # level_down is not built yet
-    else:                                                # set_order
+    elif e.op == "set_order":
         d["order_by"], d["limit"] = list(e.order_by), e.limit
+    else:                                                # set_rule, remove_rule, set_benchmark (SHR-7)
+        raise EditRefused("invalid_plan")
 
 
 def apply_edits(base: IRv1, edits: list[FollowUpEdit]) -> IRv1:
