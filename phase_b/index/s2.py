@@ -7,6 +7,10 @@ Routes for a dimension:
   between) or by any deny rule (v1: fail safe).
 - indexed: the rest. Dimensions of a governed dataset carry policy tags (eq / in grants only):
   {"<dataset>.<grant column>": [grant column values seen with this value]}.
+
+A column with value meanings is indexed by its business words. The tags of a word are those of all its stored values;
+the tags of each stored value stand apart under `_STORED`, because a user who may not see a code must not learn from
+the word that the code exists (VAL-14, VAL-23).
 """
 from __future__ import annotations
 
@@ -21,10 +25,12 @@ from phase_b.config import ENGLISH_STOP_WORDS, LIMITS
 from phase_b.contracts.user import UserContext
 from phase_b.index import policy
 from phase_b.index.scope import scoped
+from phase_b.s1 import value_meaning
 
 Route = Literal["indexed", "live", "excluded"]
 
 _WORD = re.compile(r"\w+")
+_STORED = "stored"      # key in policy_tags: {match form of a stored value: its tags}; a grant key always has a dot
 
 
 class LookupRefused(Exception):
@@ -105,6 +111,7 @@ class BuildReport:
 def build_value_index(app_conn, tenant_id: str, version: int, model, runner) -> BuildReport:
     """Replace the S2 rows of (tenant, version). Values are read through `runner` (read-only)."""
     info = policy.get_model(model)
+    dialect = getattr(runner, "dialect", "postgres")
     report = BuildReport()
     inserts: list[tuple] = []
     routes: list[tuple] = []
@@ -120,7 +127,9 @@ def build_value_index(app_conn, tenant_id: str, version: int, model, runner) -> 
             continue
         ext = info.dim_ext[mid]
         ds = info.dataset_of(mid)
-        table, expr = info.table(ds), info.expr(mid)
+        meanings = value_meaning.of(info, mid)
+        table, raw = info.table(ds), info.expr(mid)
+        expr = value_meaning.business_sql(raw, meanings, dialect)
         (count,) = runner.run(f"SELECT COUNT(DISTINCT {expr}) FROM {table}")[0]
         if count > ext.cardinality_cap:
             report.live[mid] = "cardinality_cap"
@@ -129,13 +138,18 @@ def build_value_index(app_conn, tenant_id: str, version: int, model, runner) -> 
         values = [str(v[0]) for v in runner.run(
             f"SELECT DISTINCT {expr} FROM {table} WHERE {expr} IS NOT NULL")]
         tags: dict[str, dict[str, set[str]]] = {}
+        stored_tags: dict[str, dict[str, dict[str, set[str]]]] = {}
+        code = f", {raw}" if meanings else ""
         grant_cols = sorted({g.column for g in info.grants_by_ds.get(ds, [])})
         for col in grant_cols:
             gexpr = info.expr(f"{ds}.{col}")
-            for v, g in runner.run(
-                    f"SELECT DISTINCT {expr}, {gexpr} FROM {table} "
+            for v, g, *stored in runner.run(
+                    f"SELECT DISTINCT {expr}, {gexpr}{code} FROM {table} "
                     f"WHERE {expr} IS NOT NULL AND {gexpr} IS NOT NULL"):
                 tags.setdefault(str(v), {}).setdefault(f"{ds}.{col}", set()).add(str(g))
+                if stored and str(v) in meanings:
+                    stored_tags.setdefault(str(v), {}).setdefault(value_meaning.match_form(str(stored[0])), {}) \
+                        .setdefault(f"{ds}.{col}", set()).add(str(g))
         governed = ds in info.grants_by_ds
         n = 0
         for v in dict.fromkeys(values):
@@ -145,6 +159,9 @@ def build_value_index(app_conn, tenant_id: str, version: int, model, runner) -> 
             if governed:
                 seen = tags.get(v, {})   # every grant column gets a key: empty = fail closed
                 t = {f"{ds}.{c}": sorted(seen.get(f"{ds}.{c}", ())) for c in grant_cols}
+                if v in stored_tags:
+                    t[_STORED] = {form: {k: sorted(gs) for k, gs in by_col.items()}
+                                  for form, by_col in stored_tags[v].items()}
             inserts.append((
                 tenant_id, version, mid, v, Jsonb(t) if t is not None else None, normalize(v),
                 ext.allow_short_codes and len(v) == LIMITS.short_code_length))
@@ -183,15 +200,29 @@ class _Entry:
     short: bool
 
 
+def _tags_of_code(tags: dict | None, code: str) -> dict | None:
+    """The policy tags of one stored value of a word. Without tags of its own it is hidden from a limited user."""
+    return None if tags is None else tags.get(_STORED, {}).get(value_meaning.match_form(code), {})
+
+
+def _with_codes(rows, info: policy.ModelInfo):
+    """Each index row, and for a business word one row for each of its stored values: the code finds the word."""
+    for dim, value, norm, short, tags in rows:
+        yield dim, value, norm, value if short else None, tags
+        for code in value_meaning.of(info, dim).get(value, []):
+            is_short = info.dim_ext[dim].allow_short_codes and len(code) == LIMITS.short_code_length
+            yield dim, value, normalize(code), code if is_short else None, _tags_of_code(tags, code)
+
+
 class _Matcher:
     def __init__(self, rows):
         self.by_norm: dict[str, list[_Entry]] = {}
         self.short_by_value: dict[str, list[_Entry]] = {}
         self.max_len = 0
         for dim, value, norm, short, tags in rows:
-            e = _Entry(dim, value, tags, bool(short))
+            e = _Entry(dim, value, tags, short is not None)
             if e.short:
-                self.short_by_value.setdefault(value, []).append(e)
+                self.short_by_value.setdefault(short, []).append(e)
             if norm and len(norm) >= LIMITS.min_value_match_length:
                 self.by_norm.setdefault(norm, []).append(e)
                 self.max_len = max(self.max_len, len(norm))
@@ -208,7 +239,7 @@ def invalidate(conn, tenant_id: str, version: int) -> None:
     _MATCHERS.pop(_key(conn, tenant_id, version), None)
 
 
-def _matcher(conn, tenant_id: str, version: int) -> _Matcher:
+def _matcher(conn, tenant_id: str, version: int, info: policy.ModelInfo) -> _Matcher:
     key = _key(conn, tenant_id, version)
     m = _MATCHERS.get(key)
     if m is None:
@@ -217,7 +248,7 @@ def _matcher(conn, tenant_id: str, version: int) -> _Matcher:
                 "SELECT dimension_id, value, norm, is_short_code, policy_tags "
                 "FROM phase_b.value_index WHERE tenant_id = %s AND model_version = %s",
                 (tenant_id, version)).fetchall()
-        m = _MATCHERS[key] = _Matcher(rows)
+        m = _MATCHERS[key] = _Matcher(_with_codes(rows, info))
     return m
 
 
@@ -229,7 +260,7 @@ def scan(conn, tenant_id: str, version: int, text: str, code_tokens: list[str], 
     Values shorter than `min_value_match_length` match only for dimensions with
     `allow_short_codes`: exact, case-sensitive, whole word, never a stop word."""
     info = policy.get_model(model)
-    m = _matcher(conn, tenant_id, version)
+    m = _matcher(conn, tenant_id, version, info)
     members = policy.allowed_members(info, user)
     ok_dim: dict[str, bool] = {}
 
@@ -306,6 +337,24 @@ class StubLiveLookup:
         return list(self.values.get(dimension_id, []))
 
 
+def word_of(info: policy.ModelInfo, user: UserContext, dimension_id: str, term: str, *,
+            conn, tenant_id: str, version: int) -> str | None:
+    """The business word for `term`; `term` itself when it is no stored code. None: a code that this user may not see,
+    or whose right cannot be checked. The caller then goes on as with a word that does not exist (VAL-14, VAL-23)."""
+    word = value_meaning.to_word(value_meaning.of(info, dimension_id), term)
+    if value_meaning.match_form(word) == value_meaning.match_form(term) \
+            or policy.value_predicates(info, user, dimension_id) is None:
+        return word
+    if route(info, dimension_id, conn=conn, tenant_id=tenant_id, version=version) != "indexed":
+        return None
+    with scoped(conn, tenant_id):
+        row = conn.execute(
+            "SELECT policy_tags FROM phase_b.value_index WHERE tenant_id = %s AND model_version = %s "
+            "AND dimension_id = %s AND value = %s", (tenant_id, version, dimension_id, word)).fetchone()
+    visible = row is not None and policy.value_visible(_tags_of_code(row[0], term), info, user, dimension_id)
+    return word if visible else None
+
+
 def lookup_values(dimension_id: str, term: str, model, user: UserContext, live: LiveLookup, *,
                   conn, tenant_id: str, version: int, limit: int = LIMITS.live_lookup_limit,
                   limits=LIMITS) -> list[str]:
@@ -317,6 +366,8 @@ def lookup_values(dimension_id: str, term: str, model, user: UserContext, live: 
     r = route(info, dimension_id, conn=conn, tenant_id=tenant_id, version=version)
     if r == "excluded":
         raise LookupRefused("dimension_excluded", dimension_id)
+    word = word_of(info, user, dimension_id, term, conn=conn, tenant_id=tenant_id, version=version)
+    term = term if word is None else word
     if r == "live":
         return list(live.lookup(dimension_id, term, user))[:limit]
     q = normalize(term)

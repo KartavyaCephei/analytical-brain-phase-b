@@ -394,7 +394,7 @@ MODEL_SETTINGS: dict[str, Cell] = {
 DECLARATIONS: dict[str, str | None] = {
     "measure.date": DATE_NOT_SUPPORTED,
     "calculated_rules": RULE_NOT_SUPPORTED,
-    "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
+    "dimension.dirty_value_map": None,
     "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
 }
 

@@ -16,6 +16,7 @@ from phase_b.contracts.user import UserContext
 from phase_b.index import policy, s2
 from phase_b.index.embed import EmbedFn, check_dim
 from phase_b.index.scope import scoped, vec_text
+from phase_b.s1 import value_meaning
 
 OVERFETCH = 10      # candidates read per returned example, before the literal check
 
@@ -68,6 +69,21 @@ def _literal_visible(conn, tenant_id, version, info, user, dimension_id: str, va
     return row is not None and policy.value_visible(row[0], info, user, dimension_id)
 
 
+def _in_words(conn, tenant_id, version, info, user, payload: dict) -> dict | None:
+    """VAL-15: the example with the business word in place of a stored code. None: it holds a code that the user may
+    not see."""
+    filters = []
+    for f in payload.get("filters", []):
+        if value_meaning.of(info, f["member"]):
+            words = [s2.word_of(info, user, f["member"], str(v), conn=conn, tenant_id=tenant_id, version=version)
+                     for v in f.get("values", [])]
+            if None in words:
+                return None
+            f = {**f, "values": words}
+        filters.append(f)
+    return {**payload, "filters": filters} if filters else payload
+
+
 def search(conn, tenant_id: str, version: int, qvec: list[float], model, user: UserContext,
            k: int = LIMITS.max_approved_examples) -> list[dict]:
     """Up to `k` active, approved examples, most similar first. The view filter is in the SQL
@@ -90,6 +106,9 @@ def search(conn, tenant_id: str, version: int, qvec: list[float], model, user: U
         used = [*payload.get("members", []), *(f["member"] for f in payload.get("filters", []))]
         if any(payload.get("view") not in visible.get(m, []) for m in used):
             continue            # unknown, blocked, or not visible in the example's own view
+        payload = _in_words(conn, tenant_id, version, info, user, payload)
+        if payload is None:
+            continue
         # N5: Step 3 (time-dimension literals are not value-checked here)
         if all(_literal_visible(conn, tenant_id, version, info, user, f["member"], v)
                for f in payload.get("filters", []) for v in f.get("values", [])):

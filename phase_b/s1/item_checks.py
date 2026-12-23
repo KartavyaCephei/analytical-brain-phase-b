@@ -9,7 +9,7 @@ import sqlglot
 from sqlglot import exp
 
 from phase_b.contracts.s1_ext import Benchmark, RelationshipExt
-from phase_b.s1 import benchmark_checks, measure_shapes, rule_checks
+from phase_b.s1 import benchmark_checks, measure_shapes, rule_checks, value_meaning
 from phase_b.s1.errors import LoaderRefusal
 
 _UP, _DOWN = "up", "down"
@@ -128,17 +128,39 @@ def _check_levels(m) -> None:
                 raise _refuse("level_on_personal_data", level=level.name, member=mid)
 
 
+def _key_members(m) -> set[str]:
+    """VAL-21: the columns that tell one person or thing from another: two of them with one word would become one."""
+    keys = {rule.entity for rule in m.rules}
+    for mid, ext in m.field_ext.items():
+        if ext["dimension"] is not None and ext["dimension"].person_key is not None:
+            keys.add(f"{mid.split('.', 1)[0]}.{ext['dimension'].person_key}")
+    for mid, ext in m.metric_ext.items():
+        if ext.semi_additive_rule in ("last", "first"):
+            ds = mid.split(".", 1)[0]
+            keys |= {f"{ds}.{key}" for key in m.ds_ext[ds].grain_keys}
+    return keys
+
+
+def _plain_column(m, mid: str) -> tuple[str, str]:
+    """(dataset, physical column) of a field that is one column, else (dataset, field name): a second field of the key
+    column is the key too (semi_additive.prepare finds the key by its column)."""
+    ds, name = mid.split(".", 1)
+    found = [c.name for c in _columns(m.fields[mid]["expression"]["sql"], m.dialect) if c.parent is None]
+    return ds, (found[0] if found else name).casefold()
+
+
 def _check_value_meanings(m) -> None:
+    keys = {_plain_column(m, mid) for mid in _key_members(m)}
     for mid, meanings in _meanings(m).items():
         if _pii(m, mid) != "allow":                                     # CHK-8
             raise _refuse("value_meaning_on_personal_data", member=mid)
-        owner: dict[str, str] = {}
-        for word, stored in meanings.items():                           # CHK-7
-            for value in stored:
-                if owner.setdefault(_word(value), _word(word)) != _word(word):
-                    raise _refuse("value_meaning_repeated", member=mid, words=len(meanings))
-        if any(owner.get(_word(word), _word(word)) != _word(word) for word in meanings):
-            raise _refuse("value_meaning_repeated", member=mid, words=len(meanings))
+        code = value_meaning.problem(meanings)                          # CHK-7, VAL-17 to VAL-19
+        if code is None and (_is_time(m, mid) or m.fields[mid].get("datatype") not in ("String", "Integer")):
+            code = "value_meaning_wrong_type"                           # VAL-20
+        if code is None and _plain_column(m, mid) in keys:
+            code = "value_meaning_on_key"                               # VAL-21
+        if code is not None:
+            raise _refuse(code, member=mid, words=len(meanings))
     groups: dict[str, list[str]] = {}
     for mid, ext in m.field_ext.items():
         if ext["dimension"] is not None and ext["dimension"].shared_dimension_id:
@@ -266,10 +288,10 @@ def check_values(m, run, sample: bool, item, rows) -> list:
         ds, name = mid.split(".", 1)
         cap = m.field_ext[mid]["dimension"].cardinality_cap
         top, limit = rows(run, cap)
-        stored = run(f"SELECT {top}k FROM (SELECT DISTINCT {m.expr(ds, name)} AS k FROM {m.table(ds)}) s "
+        shown = value_meaning.business_sql(m.expr(ds, name), meanings, m.dialect)      # what the questions will show
+        stored = run(f"SELECT {top}k FROM (SELECT DISTINCT {shown} AS k FROM {m.table(ds)}) s "
                      f"WHERE k IS NOT NULL{limit}")
-        known = {_word(v) for values in meanings.values() for v in values}
-        missing = sum(1 for (value,) in stored if _word(str(value)) not in known)
+        missing = sum(1 for (value,) in stored if value not in meanings and value_meaning.match_form(value))
         if missing:
             more = " or more" if len(stored) >= cap else ""
             out.append(item(f"value_without_meaning:{mid}", "ok",

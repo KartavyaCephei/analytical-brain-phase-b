@@ -47,7 +47,7 @@ from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.engine import unit_guard
 from phase_b.engine.bucket_position import align_range, bucket_calendar
 from phase_b.index import policy
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import measure_shapes, value_meaning
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
@@ -222,8 +222,15 @@ class _Build:
                     {"name": "fiscal_year", "interval": "1 year", "offset": offset},
                 ]
             return out
+        meanings = value_meaning.of(self.info, mid)
+        try:
+            sql = value_meaning.business_sql(sql, meanings, self.dialect)
+        except value_meaning.MeaningRefusal as e:       # a version published before the load check
+            self.skipped.append((mid, e.code))
+            return None
         self.kind[mid] = "dimension"
-        return {"name": f["name"], "sql": sql, "type": DTYPE.get(f.get("datatype"), "string")}
+        return {"name": f["name"], "sql": sql,
+                "type": "string" if meanings else DTYPE.get(f.get("datatype"), "string")}
 
 
 def _pk_sql(cols: list[str], dialect: str) -> str:
@@ -497,7 +504,12 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     ir_filters = [f for f in ir.filters if slice_filters or f.member == time_dim]       # its dates are the time range
     filters: list[dict] = []
     for f in [*_default_filters(info, view, {f.member for f in ir.filters}), *ir_filters]:
-        filters.extend(_filter(f, ref(f.member), _is_time_member(info, f.member)))
+        member = ref(f.member)
+        try:
+            f = value_meaning.filter_in_words(value_meaning.of(info, f.member), f)
+        except value_meaning.MeaningRefusal as e:
+            raise UnsupportedIR(e.code, f.member) from None
+        filters.extend(_filter(f, member, _is_time_member(info, f.member)))
     for h in ir.having:             # Cube puts a filter on a measure in HAVING; a stock measure: semi_additive.build
         if info.metric_ext(h.measure).additivity != "semi_additive":
             filters += [{"member": ref(h.measure), "operator": _CUBE_OP[op], "values": [number]}

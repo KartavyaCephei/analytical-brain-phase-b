@@ -13,10 +13,12 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from phase_b.contracts.ir import Compare, Filter, IRv1, TimeRange
+from phase_b.contracts.plan import DistinctValuesRequest
 from phase_b.contracts.s1_ext import CalendarConfig
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.engine.bucket_position import align_range
 from phase_b.index import policy, s2
+from phase_b.s1 import value_meaning
 
 Range = tuple[date, date]
 _MONTHS = {"month": 1, "quarter": 3, "half": 6, "year": 12}
@@ -319,7 +321,23 @@ def _one_calendar(ir: IRv1, cal: CalendarConfig, *, asked: bool) -> IRv1:
     return ir.model_copy(update=update)
 
 
+def _codes_as_text(ir: IRv1, info: policy.ModelInfo) -> IRv1:
+    """A column with value meanings is a text: a number in its filter is looked up as text, so its right is checked."""
+    def text(flist: list[Filter]) -> list[Filter]:
+        return [f.model_copy(update={"values": [str(v) for v in f.values]}) if value_meaning.of(info, f.member) else f
+                for f in flist]
+
+    if not any(value_meaning.of(info, f.member) for _, flist in _filter_lists(ir) for f in flist):
+        return ir
+    update: dict = {"filters": text(ir.filters)}
+    if ir.compare is not None:
+        update["compare"] = ir.compare.model_copy(update={"filter_left": text(ir.compare.filter_left),
+                                                          "filter_right": text(ir.compare.filter_right)})
+    return ir.model_copy(update=update)
+
+
 def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
+    ir = _codes_as_text(ir, policy.get_model(ctx.manifest))
     cal = calendar_of(ctx.settings)
     ext = _view_ext(ctx, ir.view)
     tz = effective_timezone(ext.timezone, ctx.user.timezone, cal.timezone)
@@ -353,7 +371,9 @@ def _resolve_one(member: str, given: str, ctx: LoadedContext, conn, live) -> Val
                                  tenant_id=ctx.tenant_id, version=ctx.model_version)
     except s2.LookupRefused as e:
         return ValueItem(given, "refused", given, [], e.code)
-    q = s2.normalize(given)
+    word = s2.word_of(policy.get_model(ctx.manifest), ctx.user, member, given, conn=conn, tenant_id=ctx.tenant_id,
+                      version=ctx.model_version)
+    q = s2.normalize(given if word is None else word)
     exact = [v for v in found if s2.normalize(v) == q]
     if len(exact) == 1:
         return ValueItem(given, "ok", exact[0])
@@ -368,6 +388,20 @@ def _filter_lists(ir: IRv1) -> list[tuple[str, list[Filter]]]:
         lists += [("compare.filter_left", ir.compare.filter_left),
                   ("compare.filter_right", ir.compare.filter_right)]
     return lists
+
+
+def without_hidden_codes(req: DistinctValuesRequest, ctx: LoadedContext, *, conn) -> DistinctValuesRequest:
+    """The filters of a value list do not go through `resolve_values`. A stored code that the user may not see is left
+    out of its list: like a value that does not exist, it matches no row (VAL-23)."""
+    info = policy.get_model(ctx.manifest)
+
+    def hidden(f: Filter, v) -> bool:
+        return s2.word_of(info, ctx.user, f.member, str(v), conn=conn, tenant_id=ctx.tenant_id,
+                          version=ctx.model_version) is None
+
+    filters = [f.model_copy(update={"values": [v for v in f.values if not hidden(f, v)]})
+               if f.op in ("eq", "neq", "in", "not_in") and value_meaning.of(info, f.member) else f for f in req.filters]
+    return req.model_copy(update={"filters": filters}) if filters else req
 
 
 def resolve_values(ir: IRv1, ctx: LoadedContext, *, conn, live) -> list[ValueResolution]:

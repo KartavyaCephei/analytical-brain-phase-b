@@ -27,7 +27,7 @@ from phase_b.contracts.s1_ext import (
     CalculatedRule, DatasetExt, DimensionExt, FieldExt, GlossaryTerm, LevelList, MeasureExt, TenantExt, TimeDimExt,
     ViewSpec,
 )
-from phase_b.s1 import item_checks, measure_shapes
+from phase_b.s1 import item_checks, measure_shapes, value_meaning
 from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
 from phase_b.s1.ossie import VENDOR_NAME, validate_ossie
 from phase_b.s1.fabric_runner import FabricError
@@ -178,6 +178,17 @@ class _Model:
                 mid = f"{name}.{met['name']}"
                 self.metrics[mid] = met
                 self.metric_ext[mid] = _parse(MeasureExt, _ext(met, mid), mid)
+        self._default_filters_in_words()
+
+    def _default_filters_in_words(self) -> None:
+        """VAL-12, VAL-13: an area filter may hold stored values. Everybody who reads the parsed filter gets the words,
+        so B6, the texts and a follow-up see one and the same filter. The document is not changed."""
+        for view in self.views:
+            for df in view.ext.default_filters:
+                ext = self.field_ext.get(df.filter.member)
+                dim = ext["dimension"] if ext is not None and ext["time"] is None else None
+                if dim is not None and df.filter.op not in value_meaning.ORDER_OPS:     # an order is refused at the question
+                    df.filter = value_meaning.filter_in_words(dim.dirty_value_map, df.filter)
 
     def _document_shape(self) -> None:
         """Duplicate names, string sources and expressions without `sql`."""

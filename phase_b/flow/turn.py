@@ -595,7 +595,8 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
         return routes.explain(t.ctx, sq.explain_members, sub_question_id=sq.sub_question_id,
                               question_span=sq.question_span), []
     if sq.route == "distinct_values":
-        res = await t.db(routes.distinct_values, t.ctx, sq.distinct_values, t.distinct,
+        asked = await t.db(lambda conn: b6_resolve.without_hidden_codes(sq.distinct_values, t.ctx, conn=conn))
+        res = await t.db(routes.distinct_values, t.ctx, asked, t.distinct,
                          sub_question_id=sq.sub_question_id, question_span=sq.question_span)
         return res.card, ([res.run] if res.run is not None else [])
     return _status_card(sq, "not_covered", "deferred_feature", f"deferred_feature:{sq.route}"), []

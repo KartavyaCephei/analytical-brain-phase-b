@@ -33,6 +33,7 @@ from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
 from phase_b.gateway.gateway import Gateway, GatewayContext
 from phase_b.gateway.guard import GatewayRefusal
 from phase_b.index import policy
+from phase_b.s1 import value_meaning
 from phase_b.s1.errors import LoaderRefusal
 
 _DIALECT = {"postgres": "postgres", "mssql": "tsql"}
@@ -126,7 +127,8 @@ class CubeEngine:
         except translate.SchemaDrift as e:
             raise EngineRefusal("schema_drift", e.code, e.member) from None
         except translate.TranslateError as e:
-            raise EngineRefusal("error", e.code, e.member) from None
+            status: Status = "not_covered" if e.code == value_meaning.ORDER_CODE else "error"      # VAL-16
+            raise EngineRefusal(status, e.code, e.member) from None
         if guard is not None:
             hidden = dict.fromkeys(f"{ir.view}.{unit_guard.view_name(g.dataset, g.column, p)}"
                                    for g in guard.columns for p in unit_guard.PARTS)

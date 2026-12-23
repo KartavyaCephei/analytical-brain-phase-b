@@ -18,6 +18,7 @@ from phase_b.engine import capabilities
 from phase_b.flow import b4_ambiguity, benchmarks
 from phase_b.flow.naming import display_name
 from phase_b.index import policy, s2
+from phase_b.s1 import value_meaning
 from phase_b.s1.item_checks import _word
 
 GENERAL = "deferred_feature"
@@ -184,6 +185,15 @@ def _meaning(info, sq, **_):
         if ext is not None and ext.dirty_value_map:
             yield [mid], (f"{display_name(info, mid)} has business words for its stored values. "
                           "A question that uses it is not supported yet.")
+
+
+def word_order(info, sq: PlannedSubQuestion) -> Refused | None:
+    """VAL-16: "more than" and the like on a column whose values are business words."""
+    filters = [f for ir in sq.query_plans for f in _all_filters(ir)]
+    filters += sq.distinct_values.filters if sq.distinct_values is not None else []
+    if any(f.op in value_meaning.ORDER_OPS and value_meaning.of(info, f.member) for f in filters):
+        return Refused(value_meaning.ORDER_CODE, capabilities.user_text(value_meaning.ORDER_CODE))
+    return None
 
 
 def _benchmark(info, sq, *, plans, question, spans):

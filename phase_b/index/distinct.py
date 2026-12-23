@@ -22,6 +22,7 @@ from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.routes import Predicates
 from phase_b.gateway.gateway import Gateway, GatewayContext
 from phase_b.index import policy
+from phase_b.s1 import value_meaning
 
 
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
@@ -90,11 +91,17 @@ class GatewayDistinctSource:
         self._dialect = dialect
 
     def _expression(self, member: str, dataset: str) -> str:
+        """The stored value: the only one that a right may be checked on (VAL-9)."""
         if not self._info.is_field(member):
             raise ValueError("unknown distinct-values field")
         if self._info.dataset_of(member) != dataset:
             raise ValueError("distinct-values cross-dataset filter is unsupported")
         return self._info.expr(member)
+
+    def _word_expression(self, member: str, dataset: str) -> str:
+        """What the user sees and filters on: the business word where the column has value meanings."""
+        return value_meaning.business_sql(self._expression(member, dataset), value_meaning.of(self._info, member),
+                                          self._dialect)
 
     def _query(self, *, user: UserContext, view: str, dimension: str,
                filters: list[Filter], predicates: Predicates, limit: int) -> tuple[str, list]:
@@ -110,11 +117,12 @@ class GatewayDistinctSource:
         if dimension not in info.view_members(view):
             raise ValueError("distinct-values dimension is not in the view")
         dataset = info.dataset_of(dimension)
-        expression = self._expression(dimension, dataset)
+        expression = self._word_expression(dimension, dataset)
         marker = "?" if self._dialect == "tsql" else "%s"
         clauses, params = [], []
         for f in filters:
-            sql, bound = _filter_sql(self._expression(f.member, dataset), f, marker, self._dialect)
+            f = value_meaning.filter_in_words(value_meaning.of(info, f.member), f)
+            sql, bound = _filter_sql(self._word_expression(f.member, dataset), f, marker, self._dialect)
             clauses.append(f"({sql})")
             params.extend(bound)
         if predicates is not None:

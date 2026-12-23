@@ -653,6 +653,7 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
             return ValidateResult("clarify")
         if sq.route in WAREHOUSE_ROUTES:
             gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans) or \
+                b7_gates.word_order(info, sq) or \
                 b7_gates.benchmark_use(info, ctx.user, sq, question=question, spans=spans)
             if gate is not None:
                 return _gate_result(gate)
