@@ -81,6 +81,8 @@ import {
 } from "./model";
 import { AnswerPlot, Flow, Line, Drivers, Fan } from "./plots";
 import "./questions.css";
+import { CaseList, CaseScreen } from "./states/CaseScreen";
+import { caseHash } from "./states/cases";
 
 const screens: { page: Page; title: string; Icon: LucideIcon }[] = [
   { page: "home", title: "Daily brief", Icon: House },
@@ -957,6 +959,7 @@ function Workspace({ workspace }: { workspace: string }) {
   }
   const [path, change] = useState(location.hash);
   const [, key] = path.slice(1).split("/");
+  const caseId = path.startsWith("#case/") ? (key ?? "") : null;
   const page =
     pages.find((x) => x === required(path.slice(1).split("/")[0])) ?? "ask";
   const [threads, store] = useStored("threads", initial),
@@ -2464,21 +2467,29 @@ function Workspace({ workspace }: { workspace: string }) {
           ) : modal === "history" ? (
             history(true)
           ) : modal === "screens" ? (
-            <div className="grid sm:grid-cols-2 gap-3">
-              {screens.map(({ page: p, title: name, Icon }) => (
-                <button
-                  className="row hover:bg-subtle border border-border p-3 rounded-xl text-left"
-                  key={p}
-                  onClick={() => {
-                    go(p);
-                  }}
-                >
-                  <Icon size={17} />
-                  {name}
-                  <ArrowUpRight className="ml-auto" size={15} />
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {screens.map(({ page: p, title: name, Icon }) => (
+                  <button
+                    className="row hover:bg-subtle border border-border p-3 rounded-xl text-left"
+                    key={p}
+                    onClick={() => {
+                      go(p);
+                    }}
+                  >
+                    <Icon size={17} />
+                    {name}
+                    <ArrowUpRight className="ml-auto" size={15} />
+                  </button>
+                ))}
+              </div>
+              <CaseList
+                open={(id) => {
+                  location.assign(caseHash(id));
+                  pop("");
+                }}
+              />
+            </>
           ) : modal === "new" ? (
             <form
               className="space-y-4"
@@ -2909,7 +2920,7 @@ function Workspace({ workspace }: { workspace: string }) {
                 key={p}
                 className={
                   "row shrink-0 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-subtle " +
-                  (page === p || covers.includes(page)
+                  (caseId === null && (page === p || covers.includes(page))
                     ? "bg-brand-soft text-brand"
                     : "text-muted")
                 }
@@ -2991,7 +3002,9 @@ function Workspace({ workspace }: { workspace: string }) {
           </div>
         </div>
         <div className="pb-6">
-          {page === "home" || page === "markets" || page === "alerts" ? (
+          {caseId !== null ? (
+            <CaseScreen key={caseId} id={caseId} />
+          ) : page === "home" || page === "markets" || page === "alerts" ? (
             home()
           ) : page === "ask" || busy || answering ? (
             <div className="mx-auto grid max-w-[1240px] grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)] lg:gap-10">

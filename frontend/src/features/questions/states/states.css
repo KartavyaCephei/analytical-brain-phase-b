@@ -1,0 +1,52 @@
+/* Dark style of the preview case screens. It only swaps the design tokens. */
+html[data-case-theme="dark"] {
+  color-scheme: dark;
+  --color-page: #0f171c;
+  --color-surface: #17222a;
+  --color-white: #17222a;
+  --color-black: #ffffff;
+  --color-subtle: #202e38;
+  --color-hover: #2a3b47;
+  --color-border: #324551;
+  --color-border-strong: #48606f;
+  --color-neutral-100: #2a3b47;
+  --color-neutral-300: #48606f;
+  --color-neutral-500: #7d95a3;
+  --color-text: #e8f0f4;
+  --color-text-2: #cbd9e1;
+  --color-muted: #a3b7c3;
+  --color-faint: #93a8b5;
+  --color-brand: #8cc4ea;
+  --color-brand-hover: #add6f2;
+  --color-brand-soft: #1f3a4d;
+  --color-brand-text: #9fd0f0;
+  --color-terracotta: #8cc4ea;
+  --color-ink: #e8f0f4;
+  --color-slate: #7d9bb0;
+  --color-sand: #7a623a;
+  --color-ok: #9fce93;
+  --color-ok-bg: #1d2e1b;
+  --color-ok-border: #3d5a37;
+  --color-warn: #edbd72;
+  --color-warn-bg: #352a17;
+  --color-warn-border: #6b5429;
+  --color-info: #b0c1e6;
+  --color-info-bg: #1f2940;
+  --color-info-border: #3f4f74;
+  --color-err: #f3a398;
+  --color-err-bg: #3a201d;
+  --color-err-border: #743d35;
+}
+html[data-case-theme="dark"] .qa-workspace .copy {
+  color: var(--color-text-2);
+}
+/* The sheet behind a dialog must darken, not take the light brand colour. */
+html[data-case-theme="dark"] .qa-workspace > .fixed.inset-0 {
+  background-color: rgb(0 0 0 / 0.6);
+}
+/* Phones: less space between columns, so that four columns fit. */
+@media (width < 640px) {
+  .qa-workspace .case-table :is(th, td) {
+    padding-inline: 0.375rem;
+  }
+}
