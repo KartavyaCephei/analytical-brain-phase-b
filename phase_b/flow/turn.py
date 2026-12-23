@@ -601,6 +601,17 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
     return _status_card(sq, "not_covered", "deferred_feature", f"deferred_feature:{sq.route}"), []
 
 
+async def _lookup_failed(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], clarify_base: IRv1 | None,
+                         e: s2.LookupFailed) -> AnswerCard:
+    """The values of a filter could not be read: the error card of a failed query, never "no value". B7 comes first, as
+    on every B6 error path."""
+    refused = _refusal(sq, await _validate(t, sq.model_copy(update={"query_plans": irs}), clarify_base))
+    if refused is not None:
+        return refused
+    await t.span("b6_lookup_failed", sub_question_id=sq.sub_question_id, error_code=e.code)
+    return _status_card(sq, "error")
+
+
 async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | None,
                      detect: bool) -> tuple[AnswerCard, list[QueryRun]]:
     # ---- the dates of the measures, before B6
@@ -624,7 +635,10 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         return _status_card(sq, "error"), []
     irs = [r.ir for r in resolved]
     # ---- B6 filter values: S2 or the live lookup (deny rules applied, counted in the turn); never an unresolved value
-    outs = [_apply_values(ir, res) for ir, res in zip(irs, await t.db(_resolve_all, t.live, t.ctx, irs))]
+    try:
+        outs = [_apply_values(ir, res) for ir, res in zip(irs, await t.db(_resolve_all, t.live, t.ctx, irs))]
+    except s2.LookupFailed as e:
+        return await _lookup_failed(t, sq, irs, clarify_base, e), []
     if any(o.kind == "refused" for o in outs):
         refused = _refusal(sq, await _validate(t, sq.model_copy(update={"query_plans": irs}), clarify_base))
         if refused is not None:
@@ -658,7 +672,10 @@ async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | N
         options, question = clar.options, Q_VALUE_AMBIGUOUS
     # ---- the 4b detectors (one plan, no combine)
     if detect and options is None and len(irs) == 1 and sq.combine is None:
-        ir, options, question = await t.db(_detect, t.live, t.ctx, sq, dataclasses.replace(resolved[0], ir=irs[0]))
+        try:
+            ir, options, question = await t.db(_detect, t.live, t.ctx, sq, dataclasses.replace(resolved[0], ir=irs[0]))
+        except s2.LookupFailed as e:
+            return await _lookup_failed(t, sq, irs, clarify_base, e), []
         irs = [ir]
     final = sq.model_copy(update={"query_plans": irs})
     # ---- B7 on the final IRs (also when a detector asks: a refused IR is never paused)

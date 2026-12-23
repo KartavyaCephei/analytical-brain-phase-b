@@ -174,7 +174,7 @@ def harness(monkeypatch):
         return SimpleNamespace(user_id=token, tenant_id="tenant_synthetic", policy_hash="policy_synthetic")
 
     async def load(deps, user, session_id):
-        return SimpleNamespace(user=user, tenant_id=user.tenant_id, model_version=1)
+        return SimpleNamespace(user=user, tenant_id=user.tenant_id, model_version=1, manifest=None)
 
     async def plan(t, text, timings, **kwargs):
         return SimpleNamespace(status="ok", plan=plans[t.ctx.user.user_id], llm=None), None
@@ -205,6 +205,8 @@ def harness(monkeypatch):
     monkeypatch.setattr(turn, "_validate", validate)
     monkeypatch.setattr(turn, "_db", db)
     monkeypatch.setattr(turn, "gateway_context", lambda ctx, tid: SimpleNamespace(turn_id=tid))
+    monkeypatch.setattr(turn.policy, "get_model", lambda manifest: None)         # the fake context has no model
+    monkeypatch.setattr(turn.dates, "split", lambda info, sq: sq)
     monkeypatch.setattr(turn.b6_resolve, "resolve_ir", lambda query, ctx, **kw: Resolved(query))
     monkeypatch.setattr(turn, "_resolve_all", lambda conn, live, ctx, queries: [[] for _ in queries])
     monkeypatch.setattr(turn, "_detect", lambda conn, live, ctx, sq, resolved: (resolved.ir, None, None))

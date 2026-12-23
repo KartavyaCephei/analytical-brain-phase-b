@@ -104,7 +104,7 @@ def make_tools(connect_fn: Callable[[], psycopg.Connection], ctx: LoadedContext,
             values = with_conn(lambda conn: s2.lookup_values(
                 dim, term[:LIMITS.tool_term_max_chars], info, user, live, conn=conn,
                 tenant_id=tenant, version=version, limit=LIMITS.live_lookup_limit))
-        except s2.LookupRefused as e:
+        except (s2.LookupRefused, s2.LookupFailed) as e:
             return {"error": e.code}
         return {"values": list(values)}
 
