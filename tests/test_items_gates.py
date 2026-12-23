@@ -14,7 +14,8 @@ from phase_b.contracts.plan import ClarifyOption, DistinctValuesRequest, NotCove
 from phase_b.engine import capabilities as cap
 from phase_b.flow import b6_resolve
 from phase_b.flow import b7_validate as b7
-from phase_b.flow import turn
+from phase_b.flow import dates, turn
+from phase_b.index import policy
 from tests.fixtures import helpers as h
 from tests.fixtures import world4b_validate as w
 
@@ -124,33 +125,53 @@ def _refused(result, code: str) -> None:
 
 
 # ================================================================ GAT-1: the date of a measure
+def _split(doc: dict, name: str, sq, role: str | None = None):
+    """The dates of the card (flow/dates.split, before B6): since SRP-49 the date is no gate of B7."""
+    ctx = w.ctx_of(doc, role or w.W[name].all_rows_role)
+    return dates.split(policy.get_model(doc), ctx.user, sq)
+
+
+def _dated_by(doc: dict, name: str, sq) -> str | None:
+    """The date of the one plan of a card that runs."""
+    assert _split(doc, name, sq) is sq and _validate(doc, name, sq).status == "ok"
+    return dates.of_plan(policy.get_model(doc), sq.query_plans[0])[0]
+
+
 @pytest.mark.parametrize("plan", [
     lambda n: {"time": MONTH},
     lambda n: {"time_grain": "month"},
     lambda n: {"compare": Compare(kind="previous_period")},
     lambda n: {"time": MONTH.model_copy(update={"time_dim": _default_date(n)})},
+], ids=["period", "grain", "comparison", "named_default_date"])
+def test_the_declared_date_of_a_measure_is_used(name, plan):
+    """SRP-40 SRP-42 SRP-49."""
+    assert _dated_by(_date_doc(name), name, _card(name, **plan(name))) == _alt(name)
+
+
+@pytest.mark.parametrize("plan", [
     lambda n: {"measures": [w.W[n].measure_2], "time": MONTH,
                "rank": Rank(by=w.W[n].measure, n=3), "dimensions": [w.W[n].dim]},
     lambda n: {"measures": [w.W[n].measure_2], "time": MONTH,
                "having": [Having(measure=w.W[n].measure, op="gt", values=[1])]},
-], ids=["period", "grain", "comparison", "named_default_date", "rank_by", "having"])
-def test_another_date_than_the_declared_one_is_refused(name, plan):
-    """GAT-1 REL-5 (refused until built)."""
-    _refused(_validate(_date_doc(name), name, _card(name, **plan(name))), DATE_CODE)
+], ids=["rank_by", "having"])
+def test_two_dates_under_a_rank_or_a_having_are_refused(name, plan):
+    """SRP-45."""
+    refused = _split(_date_doc(name), name, _card(name, **plan(name)))
+    assert refused.code == DATE_CODE and "use different dates" in refused.text
 
 
-def test_a_period_from_a_default_of_the_area_is_refused(name):
-    """GAT-1."""
+def test_a_period_from_a_default_of_the_area_uses_the_declared_date(name):
+    """SRP-40."""
     doc = _date_doc(name)
     h.views(doc)[0]["ext"]["default_time_range"] = {"kind": "relative", "unit": "month", "n": 1,
                                                     "anchor": "completed"}
-    _refused(_validate(doc, name, _card(name)), DATE_CODE)
+    assert _dated_by(doc, name, _card(name)) == _alt(name)
 
 
-def test_the_date_gate_covers_the_why_route(name):
-    """GAT-1."""
+def test_why_by_another_date_is_refused(name):
+    """SRP-46."""
     sq = w.card(route="why", plans=[_ir(name, time=MONTH)])
-    _refused(_validate(_date_doc(name), name, sq), DATE_CODE)
+    assert _split(_date_doc(name), name, sq).code == DATE_CODE
 
 
 @pytest.mark.parametrize("plan", [
@@ -176,11 +197,11 @@ def test_the_declared_date_that_is_the_default_date_runs(name):
 
 @pytest.mark.parametrize("time", [None, "all_time"])
 def test_a_filter_on_another_date_column_is_a_period(name, time):
-    """GAT-1."""
+    """SRP-48: without a period, a filter on another date would be the period of the question."""
     kw = {"filters": [Filter(member=_default_date(name), op="gte", values=["2025-01-01"])]}
     if time:
         kw["time"] = TimeRange(kind="all_time", time_dim=_default_date(name))
-    _refused(_validate(_date_doc(name), name, _card(name, **kw)), DATE_CODE)
+    assert _split(_date_doc(name), name, _card(name, **kw)).code == DATE_CODE
 
 
 def test_no_period_at_all_runs():
@@ -189,9 +210,10 @@ def test_no_period_at_all_runs():
 
 
 def test_the_date_is_named_by_its_business_name(name):
-    """GAT-1."""
-    r = _validate(_date_doc(name), name, _card(name, time=MONTH))
-    assert "delivery date" in r.detail.casefold()
+    """SRP-43."""
+    sq = _card(name, time=MONTH)
+    [note] = dates.of_plan(policy.get_model(_date_doc(name)), sq.query_plans[0])[1]
+    assert "delivery date" in note.casefold()
 
 
 # ================================================================ GAT-2: calculated rules
@@ -374,7 +396,7 @@ def test_a_model_without_declarations_runs_as_before(name):
 def test_every_declaration_that_is_not_built_refuses(name):
     """GEN-5 GEN-3."""
     codes = {c for c in cap.DECLARATIONS.values() if c is not None}
-    assert set(GATE_CODES) <= codes <= set(GATES)
+    assert set(GATE_CODES) - {DATE_CODE} <= codes <= set(GATES) - {DATE_CODE}     # SRP-49: the date is built
     for code in codes:
         build, card, question = GATES[code]
         _refused(_validate(build(name), name, card(name), question), code)
@@ -412,7 +434,11 @@ def test_a_refusal_never_names_what_the_user_may_not_see(name, code, hidden, sec
     if code == DATE_CODE:
         _add_date(plain, name)
     assert _validate(plain, name, card(name), question, _blocking(plain, hidden(name))).status == "ok"
-    r = _validate(doc, name, card(name), question, role)
+    if code == DATE_CODE:          # SRP-47: the refusal is made by dates.split, shown after the check of B7
+        assert _validate(doc, name, card(name), question, role).status == "ok"
+        r = b7._gate_result(_split(doc, name, card(name), role))
+    else:
+        r = _validate(doc, name, card(name), question, role)
     assert (r.status, r.code) == ("not_covered", "deferred_feature"), r
     refused = turn._refusal(card(name), r)
     assert (refused.not_covered_reason, refused.not_covered_detail) == ("deferred_feature", "deferred_feature")

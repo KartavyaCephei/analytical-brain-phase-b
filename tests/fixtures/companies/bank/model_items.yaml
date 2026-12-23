@@ -219,7 +219,7 @@ nonportable_extensions:
   data:
     tenant:
       locale: {babel_locale: de_DE, decimal_places: 2, currency_symbol: "EUR", currency_placement: suffix}
-      calendar: {type: gregorian, fiscal_year_start_month: 1, timezone: Europe/Berlin}
+      calendar: {type: gregorian, fiscal_year_start_month: 1, fiscal_year_label: end_year, week_start: mon, timezone: Europe/Berlin}
       warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
       default_view: deposits
       roles:

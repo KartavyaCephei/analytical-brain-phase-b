@@ -51,11 +51,18 @@ def _definition(info: policy.ModelInfo, member_id: str, user) -> dict:
         for m in info.view_members(view):
             if info.kinds.get(m) in _DIM_KINDS and view in mviews.get(m, []) and m not in dims:
                 dims.append(m)
-    return {"name": member_id,
-            "description": ent.get("description") or None,
-            "unit": getattr(ext, "unit", None),
-            "additivity": getattr(ext, "additivity", None),
-            "dimensions": dims}
+    out = {"name": member_id,
+           "description": ent.get("description") or None,
+           "unit": getattr(ext, "unit", None),
+           "additivity": getattr(ext, "additivity", None),
+           "dimensions": dims}
+    if info.kinds.get(member_id) == "measure":          # each key only when it is set (SRP-22)
+        table = info._m.ds_ext.get(info.dataset_of(member_id))
+        lines = {"when_to_use": getattr(table, "when_to_use", None),
+                 "row_meaning": getattr(table, "row_meaning", None),
+                 "rules": list(getattr(ext, "rules", None) or [])}
+        out.update({k: v for k, v in lines.items() if v})
+    return out
 
 
 # public name for other flow modules (the routes); `_definition` stays for existing callers

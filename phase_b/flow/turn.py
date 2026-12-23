@@ -604,7 +604,7 @@ async def _card_pipeline(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1
 async def _data_card(t: _Turn, sq: PlannedSubQuestion, *, clarify_base: IRv1 | None,
                      detect: bool) -> tuple[AnswerCard, list[QueryRun]]:
     # ---- the dates of the measures, before B6
-    split = dates.split(policy.get_model(t.ctx.manifest), sq)
+    split = dates.split(policy.get_model(t.ctx.manifest), t.ctx.user, sq)
     if isinstance(split, b7_gates.Refused):
         # B7 first on the given plan, as on the B6 error path below
         refused = _refusal(sq, await _validate(t, sq, clarify_base))

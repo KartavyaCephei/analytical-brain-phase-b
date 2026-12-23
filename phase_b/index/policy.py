@@ -36,6 +36,8 @@ class ModelInfo:
         self.tenant = m.tenant
         self.views = {v.name: v for v in m.views}
         self.rules = m.rules                     # calculated rules (item 19)
+        self.glossary = m.glossary               # item 3
+        self.levels = m.levels                   # item 7
         self.roles = {r.name: r for r in m.tenant.roles}
         lineage = Lineage(m)
         self.blocks = {r.name: lineage.expand(r.column_blocks) for r in m.tenant.roles}
@@ -97,6 +99,23 @@ class ModelInfo:
 
     def dataset_of(self, member_id: str) -> str:
         return member_id.split(".", 1)[0]
+
+    # --- glossary and levels ---
+    def glossary_names(self, member_id: str) -> list[str]:
+        """The term and the other words of every glossary term that links this member (SRP-30)."""
+        return list(dict.fromkeys(w for t in self.glossary if member_id in t.linked
+                                  for w in (t.term, *t.other_words)))
+
+    def visible_terms(self, user: UserContext) -> list:
+        """A term without links, or with at least one linked member that the user may see."""
+        seen = member_views(self, user)
+        return [t for t in self.glossary if not t.linked or any(m in seen for m in t.linked)]
+
+    def visible_levels(self, user: UserContext) -> list[tuple[str, list[str]]]:
+        """(name, the members the user may see, top first) of every level list with at least two of them."""
+        seen = member_views(self, user)
+        lists = ((x.name, [m for m in x.members if m in seen]) for x in self.levels)
+        return [(name, members) for name, members in lists if len(members) > 1]
 
     # --- helpers for S2 ---
     def table(self, ds: str) -> str:
