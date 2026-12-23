@@ -30,7 +30,7 @@ from tests.test_items_gates import _bench_doc, _blocking, _card, _entity, _ir, _
 from tests.test_v1_b4_lookup_units import _dummy_ctx
 from tests.test_v1_engine import FakeProcess
 
-RULE_CODE, BENCH_CODE = "calculated_rule_not_supported", "benchmark_not_supported"
+BENCH_CODE = "benchmark_not_supported"
 ACTIVE = [RuleUse(name="active customers")]
 MD, EK, STOCK = "flows_b.measure_d", "flows_b.entity_key", "snap_b.measure_h"
 YEAR = TimeRange(kind="absolute", start=date(2024, 1, 1), end=date(2025, 1, 1))
@@ -106,8 +106,12 @@ def test_the_new_fields_hold_names_only():
     {"op": "set_benchmark", "benchmark": BenchmarkUse(asked="target")},
 ], ids=lambda f: f["op"])
 def test_the_new_follow_up_edits(fields):
-    """SHR-3. The edits load; until they are built, an earlier answer cannot be changed with them."""
+    """SHR-3. The edits load. A rule can be set (SHR-7); a rule that is not there cannot be removed; the edit of a
+    benchmark is refused until it is built."""
     edit = FollowUpEdit(**fields)
+    if edit.op == "set_rule":
+        assert followup.apply_edits(IRv1(view="view_b", measures=[MD]), [edit]).rules == [edit.rule]
+        return
     with pytest.raises(followup.EditRefused):
         followup.apply_edits(IRv1(view="view_b", measures=[MD]), [edit])
 
@@ -135,7 +139,7 @@ def test_the_rows_of_the_table():
 
 
 @pytest.mark.parametrize("part, code", [
-    (dict(rules=ACTIVE), RULE_CODE), (dict(benchmark=BenchmarkUse()), BENCH_CODE),
+    (dict(rules=ACTIVE), "deferred_feature"), (dict(benchmark=BenchmarkUse()), BENCH_CODE),
     (dict(rules=ACTIVE * 2), "rule_only_one"),
 ], ids=["rule", "benchmark", "two_rules"])
 def test_the_engine_never_drops_a_rule_or_a_benchmark(part, code):
@@ -180,18 +184,19 @@ def test_the_planner_prompt_does_not_change_until_the_parts_are_built():
 
 # ================================================================ B7: refused with the present codes
 @pytest.mark.parametrize("written", ["active customers", "Active  CUSTOMERS "])
-def test_a_plan_with_a_rule_is_refused(name, written):
-    """SHR-2 SHR-6 GEN-3. The text of the question does not name the rule."""
+def test_a_plan_with_a_rule_passes(name, written):
+    """SHR-2 SHR-6: rules are built. The text of the question does not name the rule."""
     r = _validate(_rule_doc(name), name, _card(name, rules=[RuleUse(name=written)]))
-    assert (r.status, r.code) == ("not_covered", RULE_CODE) and '"active customers"' in r.notice
+    assert (r.status, r.code) == ("ok", None)
 
 
 def test_a_measure_with_the_words_of_the_rule_does_not_hide_the_field(name):
-    """SHR-2: the exception of GAT-2 is for the text of the question only."""
+    """SHR-2: the exception of GAT-2 is for the text of the question only; a rule in the plan is always checked."""
     doc_ = _rule_doc(name)
     ds, met = w.W[name].measure.split(".")
     w.h.metric(doc_, ds, met)["display_name"] = "Active customers"
-    assert _validate(doc_, name, _card(name, rules=ACTIVE)).code == RULE_CODE
+    role = _blocking(doc_, _entity(name))
+    assert _validate(doc_, name, _card(name, rules=ACTIVE), role=role).code == "deferred_feature"
 
 
 def test_an_unknown_and_a_hidden_rule_give_the_same_answer(name):

@@ -23,7 +23,7 @@ import sqlglot
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
-from phase_b.engine import deferred, rls, semi_additive, unit_guard
+from phase_b.engine import calculated_rules, deferred, rls, semi_additive, unit_guard
 from phase_b.engine.base import CompiledQuery, EngineResult, Status
 from phase_b.engine.cube import translate
 from phase_b.engine.cube.bind import gateway_form
@@ -41,9 +41,9 @@ _DIALECT = {"postgres": "postgres", "mssql": "tsql"}
 class EngineRefusal(Exception):
     """A query that must not run. `status` is the EngineResult status; `code` is stable."""
 
-    def __init__(self, status: Status, code: str, detail: str | None = None):
+    def __init__(self, status: Status, code: str, detail: str | None = None, *, notice: str | None = None):
         super().__init__(f"{status}: {code} {detail or ''}".strip())
-        self.status, self.code, self.detail = status, code, detail
+        self.status, self.code, self.detail, self.notice = status, code, detail, notice
 
 
 class LoopGateways:
@@ -120,6 +120,20 @@ class CubeEngine:
         if ir.rank is not None and policy.get_model(manifest).kinds.get(ir.rank.by, "measure") != "measure":
             raise EngineRefusal("error", "rank_by_unknown", ir.rank.by)
         ir = _with_rank(ir)
+        if ir.rules:
+            return self._compile_rule(ir, manifest, user, ctx, slice_filters, today, guard)
+        query = self._query(ir, manifest, user, slice_filters, today, guard)
+        try:
+            prepared = semi_additive.prepare(ir, manifest, query, self.dialect)
+        except semi_additive.SemiRefusal as e:
+            raise EngineRefusal("error", e.code, e.detail) from None
+        query, plan = prepared if prepared is not None else (query, None)
+        cq = self._compile(query, ir.view, user, ctx, plan)
+        return cq if guard is None else dataclasses.replace(cq, guard=guard)
+
+    def _query(self, ir: IRv1, manifest: dict, user: UserContext, slice_filters: bool, today,
+               guard: unit_guard.GuardPlan | None) -> dict:
+        """The Cube query of one IR, with the hidden columns of its guard."""
         try:
             query = translate.ir_to_cube_query(ir, manifest, today=today, slice_filters=slice_filters,
                                                timezone=user.timezone, dialect=self.dialect)
@@ -131,13 +145,26 @@ class CubeEngine:
             hidden = dict.fromkeys(f"{ir.view}.{unit_guard.view_name(g.dataset, g.column, p)}"
                                    for g in guard.columns for p in unit_guard.PARTS)
             query = {**query, "measures": [*query["measures"], *hidden]}
+        return query
+
+    def _compile_rule(self, ir: IRv1, manifest: dict, user: UserContext, ctx: GatewayContext, slice_filters: bool, today,
+                      guard: unit_guard.GuardPlan | None) -> CompiledQuery:
+        """A question with a calculated rule: two Cube queries, each with the row rights, in one outer query. SEC-3 reads
+        the final text. `cube_sql` stays empty: a caller that joins it would lose the rule."""
         try:
-            prepared = semi_additive.prepare(ir, manifest, query, self.dialect)
-        except semi_additive.SemiRefusal as e:
-            raise EngineRefusal("error", e.code, e.detail) from None
-        query, plan = prepared if prepared is not None else (query, None)
-        cq = self._compile(query, ir.view, user, ctx, plan)
-        return cq if guard is None else dataclasses.replace(cq, guard=guard)
+            plan = calculated_rules.prepare(ir, manifest, user, today=today, dialect=self.dialect)
+            parts = []
+            for side, own_guard, keep in ((plan.rule_ir, plan.rule_guard, True), (plan.ask_ir, guard, slice_filters)):
+                code = deferred.single_view_code(side, manifest, self.dialect)
+                if code is not None:
+                    raise EngineRefusal("not_covered", code)
+                query = self._query(side, manifest, user, keep, today, own_guard)
+                parts.append(self._send({**query, "order": [], "limit": LIMITS.rule_inner_cap}, ir.view, user, ctx))
+            text, params, cols, meta = calculated_rules.build(parts[0], parts[1], self.dialect, plan, guard)
+        except calculated_rules.RuleRefusal as e:
+            raise EngineRefusal(e.status, e.code, notice=e.text) from None
+        sql, params = self._checked(text, params, ir.view, user, ctx)
+        return CompiledQuery(sql, params, self.dialect, [ir.view], cols, rule=meta, guard=guard)
 
     def guard_plan(self, ir: IRv1, user: UserContext, ctx: GatewayContext) -> unit_guard.GuardPlan | None:
         """The currency / unit guard of one IR, or None when no selected measure has a guard column."""
@@ -157,19 +184,7 @@ class CubeEngine:
 
     def _compile(self, query: dict, view: str, user: UserContext, ctx: GatewayContext,
                  plan: semi_additive.Plan | None = None) -> CompiledQuery:
-        manifest = self._manifest(ctx, user)
-        try:
-            sc = rls.security_context(manifest, user, [view], ctx.tenant_id, ctx.model_version)
-            policies = rls.view_policies(manifest, user, view, ctx.tenant_id)
-        except rls.RlsRefusal as e:
-            raise EngineRefusal("policy_denied", e.code) from None
-        try:
-            compiled = self.client.sql(query, self._proc.token(sc))
-        except CubeCompileError as e:
-            status: Status = {"schema_drift": "schema_drift", "policy_denied": "policy_denied"}.get(e.code, "error")
-            raise EngineRefusal(status, e.code, e.message) from None
-        info = policy.get_model(manifest)
-        tables = {ds: ".".join(info._m.ds_ext[ds].ident.parts) for ds in policies}
+        compiled = self._send(query, view, user, ctx)
         text, params, meta = compiled.sql, compiled.params, None
         if plan is None:
             cols = _columns(compiled, self.dialect, view)
@@ -179,12 +194,34 @@ class CubeEngine:
                 params = [*params, *(number for *_, number in plan.having)]
             except semi_additive.SemiRefusal as e:
                 raise EngineRefusal("error", e.code, e.detail) from None
+        sql, params = self._checked(text, params, view, user, ctx)
+        return CompiledQuery(sql, params, self.dialect, [view], tuple(cols), compiled.sql, compiled.params, meta)
+
+    def _send(self, query: dict, view: str, user: UserContext, ctx: GatewayContext):
+        """Cube's SQL of one query, compiled with the row rights of the user."""
         try:
-            check_policy_sql(text, params, self.dialect, policies, tables)   # the SQL that will run
+            sc = rls.security_context(self._manifest(ctx, user), user, [view], ctx.tenant_id, ctx.model_version)
+        except rls.RlsRefusal as e:
+            raise EngineRefusal("policy_denied", e.code) from None
+        try:
+            return self.client.sql(query, self._proc.token(sc))
+        except CubeCompileError as e:
+            status: Status = {"schema_drift": "schema_drift", "policy_denied": "policy_denied"}.get(e.code, "error")
+            raise EngineRefusal(status, e.code, e.message) from None
+
+    def _checked(self, text: str, params: list, view: str, user: UserContext, ctx: GatewayContext) -> tuple[str, list]:
+        """SEC-3 on the SQL that will run; then the form of the gateway."""
+        info = policy.get_model(self._manifest(ctx, user))
+        try:
+            policies = rls.view_policies(info, user, view, ctx.tenant_id)
+        except rls.RlsRefusal as e:
+            raise EngineRefusal("policy_denied", e.code) from None
+        tables = {ds: ".".join(info._m.ds_ext[ds].ident.parts) for ds in policies}
+        try:
+            check_policy_sql(text, params, self.dialect, policies, tables)
         except SqlCheckRefusal as e:
             raise EngineRefusal("error", "sec3_check_failed", e.code) from None     # never run
-        sql, params = gateway_form(text, params, self.dialect)
-        return CompiledQuery(sql, params, self.dialect, [view], tuple(cols), compiled.sql, compiled.params, meta)
+        return gateway_form(text, params, self.dialect)
 
     # ---- run
     async def run(self, ir: IRv1, user: UserContext, ctx: GatewayContext, *, slice_filters: bool = True,
@@ -201,7 +238,7 @@ class CubeEngine:
             cq = await asyncio.to_thread(self.compile, ir.model_copy(update={"limit": n + 1}), user, ctx,
                                          slice_filters=slice_filters, today=today, **hidden)
         except EngineRefusal as e:
-            return EngineResult([], [], e.status, e.code)
+            return EngineResult([], [], e.status, e.code, notice=e.notice)
         res = await self.execute(cq, ctx)
         cut = res.status == "ok" and len(res.rows) > n
         if cut and ir.rank is not None and (ir.rank.partition_by or ir.time_grain or asked.measures != ir.measures):
@@ -242,6 +279,11 @@ class CubeEngine:
                     counts = " to ".join(str(n) for n in sorted({min(used), max(used)}))
                     notes.append(f"{m}: average over {counts} snapshot days")
             rows = [tuple(r[:-k]) for r in rows]
+        if cq.rule is not None:
+            try:
+                rows, notes = calculated_rules.read(cq.rule, rows)
+            except calculated_rules.RuleRefusal as e:           # nothing of the result leaves
+                return EngineResult([], [], e.status, e.code, res.executed_sql, cq.params, res.from_cache, notice=e.text)
         columns, units, found = list(cq.columns), {}, {}
         if cq.guard is not None:                                # cached rows pass here too
             code, columns, rows, units, found = unit_guard.check_result(cq.guard, columns, rows)

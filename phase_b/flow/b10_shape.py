@@ -20,6 +20,7 @@ from phase_b.contracts.ir import IRv1, Rank
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
 from phase_b.engine.bucket_position import bucket_calendar
+from phase_b.engine.calculated_rules import complete_periods
 from phase_b.engine.crossview import _op_kwargs
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
@@ -40,6 +41,7 @@ RANK_BY_NOT_IN_ROWS = "rank_by_not_in_rows"                  # owner: name (prov
 ROWS_TRUNCATED = "rows_truncated"                             # note code (B14 sentence: disclosures)
 # empty-result messages (code-built, no LLM; owner decision 19 Dec 2026)
 FILTERS_REMOVED_ALL_ROWS = "The filters removed all rows."
+FILTERS_AND_RULE_REMOVED_ALL_ROWS = "The filters and the rule removed all rows."
 NO_DATA_IN_TIME_RANGE = "No data in this time range."
 NO_ROWS_MATCHED = "No rows matched the question."     # the diagnostic was refused or failed
 
@@ -372,6 +374,9 @@ class Shaper:
         if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
             return rows, meta, []   # a share run is not a time series (rows may lack the bucket)
         calendar = bucket_calendar(ir, self.info.tenant.calendar)
+        if ir.rules:                # the periods that the rule leaves out have no number: never filled with 0 (RUL-11)
+            whole = complete_periods(rng.start, rng.end, ir.time_grain, calendar, resolved.today)
+            rng = rng if whole is None else replace(rng, start=whole[0], end=whole[1])
         calendar_kwargs = dict(week_start=calendar.week_start,
                                fiscal_year_start_month=calendar.fiscal_year_start_month)
         # Gap fill runs per series (one per combination of dimension values) and per measure.
@@ -522,9 +527,9 @@ class Shaper:
             diag = self._statement(self.source.diagnose, run)
             aux.append(self._aux(run, "diagnostic", "dg"))
             if diag.has_rows is True:
-                message = FILTERS_REMOVED_ALL_ROWS
+                message = FILTERS_AND_RULE_REMOVED_ALL_ROWS if ir.rules else FILTERS_REMOVED_ALL_ROWS
                 suggestions = self._suggest(ir, resolved)
-            elif diag.has_rows is False:
+            elif diag.has_rows is False and not ir.rules:       # with a rule: there may be data, but nobody is kept
                 message = NO_DATA_IN_TIME_RANGE
         except _Cap:
             notices.append(CAP_CODE)

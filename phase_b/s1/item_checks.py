@@ -260,6 +260,8 @@ def check_values(m, run, sample: bool, item, rows) -> list:
             if count:
                 out.append(item(f"level_not_unique:{level.name}:{lower}", status,
                                 f"warning: {count} value(s) have more than one upper value"))
+    out += [item(f"rule_without_count:{name}", "ok", "warning: no measure counts the entity of the rule")
+            for name in rule_checks.without_count(m)]
     out += [item(name, "ok", "warning: a formula reads stored values that have business words")
             for name in _measures_that_read(m)]
     for mid, meanings in _meanings(m).items():                          # CHK-11

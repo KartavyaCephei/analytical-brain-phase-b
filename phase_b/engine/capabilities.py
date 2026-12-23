@@ -339,7 +339,7 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("order_by:derived", "", _single(ORDER_BY_DERIVED)),
     ("order_by:not_selected", "", _by(ORDER_BY_NOT_SELECTED, BUILT, BUILT)),      # the database would drop the order
     ("limit", "", _all(BUILT)),
-    ("rules", "", _all(BUILT)),                         # refused by DECLARATIONS until it is built: see `not_built`
+    ("rules", "", _all(BUILT)),
     ("rules:several", "", _all(RULE_ONLY_ONE)),
     ("benchmark", "", {**_all(BENCHMARK_WITH_OTHER_PARTS), "single": BUILT}),
     ("combine", "", _by(On(SINGLE_VIEW_COMPARE), On(CROSS_VIEW), On(CROSS_VIEW))),
@@ -393,7 +393,7 @@ MODEL_SETTINGS: dict[str, Cell] = {
 # built, else the code that refuses the question (flow/b7_gates.py). Change the entry in the commit that builds it.
 DECLARATIONS: dict[str, str | None] = {
     "measure.date": DATE_NOT_SUPPORTED,
-    "calculated_rules": RULE_NOT_SUPPORTED,
+    "calculated_rules": None,
     "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
     "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
 }

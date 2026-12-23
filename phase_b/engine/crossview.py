@@ -410,6 +410,7 @@ class CrossViewResult:
     params: list | None = None
     statements: int = 0
     units: dict[str, tuple[str, ...]] = field(default_factory=dict)  # guarded measure -> units of the whole result
+    notice: str | None = None                                       # EngineResult.notice of the side that was refused
 
 
 _SNAPSHOT = ": latest snapshot "         # the engine's note of the day used: "<measure>: latest snapshot <day>"
@@ -554,7 +555,7 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
         if er.status not in ("ok", "empty"):
             res.status = _side_failure(er.status)
             res.error_code = er.error_code or er.status
-            res.side_totals, res.derived_metrics = {}, {}
+            res.side_totals, res.derived_metrics, res.notice = {}, {}, er.notice
             return res
         res.statements += 1
         _add_notes(res, er.notes)
@@ -677,7 +678,7 @@ async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, inf
             res.status, res.error_code, res.truncated_sides = "not_covered", "cross_fact_truncated_v1_1", [i]
             return None
         if er.status not in ("ok", "empty"):
-            _fail(res, i, er.status, er.error_code)
+            _fail(res, i, er.status, er.error_code, er.notice)
             return None
         res.statements += 1
         _add_notes(res, er.notes)
@@ -717,7 +718,9 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
     dialect = engine.dialect
     res = CrossViewResult("ok", case=2, missing_key_policy=combine.missing_key_policy, grain_rollup=d.grain_rollup)
     side_irs = {i: _strip(sides[i], time_grain=d.time_grain) for i in idx}
-    apart = any(capabilities.measure_type(info, m, dialect) == "stock" for i in idx for m in sides[i].measures)
+    # a stock measure or a calculated rule has an outer query of its own, which cannot be a CTE of the stitch
+    apart = any(sides[i].rules or capabilities.measure_type(info, m, dialect) == "stock"
+                for i in idx for m in sides[i].measures)
 
     # ---- truncation guard: a side cut by its own limit is never stitched (7A.5 step 4, 14.3 #9)
     for i in idx:
@@ -726,7 +729,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
             continue
         probe = await engine.run(ir.model_copy(update={"limit": ir.limit + 1}), user, ctx, today=today)
         if probe.status not in ("ok", "empty"):
-            return _fail(res, i, probe.status, probe.error_code)
+            return _fail(res, i, probe.status, probe.error_code, probe.notice)
         res.statements += 1
         if probe.truncated or len(probe.rows) > ir.limit:      # the engine caps a probe at the row limit
             res.truncated_sides.append(i)
@@ -927,7 +930,7 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
             res.truncated_sides.append(i)
             continue
         if er.status not in ("ok", "empty"):
-            return _fail(res, i, er.status, er.error_code)
+            return _fail(res, i, er.status, er.error_code, er.notice)
         res.statements += 1
         res.side_status[i] = er.status
         _add_notes(res, er.notes)
@@ -964,8 +967,8 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
     except MergeRefusal as e:
         res.status, res.error_code = "not_covered", e.code
         return res
-    # one line shows every bucket of the periods; not when a filter may have removed the bucket
-    filtered = any(sides[i].having or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
+    # one line shows every bucket of the periods; not when a filter or a rule may have removed the bucket
+    filtered = any(sides[i].having or sides[i].rules or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
                    for i in idx)
     if rows and not nd and not filtered:
         have = {r[0] for r in rows}
@@ -989,10 +992,10 @@ def _side_failure(status: str) -> str:
     return status if status in ("policy_denied", "not_covered") else "error"
 
 
-def _fail(res: CrossViewResult, side: int, status: str, code: str | None) -> CrossViewResult:
+def _fail(res: CrossViewResult, side: int, status: str, code: str | None, notice: str | None = None) -> CrossViewResult:
     res.side_status[side] = status
     res.status = _side_failure(status)
-    res.error_code = code or status
+    res.error_code, res.notice = code or status, notice
     res.rows, res.row_labels, res.derived_metrics = [], {}, {}
     return res
 

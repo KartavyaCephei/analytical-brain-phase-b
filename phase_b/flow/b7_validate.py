@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
-from typing import Literal, Sequence
+from typing import Collection, Literal, Sequence
 
 from pydantic import ValidationError
 
@@ -618,10 +618,11 @@ def _gate_result(gate: b7_gates.Refused) -> ValidateResult:
 # ---------------------------------------------------------------- entry point
 def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
              clarify_base: IRv1 | None = None, question: str | None = None,
-             spans: Sequence[str] = ()) -> ValidateResult:
+             spans: Sequence[str] = (), rules_removed: Collection[str] = ()) -> ValidateResult:
     """Validate one card. `conn` is an idle app connection (used only for the audit row).
     `clarify_base`: the paused IR the clarify option patches apply to (B5); None = empty.
-    `question`: the whole question of the turn; `spans`: the question_span of every card of the turn."""
+    `question`: the whole question of the turn; `spans`: the question_span of every card of the turn.
+    `rules_removed`: rules that this follow-up takes away from the earlier answer; the text may name them."""
     info = policy.get_model(ctx.manifest)
     patched = _patched(sq, clarify_base)
     plan_refs: list[tuple[str, list[_Ref], int | None]] = [
@@ -647,12 +648,15 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
         if sq.route == "clarify":
             # the answer keeps only the part of this card, so the text gates read the whole question now
             gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans, only=b7_gates.TEXT_GATES,
-                                  plans=[p for p in (clarify_base, *patched) if p is not None])
+                                  plans=[p for p in (clarify_base, *patched) if p is not None]) or \
+                b7_gates.rule_use(info, ctx.user, sq, question=question, spans=spans, removed=rules_removed,
+                                  options=[p for p in patched if p is not None])
             if gate is not None:
                 return _gate_result(gate)
             return ValidateResult("clarify")
         if sq.route in WAREHOUSE_ROUTES:
             gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans) or \
+                b7_gates.rule_use(info, ctx.user, sq, question=question, spans=spans, removed=rules_removed) or \
                 b7_gates.benchmark_use(info, ctx.user, sq, question=question, spans=spans)
             if gate is not None:
                 return _gate_result(gate)

@@ -15,7 +15,7 @@ from phase_b import config
 from phase_b.config import LIMITS
 from phase_b.contracts.pack import ContextPack
 from phase_b.contracts.plan import PlanOutput
-from phase_b.engine import capabilities
+from phase_b.engine import calculated_rules, capabilities
 from phase_b.flow import b3_retrieve, b4_ambiguity, b4_extras, b4_tools, b7_validate, followup, plan_build
 from phase_b.index import policy
 from phase_b.flow.b1_load import LoadedContext
@@ -195,7 +195,27 @@ def _system_prompt(ctx: LoadedContext) -> str:
         lookup_per_extra=LIMITS.lookup_per_extra, lookup_max=LIMITS.lookup_max,
         calendar_type=cal["type"], fiscal_year_start_month=cal["fiscal_year_start_month"],
         fiscal_year_label=cal["fiscal_year_label"], week_start=cal["week_start"], timezone=tz,
-        limits=capabilities.prompt_rules())
+        limits=_limits(ctx))
+
+
+_RULE_HELP = """
+- Use `rules` when the question uses the name of a listed rule. For several months, set time_grain to the
+  period of the rule. `keep` "no" keeps the others: those the rule does not hold for.
+- To change the rule of an earlier answer, use the edit set_rule or remove_rule. Without them code keeps it."""
+
+
+def _visible_rules(ctx: LoadedContext) -> list:
+    """(rule, areas) of every calculated rule that this user may see (SHR-4)."""
+    if not getattr(ctx, "manifest", None):
+        return []
+    return calculated_rules.visible(policy.get_model(ctx.manifest), ctx.user)
+
+
+def _limits(ctx: LoadedContext) -> str:
+    """The limits of the product; those of the rules only when the user may see one (D.6, D.11)."""
+    if not _visible_rules(ctx):
+        return capabilities.prompt_rules()
+    return capabilities.prompt_rules(frozenset({"rules"})) + _RULE_HELP
 
 
 # what B3 notes for code and the trace; the prompt text never refers to it, so the LLM does not get it.
@@ -209,6 +229,10 @@ def _context_body(pack: ContextPack, ctx: LoadedContext) -> dict:
     body = pack.model_dump(mode="json", exclude={"members", *_LOG_ONLY})
     body["areas"] = b3_retrieve.area_directory(ctx.manifest, ctx.user)
     body["values"] = [{k: v for k, v in value.items() if k not in ("start", "end")} for value in body["values"]]
+    rules = [{"name": r.name, "other_words": r.other_words, "labels": r.labels or [], "description": r.description,
+              "period": r.per, "areas": areas} for r, areas in _visible_rules(ctx)]
+    if rules:
+        body["rules"] = rules
     kpis = b4_extras.default_kpi_pack(ctx)
     if kpis is not None:
         body["default_kpis"] = kpis

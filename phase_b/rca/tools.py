@@ -19,6 +19,7 @@ from phase_b.engine.cube.engine import CubeEngine
 from phase_b.engine.period_sides import split_compare
 from phase_b.flow import b6_resolve
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.notes import rule_note
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy
 from phase_b.llm.tools import ToolSpec
@@ -96,7 +97,8 @@ def _sides(rc: RcaContext, measures: list[str], dims: list[str]) -> list[IRv1] |
         return None
     if rcmp.current is None or rcmp.previous is None:
         return None
-    ir = IRv1(view=b.view, measures=measures, dimensions=dims, time=b.time, filters=b.filters, compare=b.compare)
+    ir = IRv1(view=b.view, measures=measures, dimensions=dims, time=b.time, filters=b.filters, compare=b.compare,
+              rules=b.rules)
     return split_compare(ir, rcmp)[0]
 
 
@@ -105,12 +107,12 @@ def periods_of(rc: RcaContext) -> list[TimeRange]:
     return [side.time for side in _sides(rc, rc.baseline.measures, []) or ()]
 
 
-def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None) -> int:
+def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None, notes=()) -> int:
     """params are never kept: a deny-rule value is a bind parameter and must not reach the answer card.
     Returns the index of the run, so that the tool can add the observation numbers (_numbers)."""
     rc.runs.append(QueryRun(run_id=f"rca_{len(rc.runs) + 1}", sub_question_id="rca", purpose="rca_step", ir=ir,
                             sql=sql, params=None, statements=statements, rows_meta=None, shape=None,
-                            status=status, error_code=code))
+                            status=status, error_code=code, derived_labels=rule_note(notes)))
     return len(rc.runs) - 1
 
 
@@ -154,7 +156,7 @@ def compare_periods(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     a, b = _totals_of(res, [m])[m]
@@ -187,7 +189,7 @@ def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today))
     if res is None:
         return {"error": "timeout"}
-    si = _record(rc, sides[0], res.status, sql=res.sql, statements=res.statements, code=res.error_code)
+    si = _record(rc, sides[0], res.status, sql=res.sql, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     if not res.rows:
@@ -198,7 +200,7 @@ def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
     tot = _call(rc, _totals(rc, totals))
     if tot is None:
         return {"error": "timeout"}
-    _record(rc, totals[0], tot.status, statements=tot.statements, code=tot.error_code)
+    _record(rc, totals[0], tot.status, statements=tot.statements, code=tot.error_code, notes=tot.notes)
     if tot.status not in ("ok", "empty"):
         return _error(rc, tot.error_code)
     total_a, total_b = _totals_of(tot, [m])[m]
@@ -227,7 +229,7 @@ def decompose_metric(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     if res.status == "empty":

@@ -19,7 +19,7 @@ from tests.fixtures import helpers as h
 from tests.fixtures import world4b_validate as w
 
 DATE_CODE = "declared_date_not_supported"
-RULE_CODE = "calculated_rule_not_supported"
+RULE_CODE = "rule_not_used"            # step 10 is built: a rule that the question names must be in the plan (RUL-24)
 VALUE_CODE = "value_meaning_not_supported"
 BENCH_CODE = "benchmark_not_supported"
 GATE_CODES = (DATE_CODE, RULE_CODE, VALUE_CODE, BENCH_CODE)
@@ -374,7 +374,7 @@ def test_a_model_without_declarations_runs_as_before(name):
 def test_every_declaration_that_is_not_built_refuses(name):
     """GEN-5 GEN-3."""
     codes = {c for c in cap.DECLARATIONS.values() if c is not None}
-    assert set(GATE_CODES) <= codes <= set(GATES)
+    assert set(GATE_CODES) - {RULE_CODE} <= codes <= set(GATES)
     for code in codes:
         build, card, question = GATES[code]
         _refused(_validate(build(name), name, card(name), question), code)

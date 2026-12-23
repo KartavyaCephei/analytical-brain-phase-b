@@ -220,7 +220,9 @@ class _Turn:
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
     choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
     question: str = ""              # for the writer, its check and the B7 gates
+    refusal_texts: dict[str, str] = field(default_factory=dict)      # run_id -> the full text of the engine's refusal
     spans: tuple[str, ...] = ()     # question_span of every card of the turn, for the B7 gates
+    rules_removed: frozenset[str] = frozenset()     # followup.removed_rules, for the B7 gate of the rules
 
     async def span(self, step: str, **kw) -> None:
         await _span(self.deps, self.ctx.tenant_id, self.turn_id, step, **kw)
@@ -254,6 +256,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
                   statements=0 if res.from_cache else (1 if res.sql else 0), cache_hit=res.from_cache,
                   code=res.error_code)
     engine_notes += res.notes
+    if getattr(res, "notice", None):
+        t.refusal_texts[run.run_id] = res.notice
     if res.status not in _OK_RUN:
         return run, None
     # B2: the engine's cut flag reaches B10, which discloses it (owner, 21 Dec 2026)
@@ -337,6 +341,8 @@ async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: lis
     run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params, statements=res.statements,
                   code=res.error_code)
     engine_notes += res.notes
+    if getattr(res, "notice", None):
+        t.refusal_texts[run.run_id] = res.notice
     if res.status not in _OK_RUN:
         return run, res, None
     # one key for derived values (owner, 19 Dec 2026): the engine keys them by op (with several measures by op and
@@ -549,7 +555,8 @@ async def _validate(t: _Turn, sq: PlannedSubQuestion, clarify_base: IRv1 | None)
     """B7 on `sq` as given (for a data card: its FINAL IRs, after B6 and the detectors)."""
     return await t.db(lambda conn: b7_validate.validate(conn, t.ctx, sq, turn_id=t.turn_id,
                                                         clarify_base=clarify_base, question=t.question or None,
-                                                        spans=t.spans))
+                                                        spans=t.spans,
+                                                        rules_removed=getattr(t, "rules_removed", frozenset())))
 
 
 def _refusal(sq: PlannedSubQuestion, vr) -> AnswerCard | None:
@@ -799,7 +806,7 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
         if sr is not None and sr.run.status in _OK_RUN:      # shape may mark a run error: its rows are not shown
             shaped[run.run_id] = dataclasses.replace(sr, run=notes.with_notes(sr.run, label))
         runs.append(run)
-    snap = {**notes.snapshot_note(engine_notes),
+    snap = {**notes.snapshot_note(engine_notes), **notes.rule_note(engine_notes),
             **(notes.duplicate_note(shaped.values()) if sq.combine is None else {})}
     if snap:
         runs = [notes.with_notes(r, snap) for r in runs]
@@ -817,12 +824,16 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
     code = next((r.error_code for r in runs if r.status == "not_covered"), None)
     if status == "not_covered" and code is None:
         code = "deferred_feature"
-    if offered is None and status == "not_covered":
+    text = disclosures.NOT_SUPPORTED.get(code)
+    if status == "not_covered":
         refused = next((r for r in runs if r.error_code == code and r.ir is not None), None)
-        offered = refused and _offer(t, code, refused.ir)
+        own = getattr(t, "refusal_texts", {}).get(refused.run_id) if refused is not None else None
+        text = own or text
+        if offered is None and own is None:             # a refusal inside a rule: another grouping does not help
+            offered = refused and _offer(t, code, refused.ir)
     card = _status_card(sq, status, code, None, side_status=side_status, partial=partial,
                         offered_alternative=offered,
-                        narrative_notice=disclosures.NOT_SUPPORTED.get(code) if status == "not_covered" else None,
+                        narrative_notice=text if status == "not_covered" else None,
                         verdict_target_id=runs[0].run_id if runs else sq.sub_question_id)
     if status == "empty":       # spec 7.6 / 10: an empty card has no LLM text; it shows B10's note + suggestions
         empty_notes = list(dict.fromkeys(sr.message for sr in shaped.values() if sr.message))
@@ -1060,6 +1071,7 @@ async def _plan_and_run(t: _Turn, trace_id: str, question: str, session_id: str 
             card = _card("sq_1", question, changed.route, "ok", narrative=changed.text)
             return await _finish(deps, t, turn_id, trace_id, session_id, [card], [], [], b4, steps_ms, started)
         planned = [changed]
+        t.rules_removed = followup.removed_rules(b4.plan.follow_up, t.ctx.session_turns)
     t.spans = tuple(sq.question_span for sq in planned)
     pairs = await graph.run_cards(_card_fn(t), planned)
     steps_ms["cards"] = int((time.monotonic() - t0) * 1000)
