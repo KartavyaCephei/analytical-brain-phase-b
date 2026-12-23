@@ -54,10 +54,11 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import Having, IRv1, Rank
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.user import UserContext
-from phase_b.engine.bucket_position import bucket_offset, buckets_of
+from phase_b.engine.bucket_position import align_range, bucket_calendar, bucket_offset, buckets_of
 from phase_b.engine import calc, capabilities, deferred, rls, unit_guard
 from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
+from phase_b.engine.cube import translate
 from phase_b.engine.cube.engine import EngineRefusal
 from phase_b.engine.merge_keys import MergeRefusal, merge_rows
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
@@ -113,11 +114,6 @@ def _native_grain(info: policy.ModelInfo, time_dim: str) -> str:
     return ext.grain if ext is not None else "day"
 
 
-def _calendar(info: policy.ModelInfo, ir: IRv1) -> str:
-    tr = ir.time if ir.time is not None else info.views[ir.view].ext.default_time_range
-    return tr.calendar if tr is not None else "gregorian"
-
-
 def _timezone(info: policy.ModelInfo, view: str) -> str:
     return info.views[view].ext.timezone or info.tenant.calendar.timezone
 
@@ -152,11 +148,18 @@ def _grain(info: policy.ModelInfo, sides: list[IRv1], requested_grain: str | Non
     asked = [s.time_grain for s in sides]
     common = max([*native, *asked], key=_GRAIN_RANK.__getitem__)
     grains = {*native, *asked}
+    if common in _FISCAL_SENSITIVE:
+        for side in sides:
+            if side.time is not None:
+                try:
+                    align_range(side.time, side.model_copy(update={"time_grain": common}), info.tenant.calendar)
+                except ValueError as e:
+                    raise CrossViewRefusal("incompatible_grain", str(e)) from None
     if "week" in grains and any(_GRAIN_RANK[g] > _GRAIN_RANK["week"] for g in grains):
         raise CrossViewRefusal("incompatible_grain", "weeks do not roll up into months, quarters or years")
-    calendars = {_calendar(info, s) for s in sides}
-    if len(calendars) > 1 and common in _FISCAL_SENSITIVE and info.tenant.calendar.fiscal_year_start_month != 1:
-        raise CrossViewRefusal("incompatible_grain", f"calendars differ at {common} grain: {sorted(calendars)}")
+    calendars = {bucket_calendar(s, info.tenant.calendar).fiscal_year_start_month for s in sides}
+    if len(calendars) > 1 and common in _FISCAL_SENSITIVE:
+        raise CrossViewRefusal("incompatible_grain", f"calendars differ at {common} grain: start months {sorted(calendars)}")
     if requested_grain is not None and _GRAIN_RANK[requested_grain] < _GRAIN_RANK[common]:
         coarse = sorted({s.view for s, g in zip(sides, native) if _GRAIN_RANK[g] > _GRAIN_RANK[requested_grain]})
         raise CrossViewRefusal("cannot_prorate_grain", f"{', '.join(coarse)} has no {requested_grain} grain; "
@@ -634,7 +637,8 @@ def _layout(info, sides, combine, d: Dispatch) -> _Layout:
     nk, names = len(order) + (1 if d.time_grain else 0), SIDE_NAMES[:len(idx)]
     key_cols = [sides[idx[0]].dimensions[slots[0].index(k)] for k in order]
     if d.time_grain:
-        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{d.time_grain}")
+        grain = translate.bucket_granularity(sides[idx[0]].model_copy(update={"time_grain": d.time_grain}), info.tenant)
+        key_cols.append(f"{_time_dim(info, sides[idx[0]])}.{grain}")
     meas_cols = [f"{n}:{m}" for n, i in zip(names, idx) for m in sides[i].measures]
     flag_cols = [f"in_{n}" for n in names]
     at_a, at_b = (nk + meas_cols.index(f"{names[idx.index(i)]}:{sides[i].measures[0]}") for i in _ab(combine))
@@ -944,7 +948,7 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
         return res
     _add_snapshot_note(res, side_notes)
 
-    nd, cal = len(d.shared_keys), info.tenant.calendar
+    nd, cal = len(d.shared_keys), bucket_calendar(sides[idx[0]], info.tenant.calendar)
     days = [_bucket_day(r[nd]) for rows in side_rows for r in rows if r[nd] is not None]
     if None in periods:                             # all time on every side: count from the first bucket of all
         periods = [(min(days), max(days) + timedelta(days=1))] * len(idx) if days else []

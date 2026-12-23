@@ -17,7 +17,7 @@ from babel import Locale
 from babel.numbers import (NumberFormatError, get_currency_symbol, get_decimal_symbol, get_group_symbol,
                            get_minus_sign_symbol, parse_decimal)
 from phase_b.config import LIMITS
-from phase_b.contracts.s1_ext import LocaleConfig
+from phase_b.contracts.s1_ext import CalendarConfig, LocaleConfig
 from phase_b.flow.b10_shape import CardResult
 from phase_b.flow.facts import OVERALL, Fact
 from phase_b.flow.naming import readable
@@ -680,6 +680,20 @@ def _month(year: int, month: int, months: int = 1) -> tuple[date, date]:
     return date(year, month, 1), date(y, m + 1, 1)
 
 
+# "FY2026 Q1", "Q1 of FY26", "fiscal year 2026"
+_FY = r'(?:FY|fiscal\s+year)\s?(?P<year>\d{4}|\d{2})(?![\w%])(?![.,]\d)'
+_FISCAL = re.compile(rf'(?<!\w)(?:Q(?P<before>[1-4])(?:\s+of|,)?\s+(?:the\s+)?{_FY}|{_FY.replace("year>", "year2>")}(?:[\s,-]+Q(?P<after>[1-4])(?!\w))?)',
+                     re.IGNORECASE)
+
+
+def _fiscal_period(m: re.Match, cal: CalendarConfig) -> tuple[date, date]:
+    """The days of a fiscal year or quarter: the reverse of calc.bucket_label."""
+    year, quarter, first = m['year'] or m['year2'], m['before'] or m['after'], cal.fiscal_year_start_month
+    start = int(year) + (2000 if len(year) == 2 else 0) - (cal.fiscal_year_label == 'end_year' and first > 1)
+    y, month = divmod(start * 12 + first - 1 + (3 * (int(quarter) - 1) if quarter else 0), 12)
+    return _month(y, month + 1, 3 if quarter else 12)
+
+
 def _next_day(day: date) -> date:
     return date.fromordinal(day.toordinal() + 1)
 
@@ -687,7 +701,9 @@ def _next_day(day: date) -> date:
 class _FactText:
     """The text with its names and periods found and hidden, and the rules that bind a number to them."""
 
-    def __init__(self, text: str, facts: list[Fact], *, locale: LocaleConfig, names, questions: set[Decimal], subjects, top_n):
+    def __init__(self, text: str, facts: list[Fact], *, locale: LocaleConfig, names, questions: set[Decimal], subjects, top_n,
+                 calendar: CalendarConfig | None = None):
+        self.fiscal = calendar if calendar is not None and calendar.type == "fiscal_month" else None
         from phase_b.flow import name_guard         # it reads the word lists of this module
         self.guard, self.locale, self.facts, self.questions = name_guard, locale, facts, questions
         self.text, self.top_n = text, set(top_n)
@@ -757,6 +773,10 @@ class _FactText:
         def left() -> str:
             return self.guard.mask(work, (f[:2] for f in found))
 
+        for m in _FISCAL.finditer(work) if self.fiscal else ():
+            span = _fiscal_period(m, self.fiscal)
+            if any(a < span[1] and span[0] <= b for a, b in days):         # a year of the facts, as for `years`
+                found.append((m.start(), m.end(), {span}))
         for m in re.finditer(r'(?<!\w)\d{4}-\d{2}-\d{2}(?!\w)', work):
             day = _iso_day(m.group())
             if day is not None and str(day.year) in allowed:
@@ -1344,6 +1364,7 @@ _BROKEN_OFF = re.compile(r'\.{3}|…')             # the writer stopped in a sen
 
 
 def check_text(text: str, facts: list[Fact], *, locale: LocaleConfig, names: frozenset[str],
+               calendar: CalendarConfig | None = None,
                question_numbers: Iterable[object] = (), raw_names: Iterable[str] = (),
                subjects: Iterable[tuple[str, str]] = (), top_n: Iterable[int] = ()) -> CheckResult:
     """TXT-10 to TXT-16: every number, and every comparison word, must be stated by a fact.
@@ -1352,15 +1373,15 @@ def check_text(text: str, facts: list[Fact], *, locale: LocaleConfig, names: fro
     A number must have the value, unit and kind of a fact, and that fact must belong to the category, period, side and
     measure that the sentence names for the number. When the sentence names none, the number alone decides.
     `names`: name_guard.protected_names. `raw_names`: internal names that no text may show. `subjects`: all
-    (dimension name, category) of the result, also those the limit left without a fact. `top_n`: the N of a Top N in the
-    query plan, right only as a count ("the top 5")."""
+    (dimension name, category) of the result, also those the limit left without a fact. `calendar`: of the client, to read "FY2026 Q1".
+    `top_n`: the N of a Top N in the query plan, right only as a count ("the top 5")."""
     if len(text) > LIMITS.max_checked_text_chars:
         return CheckResult(False, [CheckFailure('', 'text_too_long')], [(0, len(text))])
     for sign in (get_minus_sign_symbol(locale.babel_locale)[-1], '−'):
         text = text.replace(sign, '-')              # one character for one: positions stay correct
     subjects = set(subjects)
     reader = _FactText(text, facts, locale=locale, names=names, subjects=subjects, top_n=top_n,
-                       questions=_question_values(question_numbers, locale.babel_locale))
+                       questions=_question_values(question_numbers, locale.babel_locale), calendar=calendar)
     failures = reader.check()
     raw = {n.casefold() for n in raw_names} - {c.casefold() for _, c in subjects}
     for index, (start, end) in enumerate(reader.sentences):

@@ -20,6 +20,7 @@ from phase_b import config
 from phase_b.contracts.base import Contract
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import CrossFactCombine
+from phase_b.engine.bucket_position import bucket_calendar
 from phase_b.index import policy
 from phase_b.s1 import measure_shapes
 
@@ -49,6 +50,7 @@ RANK_GROUP_NOT_SHOWN = PREFIX + "rank_group_not_shown"
 RANK_WITH_SHARE = PREFIX + "rank_with_share"
 STOCK_WITH_OTHERS = PREFIX + "stock_with_other_measures"
 COMPARE_RANK_NOT_SELECTED = PREFIX + "compare_rank_by_not_selected"
+ORDER_BY_NOT_SELECTED = PREFIX + "order_by_not_selected"
 ORDER_BY_DERIVED = PREFIX + "order_by_derived"
 SHARE = PREFIX + "share"
 CROSS_VIEW = PREFIX + "cross_view"
@@ -103,6 +105,8 @@ REFUSALS: dict[str, Refusal] = {
                              "a ranking by a calculated value such as diff in one query plan"),
     RANK_BY_NOT_SELECTED: Refusal("A ranking by a value that is not shown in the answer is not supported yet.",
                                   "a ranking by a measure that the query plan does not select"),
+    ORDER_BY_NOT_SELECTED: Refusal("An order by a value that is not shown in the answer is not supported yet.",
+                                   "order_by a measure or dimension that the query plan does not select: select it too"),
     RANK_WITH_TIME_GRAIN: Refusal("A ranking together with a breakdown over time is not supported yet.",
                                   "a ranking together with a time_grain in one query plan"),
     RANK_GROUP_NOT_SHOWN: Refusal(
@@ -235,7 +239,8 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("dimensions", "", _all(BUILT)),
     ("time", "", _all(BUILT)),
     ("time_grain", "day week month quarter year", _all(BUILT)),
-    ("time_grain:fiscal_bucket", "", _all(FISCAL_BUCKETS)),         # quarter / year, fiscal year not from January
+    ("time_grain_calendar", "gregorian fiscal", _all(BUILT)),
+    ("time_grain:fiscal_bucket", "", _all(On(FISCAL_BUCKETS))),     # quarter / year, fiscal year not from January
     ("filters", "", _all(BUILT)),
     ("filters.member", "", _all(BUILT)),
     ("filters.op", "eq neq in not_in gt gte lt lte between contains is_null is_not_null", _all(BUILT)),
@@ -274,6 +279,7 @@ _ENTRIES: list[tuple[str, str, Cells]] = [
     ("share.remainder_row", "", _all(BUILT)),
     ("order_by", "asc desc", _all(BUILT)),
     ("order_by:derived", "", _single(ORDER_BY_DERIVED)),
+    ("order_by:not_selected", "", _by(ORDER_BY_NOT_SELECTED, BUILT, BUILT)),      # the database would drop the order
     ("limit", "", _all(BUILT)),
     ("combine", "", _by(On(SINGLE_VIEW_COMPARE), On(CROSS_VIEW), On(CROSS_VIEW))),
     ("combine.side_indices", "", _all(BUILT)),
@@ -415,7 +421,7 @@ def _walk(model: Contract, prefix: str = "") -> Iterable[str]:
 
 def operations_of(ir: IRv1, combine: CrossFactCombine | None) -> frozenset[str]:
     """The operations that one query plan (and the comparison it is a side of) asks for. Those that depend on the
-    model, `time_grain:fiscal_bucket`, `rank.partition_by:not_grouped` and `filters.values:<x>`, are added by
+    model, `time_grain:fiscal_bucket`, `rank.partition_by:not_grouped`, `order_by:not_selected` and `filters.values:<x>`, are added by
     `refusal`."""
     ops = set(_walk(ir))
     if combine is not None:
@@ -445,12 +451,15 @@ def _stock_source(info: policy.ModelInfo, measure: str) -> tuple[str, str | None
 def _model_operations(ir: IRv1, info: policy.ModelInfo) -> Iterable[str]:
     if len({_stock_source(info, m) for m in ir.measures}) > 1:
         yield "measures:not_one_query"
-    if ir.time_grain in ("quarter", "year") and info.tenant.calendar.fiscal_year_start_month != 1:
+    if ir.time_grain in ("quarter", "year") and bucket_calendar(ir, info.tenant.calendar).fiscal_year_start_month != 1:
         yield "time_grain:fiscal_bucket"
-    if ir.rank is not None and ir.view in info.views:
+    if ir.view in info.views:
         bucket = (ir.time and ir.time.time_dim) or info.views[ir.view].ext.default_time_dim
-        if set(ir.rank.partition_by) - {*ir.dimensions, *([bucket] if ir.time_grain else [])}:
+        groups = {*ir.dimensions, *([bucket] if ir.time_grain else [])}
+        if ir.rank is not None and set(ir.rank.partition_by) - groups:
             yield "rank.partition_by:not_grouped"
+        if groups and {m for m, _ in ir.order_by if "." in m} - groups - {*ir.measures, *([ir.rank.by] if ir.rank else [])}:
+            yield "order_by:not_selected"
     defaults = [df.filter for df in info.views[ir.view].ext.default_filters] if ir.view in info.views else []
     for f in [*ir.filters, *defaults]:                  # the default filters of the view go through the same filter
         if (f.op in ("gt", "gte", "lt", "lte") and len(f.values) != 1) or (f.op in ("eq", "in") and not f.values):

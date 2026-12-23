@@ -285,6 +285,7 @@ def test_review_s6_a_limit_with_dimensions_and_no_order_by_orders_by_the_measure
     default), never an arbitrary 5 rows."""
     sql, _, _ = semi_additive.build(_compiled(dialect), dialect, _plan(grain=None, limit=5, dims=("snap_b.entity_key",)))
     assert re.search(r'ORDER BY\s+[\["]bal_m[\]"]\s+DESC', sql), sql
+    assert ("DESC NULLS LAST" in sql) is (dialect == "postgres")        # a blank never takes a place of the Top N
 
 
 # ================================================================ re-review (Step 3c)

@@ -124,7 +124,7 @@ def test_ask_response_carries_data_on_every_visual(pb_db, keys):
     assert r.status_code == 200
     a = r.json()["answers"][0]
     want = {"columns": ["dim_a", "m_a"], "rows": [[S_TXT, S_NUM]], "truncated": False,
-            "column_labels": None}                       # additive optional field (commit 05cbea0)
+            "column_labels": None, "value_labels": None}                       # additive optional field (commit 05cbea0)
     assert a["kpi_cards"][0]["data"] == want and a["charts"][0]["data"] == want
     assert a["tables"][0]["data"] == want and a["overflow_tables"][0]["data"] == want
     assert TurnResponse.model_validate(r.json()).answers[0].charts[0].data == _data()

@@ -991,8 +991,7 @@ def test_must_m2_rank_by_a_measure_reads_the_ranking_sides_own_column_not_side_0
     assert ranks == sorted(ranks)                                            # rows come in rank order
 
 
-# ================================================================ fiscal buckets refused until built (owner decision b)
-FISCAL_CODE = "deferred_feature:fiscal_buckets"
+# ================================================================ fiscal buckets (v1.1 FLT-7)
 
 
 @pytest.fixture(scope="module")
@@ -1024,39 +1023,22 @@ def _fiscal_start_1(d):
     d["nonportable_extensions"][0]["data"]["tenant"]["calendar"]["fiscal_year_start_month"] = 1
 
 
-@pytest.mark.parametrize("grain", ["quarter", "year"])
-def test_fiscalb_run_grouped_by_quarter_or_year_on_a_fiscal_tenant_is_not_covered_and_touches_nothing(beta, gw_spy, grain):
-    """Owner decision 19 Dec 2026 (option b): grouping by quarter/year on a fiscal tenant (start month 4) ->
-    not_covered / deferred_feature:fiscal_buckets, no rows, 0 Cube requests, 0 gateway statements."""
-    eng, _ = beta
-    before = len(eng.client.requests)
-    res = _run_as(beta, ir_b(time_grain=grain))
-    assert (res.status, res.error_code) == ("not_covered", FISCAL_CODE)
-    assert res.rows == []
-    assert len(eng.client.requests) == before and gw_spy == []
+def _by_month(res, grain, combine):
+    """The rows (bucket, value) by month, put together to the fiscal quarters or years of beta (start month 4)."""
+    out = {}
+    for day, value in sorted((r[0].date(), r[1]) for r in res.rows):
+        out.setdefault(calc._bucket_start(day, grain, "mon", 4), []).append(value)
+    return {k: combine(v) for k, v in out.items()}
 
 
 @pytest.mark.parametrize("grain", ["quarter", "year"])
-def test_fiscalb_compile_grouped_by_quarter_or_year_on_a_fiscal_tenant_raises_an_engine_refusal(beta, grain):
-    """Owner decision 19 Dec 2026 (option b): eng.compile raises EngineRefusal(not_covered, fiscal_buckets code)."""
-    eng, tenant = beta
-    with pytest.raises(EngineRefusal) as exc:
-        eng.compile(ir_b(time_grain=grain), user(tenant, "role_b2"), ctx(tenant, freshness=new_tenant()))
-    assert (exc.value.status, exc.value.code) == ("not_covered", FISCAL_CODE)
-
-
-def test_fiscalb_semi_additive_measure_grouped_by_quarter_on_a_fiscal_tenant_is_refused(beta, gw_spy):
-    """Owner decision 19 Dec 2026 (option b): snap_b.measure_h (view_d, role_b2) by quarter -> the same refusal on run
-    (nothing run) and on compile."""
-    eng, tenant = beta
-    before = len(eng.client.requests)
-    res = _run_as(beta, ir_d(time_grain="quarter"))
-    assert (res.status, res.error_code) == ("not_covered", FISCAL_CODE)
-    assert res.rows == []
-    assert len(eng.client.requests) == before and gw_spy == []
-    with pytest.raises(EngineRefusal) as exc:
-        eng.compile(ir_d(time_grain="quarter"), user(tenant, "role_b2"), ctx(tenant, freshness=new_tenant()))
-    assert (exc.value.status, exc.value.code) == ("not_covered", FISCAL_CODE)
+@pytest.mark.parametrize("ask,combine_months", [(ir_b, sum), (ir_d, lambda v: v[-1])], ids=["sum", "latest_snapshot"])
+def test_fiscalb_quarters_and_years_of_a_fiscal_tenant_are_its_months_put_together(beta, ask, combine_months, grain):
+    months, res = _run_as(beta, ask(time_grain="month")), _run_as(beta, ask(time_grain=grain))
+    assert (months.status, res.status) == ("ok", "ok") and res.rows
+    want = _by_month(months, grain, combine_months)
+    assert {r[0].date(): r[1] for r in res.rows} == want
+    assert {d.month for d in want} <= ({4} if grain == "year" else {1, 4, 7, 10})
 
 
 def test_fiscalb_control_month_grain_on_a_fiscal_tenant_is_ok(beta):
@@ -1087,12 +1069,9 @@ def test_fiscalb_control_a_fiscal_calendar_with_start_month_1_and_quarter_grain_
     assert res.status == "ok" and res.rows
 
 
-def test_fiscalb_run_crossview_with_a_quarter_grain_on_a_fiscal_tenant_is_not_covered_and_nothing_runs(beta, gw_spy):
-    """Owner decision 19 Dec 2026 (option b): run_crossview with time_grain quarter on both sides -> not_covered /
-    fiscal_buckets code, no rows, 0 Cube requests, 0 gateway statements."""
-    eng, _ = beta
-    before = len(eng.client.requests)
-    res = cv(beta, [ir_b(time_grain="quarter"), ir_c(time_grain="quarter")], combine(ops=["diff"]))
-    assert (res.status, res.error_code) == ("not_covered", FISCAL_CODE)
-    assert res.rows == []
-    assert len(eng.client.requests) == before and gw_spy == []
+def test_fiscalb_two_views_by_fiscal_quarter_equal_each_view_alone(beta):
+    sides = [ir_b(time_grain="quarter"), ir_c(time_grain="quarter")]
+    res = cv(beta, sides, combine(ops=["diff"]))
+    assert res.status == "ok" and res.columns[0].endswith(".fiscal_quarter")
+    alone = [{r[0].date(): r[1] for r in _run_as(beta, ir).rows} for ir in sides]
+    assert {r[0].date(): (r[1], r[2]) for r in res.rows} == {k: tuple(a.get(k) for a in alone) for k in {*alone[0], *alone[1]}}

@@ -19,6 +19,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 from phase_b.engine import calc
+from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.engine.crossview import _op_kwargs
 from phase_b.flow.b10_shape import TIME_KEY, Shaper, baseline_col, derived_key, split_derived_key
 
@@ -50,6 +51,7 @@ class Fact:
     side: str | None
     run_id: str
     label: str | None
+    bucket_name: str | None = None              # "FY2026 Q1": the fiscal name of its quarter or year
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,7 @@ class _Run:
                 grain = (c.key.rsplit(".", 1)[1] if c.key.count(".") >= 2
                          else self.ir.time_grain if "." not in c.key else None)
             if grain and value is not None:
+                grain = grain.removeprefix("fiscal_")
                 start = Shaper._bucket_key(value)
                 end = calc._next_bucket(start, grain)
                 partial = self._partial(start, end, c)
@@ -192,8 +195,18 @@ class _Run:
             return
         self.counts[kind] += 1
         fact = Fact(f"{self.run.run_id}:{kind}:{self.counts[kind]}", kind, value, unit, measure, subject, period,
-                    side, self.run.run_id, label)
+                    side, self.run.run_id, label, self._bucket_name(subject))
         self.out.append((tier, fact))
+
+    def _bucket_name(self, subject) -> str | None:
+        """The fiscal name of the time bucket of a fact; None for every other bucket: its date says it."""
+        if self.ir.time_grain not in ("quarter", "year"):
+            return None
+        calendar, times = self.info.tenant.calendar, {c.name for c in (*self.dims, self.before) if c and c.kind == "time"}
+        if bucket_calendar(self.ir, calendar).type != "fiscal_month":
+            return None
+        return next((label_of(date.fromisoformat(v), self.ir.time_grain, self.ir, calendar) for n, v in subject
+                     if n in times and v[:1].isdigit()), None)
 
     def _at(self, tier: int, kind: FactKind, value, unit, column: ColumnInfo, point: _Point, label=None) -> None:
         self._add(tier, kind, value, unit, column.name, subject=point.row.subject, period=point.period,

@@ -34,6 +34,7 @@ import sqlglot
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.engine.base import SemiMeta
+from phase_b.engine.bucket_position import bucket_calendar
 from phase_b.index import policy
 from phase_b.s1.measure_shapes import SEMI_ADDITIVE_RULES
 
@@ -65,6 +66,7 @@ class Plan:
     week_start: str
     guard_members: tuple[str, ...] = ()   # hidden currency / unit measures of the query (unit_guard)
     having: tuple[tuple[str, str, str], ...] = ()     # (IR id, operator, number): one more parameter each, in order
+    year_start: int = 1                   # first month of the year of the quarter / year buckets
 
 
 def semi_measures(manifest: dict, ir_measures: list[str]) -> list[str]:
@@ -141,7 +143,8 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
                 tuple((m, d) for m, d in ir.order_by if "." in m), ir.limit, info.tenant.calendar.week_start,
                 guard_members=tuple(m for m in q["measures"] if m not in members),
                 having=tuple((h.measure, op, number) for h in ir.having
-                             for op, number in tr.group_conditions(h, whole=False)))
+                             for op, number in tr.group_conditions(h, whole=False)),
+                year_start=bucket_calendar(ir, info.tenant.calendar).fiscal_year_start_month)
     return q, plan
 
 
@@ -150,8 +153,15 @@ def _q(name: str, dialect: str) -> str:
     return "[" + name.replace("]", "]]") + "]" if dialect == "tsql" else '"' + name.replace('"', '""') + '"'
 
 
-def _bucket(col: str, grain: str | None, dialect: str, week_start: str) -> str:
-    """The bucket start of the day column `col` (already quoted), same bucket as Cube's granularity."""
+def _bucket(col: str, grain: str | None, dialect: str, week_start: str, year_start: int = 1) -> str:
+    """The bucket start of the day column `col` (already quoted), same bucket as Cube's granularity. A fiscal quarter or
+    year is the calendar one of the day moved back by `shift` months, moved forward again."""
+    shift = (year_start - 1) % {"quarter": 3, "year": 12}.get(grain, 1)
+    if shift:
+        if dialect == "tsql":
+            return f"DATEADD(month, {shift}, {_bucket(f'DATEADD(month, -{shift}, {col})', grain, dialect, week_start)})"
+        return f"({_bucket(f'({col} - INTERVAL {chr(39)}{shift} month{chr(39)})', grain, dialect, week_start)} " \
+               f"+ INTERVAL '{shift} month')"
     if grain in (None, "day"):
         return col
     w = _DAYS.index(week_start)
@@ -220,7 +230,7 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
         raise SemiRefusal("semi_additive_time_column_missing")
     cols, groups, out_alias = [], [], {}                      # out_alias: IR id -> output alias
     day_q = _q(day, dialect)
-    bucket = _bucket(day_q, plan.grain, dialect, plan.week_start)
+    bucket = _bucket(day_q, plan.grain, dialect, plan.week_start, plan.year_start)
     ent_q = [_q(a, dialect) for a, m in items if m in plan.entity_members]
     part = ", ".join([*([bucket] if plan.grain else []), *(ent_q if plan.rule in _PER_ENTITY else [])])
     select, ids = [], []
@@ -254,11 +264,12 @@ def build(compiled, dialect: str, plan: Plan) -> tuple[str, tuple[str, ...], Sem
     days_for = plan.measure_ids if plan.rule == "avg" else ()
     tail += [f"COUNT({_q(out_alias[m], dialect)}) AS {_q(f'pk__days{i}', dialect)}" for i, m in enumerate(days_for)]
     order = []
+    down = "DESC" if dialect == "tsql" else "DESC NULLS LAST"       # Postgres puts blanks first: they would fill a Top N
     for mid, direction in plan.order_by:
         if mid in out_alias:
-            order.append(f"{_q(out_alias[mid], dialect)} {'DESC' if direction == 'desc' else 'ASC'}")
+            order.append(f"{_q(out_alias[mid], dialect)} {down if direction == 'desc' else 'ASC'}")
     if not order and plan.limit is not None and plan.ir_dimensions and not plan.grain:
-        order.append(f"{_q(out_alias[_ir_id(plan.measure_members[0])], dialect)} DESC")   # Cube's default order
+        order.append(f"{_q(out_alias[_ir_id(plan.measure_members[0])], dialect)} {down}")   # Cube's default order
     if not order and plan.grain:
         order.append(f"{_q(out_alias[_ir_id(next(m for a, m in items if m.startswith(plan.time_member + '.')))], dialect)} ASC")
     order_sql = f" ORDER BY {', '.join(order)}" if order else ""

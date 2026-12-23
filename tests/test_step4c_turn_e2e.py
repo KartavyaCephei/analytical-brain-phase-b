@@ -397,14 +397,11 @@ def test_having_card_is_not_covered_deferred_feature(hx):
     assert hx.gw_calls == []
 
 
-def test_fiscal_quarter_buckets_are_not_covered_on_the_fiscal_tenant(bx):
-    """Brief: a not_covered card (fiscal buckets). F-beta's fiscal year starts in April: quarter grain is refused
-    with deferred_feature:fiscal_buckets and no statement runs."""
+def test_fiscal_quarters_are_answered_on_the_fiscal_tenant(bx):
+    """F-beta's fiscal year starts in April: a trend by quarter is answered (v1.1 FLT-7)."""
     resp = bx.run(sq(1, plans=[bx.ir(time_grain="quarter")], purposes=["trend"]))
     c = cards(resp)["sq_1"]
-    assert c.status == "not_covered"
-    assert c.not_covered_reason == "deferred_feature" and c.not_covered_detail == "deferred_feature:fiscal_buckets"
-    assert bx.gw_calls == []
+    assert c.status == "ok" and len(bx.gw_calls) >= 1
 
 
 def test_a_planned_not_covered_route_passes_through(hx):

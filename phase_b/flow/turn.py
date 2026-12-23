@@ -330,7 +330,7 @@ async def _joined(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, sides: lis
     if res.case == 2 and ir.time_grain is not None and res.columns and not how.get("by_position"):
         # the joined time column is "<time dimension>.<grain after the roll-up>"; B10 knows it as TIME_KEY
         at = len(ir.dimensions)
-        ir = ir.model_copy(update={"time_grain": res.columns[at].rsplit(".", 1)[1]})
+        ir = ir.model_copy(update={"time_grain": res.columns[at].rsplit(".", 1)[1].removeprefix("fiscal_")})
         res = dataclasses.replace(res, columns=[*res.columns[:at], TIME_KEY, *res.columns[at + 1:]])
     run = _run_of(sq, i, ir, res.status, sql=res.sql, params=res.params, statements=res.statements,
                   code=res.error_code)

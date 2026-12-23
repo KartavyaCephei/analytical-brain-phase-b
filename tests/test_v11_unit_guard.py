@@ -217,6 +217,14 @@ def test_the_guard_sees_only_the_rows_of_the_user(run, fixture_alpha):
     _refused(run(d, _ir(), role="role_all", tenant=run.tenant), "mixed_currency")
 
 
+def test_a_number_keeps_its_currency_when_the_currency_column_is_blocked(run):
+    """Owner, 22 Dec 2026: an amount without its currency can mislead, so the currency stays; the column does not."""
+    d = _one_code_role(_guarded())
+    next(r for r in h.tenant(d)["roles"] if r["name"] == "role_a")["column_blocks"] = [CODE]
+    res = run(d, _ir(), role="role_a")
+    assert (res.status, res.columns, res.row_units) == ("ok", [AMOUNT], {AMOUNT: ("CODE_1",)})
+
+
 def test_a_refusal_never_holds_the_guard_column_or_its_values(run, caplog):
     d = _guarded()
     next(r for r in h.tenant(d)["roles"] if r["name"] == "role_all")["column_blocks"] = [CODE]

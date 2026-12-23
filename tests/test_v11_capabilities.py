@@ -32,7 +32,7 @@ RUN = asyncio.run
 ROOT = Path(cap.__file__).resolve().parents[1]
 RATIO, STOCK, STOCK_KEY, TIME = "flows_b.ratio_b", "snap_b.measure_h", "snap_b.entity_key", "flows_b.date_b"
 ROWS = [*cap.TABLE.items(), *cap.CONFLICTS.items()]
-MODEL_OPS = {"measures:not_one_query", "time_grain:fiscal_bucket", "rank.partition_by:not_grouped",
+MODEL_OPS = {"measures:not_one_query", "order_by:not_selected", "time_grain:fiscal_bucket", "rank.partition_by:not_grouped",
              "filters.values:several_dates", "filters.values:unclear"}              # added by cap.refusal
 OTHER_OPS = {"having.measure:not_selected", "having.values:unclear", "rank.by:not_selected", "rank.by:derived", "order_by:derived", "combine.ops:many_sides"}
 
@@ -138,6 +138,7 @@ EXAMPLES = {
     "rank.partition_by:not_grouped": dict(rank=Rank(by=MD, n=3, partition_by=[CHANNEL])),
     "share": dict(share=Share(measure=MD, by=EK_B)),
     "order_by:derived": dict(order_by=[("diff", "desc")]),
+    "order_by:not_selected": dict(order_by=[("flows_b.measure_e", "desc")], limit=5),
     frozenset({"compare", "time_grain"}): dict(compare=Compare(kind="previous_period"), time_grain="month"),
     frozenset({"compare", "rank.by:not_selected"}): dict(rank=Rank(by="flows_b.measure_e", n=3)),
     frozenset({"rank.partition_by", "share"}): dict(rank=Rank(by=MD, n=3, partition_by=[EK_B]), share=Share(measure=MD, by=EK_B)),
@@ -204,12 +205,22 @@ def test_a_refused_cell_gives_its_code_and_runs_nothing():
 
 def test_several_refused_parts_give_the_same_first_code_as_v1_0():
     parts = [("having.measure:diff", cap.HAVING_DERIVED), ("filters.values:unclear", cap.VALUES_UNCLEAR),
-             ("time_grain:fiscal_bucket", cap.FISCAL_BUCKETS),
              ("rank.by:derived", cap.RANK_BY_DERIVED), ("order_by:derived", cap.ORDER_BY_DERIVED)]
     for i, (_, code) in enumerate(parts):
         asked = {k: v for op, _ in parts[i:] for k, v in EXAMPLES[op].items()}
         ir = IRv1(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, **asked)
         assert cap.refusal(ir, None, doc("beta"), "postgres") == code
+
+
+def test_an_order_by_a_shown_column_is_not_refused():
+    """Only an order that the engine would drop is refused: a value or group that is not in the answer."""
+    def code(**kw):
+        return cap.refusal(IRv1(**{**dict(view="view_b", measures=[MD], dimensions=[EK_B], time=ALL, limit=5), **kw}), None,
+                           doc("beta"), "postgres")
+    assert code(order_by=[(MD, "desc"), (EK_B, "asc")]) is None
+    assert code(order_by=[(CHANNEL, "asc")]) == code(order_by=[(TIME, "asc")]) == cap.ORDER_BY_NOT_SELECTED
+    assert code(order_by=[(TIME, "asc")], time_grain="month", dimensions=[]) is None
+    assert code(order_by=[("flows_b.measure_e", "desc")], dimensions=[], limit=None) is None     # one row has no order
 
 
 def test_measure_types_come_from_the_model():

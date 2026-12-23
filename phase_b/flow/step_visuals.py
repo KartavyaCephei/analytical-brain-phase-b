@@ -21,6 +21,7 @@ from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
 from phase_b.flow.visuals import build_card_visuals
+from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.index import policy
 
 
@@ -66,6 +67,7 @@ class _Values:
 
     def __init__(self, ctx: LoadedContext, shaped: Mapping[str, ShapedRun], limit: int):
         self.shaped, self.limit = shaped, limit
+        self.ctx = ctx
         members = {m for sr in shaped.values() for r in sr.rows for c in r if (m := _member_of(c))}
         members |= {m for sr in shaped.values() for c in sr.run.derived_metrics if (m := _member_of(c))}
         self.visible = visible_members(ctx, members)
@@ -95,15 +97,35 @@ class _Values:
                     labels[m] = sr.measure_label
         return labels
 
+    def _value_labels(self, pairs: list[tuple[ShapedRun, dict]], columns: list[str]) -> dict[str, dict[str, str]]:
+        """The fiscal name of each quarter or year in `columns`; {} for every other table."""
+        labels: dict[str, dict[str, str]] = {}
+        pairs = [(sr, row) for sr, row in pairs if sr.run.ir is not None and sr.run.ir.time_grain in ("quarter", "year")]
+        cal = policy.get_model(self.ctx.manifest).tenant.calendar if pairs else None
+        for sr, row in pairs:
+            ir = sr.run.ir
+            if bucket_calendar(ir, cal).type != "fiscal_month":
+                continue
+            for col in columns:
+                grain = ir.time_grain if col in (TIME_KEY, baseline_col(TIME_KEY)) else col.rsplit(".", 1)[-1].removeprefix("fiscal_") \
+                    if col.endswith((".fiscal_quarter", ".fiscal_year")) else None
+                if grain not in ("quarter", "year") or row.get(col) is None:
+                    continue
+                raw = _raw(row[col])
+                start = date.fromisoformat(raw[:10])
+                labels.setdefault(col, {})[raw] = label_of(start, grain, ir, cal)
+        return labels
+
     def _table(self, runs: list[ShapedRun], columns: list[str]) -> VisualData:
         cols = self._keep(columns)
-        rows = [{**sr.run.derived_metrics, **r} for sr in runs for r in sr.rows]
-        cut = len(rows) > self.limit
+        pairs = [(sr, {**sr.run.derived_metrics, **r}) for sr in runs for r in sr.rows]
+        cut = len(pairs) > self.limit
         truncated = cut or any(sr.run.rows_meta is not None and sr.run.rows_meta.truncated for sr in runs)
         return VisualData(columns=cols,
-                          rows=[[_raw(r.get(c)) for c in cols] for r in rows[:self.limit]],
+                          rows=[[_raw(r.get(c)) for c in cols] for _, r in pairs[:self.limit]],
                           truncated=truncated,
-                          column_labels=self._column_labels(cols, runs))
+                          column_labels=self._column_labels(cols, runs),
+                          value_labels=self._value_labels(pairs[:self.limit], cols) or None)
 
     def kpi(self, spec: VisualSpec) -> VisualData:
         col = spec.series[0] if spec.series else spec.measure

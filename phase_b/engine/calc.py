@@ -49,6 +49,20 @@ def _next_bucket(d: date, grain: Grain) -> date:
     return _add_months(d, {"month": 1, "quarter": 3, "year": 12}[grain])
 
 
+def bucket_label(start: date, grain: Grain, fiscal_year_start_month: int = 1,
+                 fiscal_year_label: str = "end_year", *, fiscal: bool = True) -> str:
+    """Readable label for a bucket start; fiscal quarters and years use the tenant's FY naming rule."""
+    if grain not in ("quarter", "year") or not fiscal:
+        return start.isoformat()
+    first_year = start.year if start.month >= fiscal_year_start_month else start.year - 1
+    year = first_year + (1 if fiscal_year_label == "end_year" and fiscal_year_start_month > 1 else 0)
+    fy = f"FY{year}"
+    if grain == "year":
+        return fy
+    quarter = ((start.month - fiscal_year_start_month) % 12) // 3 + 1
+    return f"{fy} Q{quarter}"
+
+
 def _grid_key(key: date | datetime, grain: Grain, week_start: str, fiscal_year_start_month: int) -> date:
     """A row key as a date on the bucket grid. A datetime must be a midnight value; a key that is not the start
     of a bucket raises ValueError (a row is never dropped silently)."""

@@ -184,9 +184,10 @@ def _fact_entry(fact: Fact, marker: str | None, locale: Any, dates: dict) -> dic
     group = {d: c for d, c in fact.subject if d not in days}
     if len(dates[fact.run_id, fact.period]) > 1:
         group |= {d: fmt.period((day, date.fromordinal(day.toordinal() + 1)), locale) for d, day in days.items()}
+    period = fmt.period(fact.period, locale) if fact.period else None
     change = fact.kind in _CHANGES and fact.label != "absolute difference" and fact.value
     entry = {"marker": marker, "fact": _FACT_WORDS.get(fact.kind, fact.kind), "of": fact.measure.removesuffix(" (baseline)"), "group": group,
-             "period": fmt.period(fact.period, locale) if fact.period else None,
+             "period": period and (f"{fact.bucket_name} ({period})" if fact.bucket_name else period),
              "side": readable(fact.side) if fact.side else None, "value": number_text(fact, locale),
              "change": ("up" if fact.value > 0 else "down") if change else None,
              "note": _LABEL_WORDS.get(fact.label, fact.label)}

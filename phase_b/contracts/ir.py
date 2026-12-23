@@ -104,6 +104,7 @@ class IRv1(Contract):
     dimensions: list[str] = []
     time: TimeRange | None = None
     time_grain: Literal["day", "week", "month", "quarter", "year"] | None = None
+    time_grain_calendar: Literal["gregorian", "fiscal"] | None = None
     filters: list[Filter] = []
     having: list[Having] = []
     compare: Compare | None = None

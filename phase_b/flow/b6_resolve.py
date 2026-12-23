@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from phase_b.contracts.ir import Compare, Filter, IRv1, TimeRange
 from phase_b.contracts.s1_ext import CalendarConfig
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.engine.bucket_position import align_range
 from phase_b.index import policy, s2
 
 Range = tuple[date, date]
@@ -305,6 +306,19 @@ def apply_defaults(ir: IRv1, ctx: LoadedContext) -> tuple[IRv1, list[str]]:
     return (ir.model_copy(update=update) if update else ir), applied
 
 
+def _one_calendar(ir: IRv1, cal: CalendarConfig, *, asked: bool) -> IRv1:
+    """Every relative period of a quarter or year trend counts in the calendar of its buckets (FLT-9)."""
+    try:
+        update = {"time": align_range(ir.time, ir, cal, asked=asked)}
+        if ir.compare is not None:
+            periods = {k: align_range(p, ir, cal) for k in ("period_a", "period_b")
+                       if (p := getattr(ir.compare, k)) is not None}
+            update["compare"] = ir.compare.model_copy(update=periods)
+    except ValueError:
+        raise ResolveError("incompatible_grain") from None
+    return ir.model_copy(update=update)
+
+
 def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     cal = calendar_of(ctx.settings)
     ext = _view_ext(ctx, ir.view)
@@ -312,6 +326,7 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     today = local_today(now, tz)
     explicit = ir.time is not None
     eff, applied = apply_defaults(ir, ctx)
+    eff = _one_calendar(eff, cal, asked=explicit)
     cmp_ = resolve_compare(eff.compare, eff.time, cal, today) if eff.compare else None
     if cmp_ is not None and cmp_.mode != eff.compare.compare_mode:  # "how made" shows what was done
         eff = eff.model_copy(update={"compare": eff.compare.model_copy(update={"compare_mode": cmp_.mode})})

@@ -113,10 +113,7 @@ def test_14_3_6_an_explicit_day_grain_on_a_month_view_is_cannot_prorate_grain():
 
 
 def test_14_3_6_fiscal_and_gregorian_ranges_at_quarter_grain_are_refused():
-    """14.3 #6 stand-in (the calendar is per tenant, see the report): one side fiscal, the other gregorian, at
-    quarter grain. Owner decision 19 Dec 2026 (option b): quarter/year grouping on a fiscal tenant is refused first
-    (deferred_feature:fiscal_buckets); the incompatible_grain path returns when fiscal buckets are built. #6
-    incompatible_grain stays covered by the time-zone stand-in."""
+    """14.3 #6 stand-in (the calendar is per tenant): one side fiscal, the other gregorian, at quarter grain."""
     d = doc("beta")
 
     def rng(cal):
@@ -124,7 +121,7 @@ def test_14_3_6_fiscal_and_gregorian_ranges_at_quarter_grain_are_refused():
 
     sides = [_ir("view_b", MB, time_grain="quarter", time=rng("fiscal")),
              _ir("view_c", MC, time_grain="quarter", time=rng("gregorian"))]
-    _refused(sides, _combine(["diff"]), d, "deferred_feature:fiscal_buckets")
+    _refused(sides, _combine(["diff"]), d, "incompatible_grain")
 
 
 def test_14_3_6_two_views_with_different_time_zones_are_incompatible_grain():
@@ -264,13 +261,12 @@ def test_must_m1_dispatch_refuses_a_side_with_having_on_a_measure_that_is_not_sh
     _refused(sides, _combine(["diff"], shared_dimensions=["dim_shared"]), doc("beta"), "deferred_feature:having_not_selected")
 
 
-# ================================================================ fiscal buckets refused until built (owner decision b)
+# ================================================================ fiscal buckets (v1.1 FLT-7)
 @pytest.mark.parametrize("grain", ["quarter", "year"])
-def test_fiscalb_dispatch_refuses_quarter_or_year_grain_on_the_fiscal_tenant(grain):
-    """Owner decision 19 Dec 2026 (option b): beta (fiscal start month 4) with time_grain quarter/year on the sides ->
-    CrossViewRefusal deferred_feature:fiscal_buckets."""
-    sides = [_ir("view_b", MB, time_grain=grain), _ir("view_c", MC, time_grain=grain)]
-    _refused(sides, _combine(["diff"]), doc("beta"), "deferred_feature:fiscal_buckets")
+def test_fiscalb_dispatch_joins_quarters_and_years_of_the_fiscal_tenant(grain):
+    """beta: the fiscal year starts in month 4, on both sides."""
+    d = dispatch([_ir("view_b", MB, time_grain=grain), _ir("view_c", MC, time_grain=grain)], _combine(["diff"]), doc("beta"))
+    assert (d.case, d.time_grain) == (2, grain)
 
 
 def test_fiscalb_dispatch_control_month_grain_and_start_month_1_are_not_refused():

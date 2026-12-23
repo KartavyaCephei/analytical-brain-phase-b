@@ -19,6 +19,7 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1, Rank
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
+from phase_b.engine.bucket_position import bucket_calendar
 from phase_b.engine.crossview import _op_kwargs
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
@@ -370,7 +371,7 @@ class Shaper:
         rng = resolved.time
         if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
             return rows, meta, []   # a share run is not a time series (rows may lack the bucket)
-        calendar = self.info.tenant.calendar
+        calendar = bucket_calendar(ir, self.info.tenant.calendar)
         calendar_kwargs = dict(week_start=calendar.week_start,
                                fiscal_year_start_month=calendar.fiscal_year_start_month)
         # Gap fill runs per series (one per combination of dimension values) and per measure.
@@ -426,7 +427,7 @@ class Shaper:
         """A trend of two sides (CMP-5, CMP-6). The engine placed every bucket; nothing is filled here: a blank stays a
         blank, and a bucket after data_as_of is "no data yet". Also returns the note codes that say why a row has no
         change, or a change of unequal days."""
-        calendar, as_of, grain = self.info.tenant.calendar, self._as_of_date(run, resolved), ir.time_grain
+        calendar, as_of, grain = bucket_calendar(ir, self.info.tenant.calendar), self._as_of_date(run, resolved), ir.time_grain
         two = ir.compare.kind != "segments"                         # two segments have one date for both sides
         before = baseline_col(TIME_KEY) if two else TIME_KEY
         rows = [{**r, **{k: None if r.get(k) is None else self._bucket_key(r[k]) for k in (TIME_KEY, before)}}

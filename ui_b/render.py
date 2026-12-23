@@ -33,7 +33,9 @@ def _caption(data: VisualData) -> str | None:
 def table_frame(data: VisualData | None, locale: LocaleConfig | None) -> tuple[pd.DataFrame, str | None] | None:
     if data is None:
         return None
-    rows = [[value_text(v, locale) for v in r] for r in data.rows]
+    value_labels = getattr(data, "value_labels", None) or {}
+    rows = [[value_labels.get(c, {}).get(str(v), value_text(v, locale)) for c, v in zip(data.columns, r)]
+            for r in data.rows]
     labels = getattr(data, "column_labels", None) or {}          # VisualData.column_labels, when the reply has it
     return pd.DataFrame(rows, columns=[labels.get(c, c) for c in data.columns]), _caption(data)
 
@@ -50,6 +52,7 @@ class ChartPlan:
     tooltip: dict[str, list[str]] | None = None              # per value column: one formatted text per row
     dimension_label: str | None = None                       # VisualSpec.dimension_label, when the reply has it
     column_labels: dict[str, str] | None = None              # VisualData.column_labels, when the reply has it
+    category_labels: dict[str, str] | None = None
 
 
 def chart_plan(spec: VisualSpec, locale: LocaleConfig | None) -> ChartPlan | None:
@@ -75,7 +78,8 @@ def chart_plan(spec: VisualSpec, locale: LocaleConfig | None) -> ChartPlan | Non
     return ChartPlan(spec.kind, frame, x, y, _caption(d), title=spec.title,
                      axis_ticks=axis_ticks(frame, y, locale), tooltip=tooltip,
                      dimension_label=getattr(spec, "dimension_label", None),
-                     column_labels=getattr(d, "column_labels", None))
+                     column_labels=getattr(d, "column_labels", None),
+                     category_labels=((getattr(d, "value_labels", None) or {}).get(x) if x else None))
 
 
 def axis_ticks(frame: pd.DataFrame, y: list[str], locale: LocaleConfig | None) -> list[tuple[float, str]] | None:
@@ -106,7 +110,9 @@ def altair_chart(plan: ChartPlan):
     import altair as alt
     n = len(plan.frame)
     names = plan.column_labels or {}
-    long = pd.DataFrame([{"category": (plan.frame[plan.x].iloc[i] if plan.x else i), "series": names.get(c, c),
+    long = pd.DataFrame([{"category": (plan.category_labels or {}).get(str(plan.frame[plan.x].iloc[i]),
+                                      plan.frame[plan.x].iloc[i]) if plan.x else i,
+                          "series": names.get(c, c),
                           "value": plan.frame[c].iloc[i], "shown": (plan.tooltip or {}).get(c, [None] * n)[i]}
                          for c in plan.y for i in range(n)])
     horizontal = plan.kind == "bar_h"

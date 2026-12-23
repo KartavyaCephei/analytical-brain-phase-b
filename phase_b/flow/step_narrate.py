@@ -77,7 +77,7 @@ def _check_result(text: str, sources: list[ShapedRun], ctx: LoadedContext, quest
     # the N of the plan as well: "the top regions" gives no number, and a follow-up takes it from the turn before
     top_n = {s.run.ir.rank.n for s in described if s.run.ir is not None and s.run.ir.rank is not None}
     names = protected_names(info, described, question, ctx.user)
-    result = check_text(text, facts, locale=locale, names=names, top_n=top_n, raw_names=raw_names(info), subjects=subjects,
+    result = check_text(text, facts, locale=locale, calendar=info.tenant.calendar, names=names, top_n=top_n, raw_names=raw_names(info), subjects=subjects,
                         question_numbers=_question_numbers(question, names, locale))
     if not others or result.ok:
         return result

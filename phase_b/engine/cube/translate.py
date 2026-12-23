@@ -45,6 +45,7 @@ from sqlglot import exp
 from phase_b.contracts.ir import Filter, Having, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
 from phase_b.engine import unit_guard
+from phase_b.engine.bucket_position import align_range, bucket_calendar
 from phase_b.index import policy
 from phase_b.s1 import measure_shapes
 
@@ -211,7 +212,16 @@ class _Build:
             return None
         if kind == "time_dimension":
             self.kind[mid] = "time"
-            return {"name": f["name"], "sql": sql, "type": "time"}
+            out = {"name": f["name"], "sql": sql, "type": "time"}
+            cal = self.info.tenant.calendar
+            if cal.type == "fiscal_month" and cal.fiscal_year_start_month != 1:
+                offset = f"{cal.fiscal_year_start_month - 1} months"
+                # one whole unit: Cube then uses the calendar of the database. "3 months" would be a fixed 90 days.
+                out["granularities"] = [
+                    {"name": "fiscal_quarter", "interval": "1 quarter", "offset": offset},
+                    {"name": "fiscal_year", "interval": "1 year", "offset": offset},
+                ]
+            return out
         self.kind[mid] = "dimension"
         return {"name": f["name"], "sql": sql, "type": DTYPE.get(f.get("datatype"), "string")}
 
@@ -354,6 +364,13 @@ def available_members(manifest: dict, dialect: str = "postgres") -> dict[str, se
 
 
 # ---------------------------------------------------------------- time ranges
+def bucket_granularity(ir: IRv1, tenant: TenantExt) -> str | None:
+    """The Cube granularity of the buckets: "fiscal_<grain>" (made in _field) when the year does not start in January."""
+    if ir.time_grain in ("quarter", "year") and bucket_calendar(ir, tenant.calendar).fiscal_year_start_month != 1:
+        return f"fiscal_{ir.time_grain}"
+    return ir.time_grain
+
+
 def resolve_range(tr: TimeRange, tenant: TenantExt, today: date) -> tuple[date, date] | None:
     """(first day, last day) INCLUSIVE, or None for all_time. ONE time resolver (owner, v1 B4): B6's
     `resolve_time`, with the tenant calendar and the `today` B6 resolved (turn.py passes it to the engine), so the
@@ -489,13 +506,18 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
         q["filters"] = filters
     # B6's time zone order (view > user > tenant), for "today" and for the Cube query below (v1 B4)
     tz = b6_resolve.effective_timezone(info.views[view].ext.timezone, timezone, tenant.calendar.timezone)
+    if tr is not None:
+        try:
+            tr = align_range(tr, ir, tenant.calendar, asked=ir.time is not None)
+        except ValueError:
+            raise UnsupportedIR("incompatible_grain") from None
     if today is None:
         today = b6_resolve.local_today(datetime.now(ZoneInfo("UTC")), tz)
     rng = resolve_range(tr, tenant, today) if tr else None
     if rng is not None or ir.time_grain:
         td: dict[str, Any] = {"dimension": ref(time_dim)}
         if ir.time_grain:
-            td["granularity"] = ir.time_grain
+            td["granularity"] = bucket_granularity(ir, tenant)
         if rng is not None:
             td["dateRange"] = [rng[0].isoformat(), rng[1].isoformat()]
         q["timeDimensions"] = [td]
