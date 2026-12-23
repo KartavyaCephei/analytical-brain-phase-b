@@ -348,9 +348,10 @@ def test_prn2_a_top_n_plan_gives_the_n_largest(world, pub):
     same(run(world, pub, stored)["rows"], sorted(top))
 
 
-def test_prn6_a_limit_that_leaves_rows_out_is_refused(world, pub):
-    """PRN-6: a plan with a limit of its own, not a ranking, leaves rows out: a cut result."""
-    _refused(world, pub, plan(ir(dimensions=[CH], limit=1)), "result_truncated")
+def test_prn6_a_limit_of_the_question_is_removed_and_all_rows_are_compared(world, pub):
+    """PRN-6: with a limit the rows at the cut are not fixed (equal values): the runner gives every row."""
+    same(run(world, pub, plan(ir(dimensions=[CH], limit=1)))["rows"],
+         ref(world.dsn, f"SELECT channel_b, SUM(amount_b) {FLOWS} AND {IN_2024} GROUP BY 1 ORDER BY 1"))
 
 
 def test_prn1_the_runner_works_inside_a_running_event_loop(world, pub):

@@ -615,8 +615,6 @@ def test_pug4_a_run_older_than_the_version_does_not_count(beta, admin_conn):
     """PUG-4: the run must be made after the version was loaded."""
     live_v1_with_a_number(beta, admin_conn)
     check(admin_conn, beta, 2)
-    admin_conn.execute("UPDATE phase_b.confirmed_numbers SET created_at = created_at - interval '2 days' "
-                       "WHERE tenant_id = %s", (beta.id,))
     admin_conn.execute("UPDATE phase_b.confirmed_runs SET created_at = created_at - interval '1 day' "
                        "WHERE tenant_id = %s", (beta.id,))
     blocked(admin_conn, beta, 1, 2)

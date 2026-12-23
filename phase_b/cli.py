@@ -2,6 +2,7 @@
 
     uv run python -m phase_b.cli approve|retire --tenant T --question Q
     uv run python -m phase_b.cli replay --tenant T --from N --to M --profile P --as-of YYYY-MM-DD
+                                       --runner module:attr [--allow-empty --reason R]
     uv run python -m phase_b.cli publish --tenant T --from N --to M [--override --reason R]  (actor = OS login user)
     uv run python -m phase_b.cli delete-tenant --tenant T --confirm T
     uv run python -m phase_b.cli confirm-add --tenant T --file F
@@ -14,9 +15,12 @@ tables must not be writable by the runtime role.
 `replay` and `confirm-check` need an engine: `--runner module:attr` names an object with
 `run(tenant_id=, model_version=, payload=, as_of_date=)`; the one of the product is
 `phase_b.offline.engine_runner:RUNNER`.
+`replay --allow-empty --reason R`: a replay that compared nothing (no approved question, or no data on both versions)
+passes; the login user and the reason are stored.
 Exit codes: 0 done, 2 refused or bad input, 3 blocked by a regression or a wrong confirmed number. Output holds no
 client value: the confirmed values and the found ones go only to the report file of `confirm-check --out`. Inside the
-repository --file and --out may only be in tenants/, logs/ or exports/.
+repository, or another clone or worktree of it, --file and --out may only be in tenants/, logs/ or exports/; inside any
+other repository they are refused.
 """
 from __future__ import annotations
 
@@ -60,6 +64,8 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--profile", required=True)
     s.add_argument("--as-of", required=True, help="run date for questions with no stored date")
     s.add_argument("--runner", help="module:attr of the plan runner")
+    s.add_argument("--allow-empty", action="store_true", help="let a replay that compared nothing pass; needs --reason")
+    s.add_argument("--reason")
     s = sub.add_parser("publish")
     s.add_argument("--tenant", required=True)
     s.add_argument("--from", dest="from_v", type=int, required=True)
@@ -89,15 +95,33 @@ def _load_runner(spec: str):
 
 
 def _client_path(text: str) -> Path:
-    """CNF-9: the real path (links and `..` resolved). Inside the repository only in a client folder. The folders are
-    compared as files, not as text, so another spelling of the repository is the repository too. Git is not called."""
+    """CNF-9: the real path (links and `..` resolved). Inside this project only in a client folder: in this folder, and in
+    every other clone or worktree of it. Inside another repository never: nobody knows what is ignored there. The nearest
+    repository above the path counts. The folders are compared as files, not as text, so another spelling of the
+    repository is the repository too. Git is not called: a clone has a folder `.git`, a worktree a file."""
     path = Path(os.path.realpath(text))
     for parent in path.parents:
-        if parent.exists() and os.path.samefile(parent, REPO):
+        here = parent.exists() and os.path.samefile(parent, REPO)
+        if here or (parent / ".git").exists():
             parts = path.relative_to(parent).parts
-            if len(parts) < 2 or os.path.normcase(parts[0]) not in CLIENT_FOLDERS:
+            ours = here or (parent / "phase_b" / "cli.py").is_file()
+            if not ours or len(parts) < 2 or os.path.normcase(parts[0]) not in CLIENT_FOLDERS:
                 raise confirmed.ConfirmedRefused("path_not_in_a_client_folder")
+            break
     return path
+
+
+def _print_replay(run: replay.ReplayRun) -> None:
+    changed = [r["question_id"] for r in run.regressions if "from_hash" in r]
+    print(f"replay {run.run_id}: {run.status}, compared {run.compared}, skipped {run.skipped}, "
+          f"empty on both sides {run.empty}, could not run {run.refused}, regressions {len(changed)}")
+    for question in changed:
+        print(f"{question} another result")
+    for r in run.regressions:
+        if "code" in r:
+            print(f"{r['question_id']} {r['code']} (version {r['version']})")
+        elif "reason" in r:
+            print(r["reason"])
 
 
 def _confirm_add(conn, tenant: str, path: Path) -> None:
@@ -183,13 +207,16 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                 if r is None:
                     print("refused: no plan runner (--runner module:attr)", file=sys.stderr)
                     return REFUSED
+                if args.allow_empty and not (args.reason or "").strip():
+                    print("refused: --allow-empty needs --reason", file=sys.stderr)
+                    return REFUSED
                 if hasattr(r, "use_store"):         # the runner reads the models of the same store
                     r.use_store(db)
                 run = replay.replay(conn, args.tenant, args.from_v, args.to_v, r,
                                     default_as_of=date.fromisoformat(args.as_of),
-                                    profile=args.profile)
-                print(f"replay {run.run_id}: {run.status}, compared {run.compared}, "
-                      f"skipped {run.skipped}, regressions {len(run.regressions)}")
+                                    profile=args.profile, allow_empty=args.allow_empty, reason=args.reason,
+                                    actor=getpass.getuser() if args.allow_empty else None)     # never free text
+                _print_replay(run)
                 return BLOCKED if run.status == "blocked" else OK
             elif args.cmd == "publish":
                 if args.override and not (args.reason or "").strip():
@@ -197,7 +224,10 @@ def main(argv: list[str] | None = None, *, dbname: str | None = None, runner=Non
                     return REFUSED
                 # who: the OS login user, never free text
                 ov = replay.Override(getpass.getuser(), args.reason) if args.override else None
-                print(replay.publish(conn, args.tenant, args.from_v, args.to_v, override=ov))
+                done = replay.publish_report(conn, args.tenant, args.from_v, args.to_v, override=ov)
+                print(done.outcome)
+                for reason in done.accepted:
+                    print(f"accepted: {reason}")
             elif args.cmd == "confirm-add":
                 _confirm_add(conn, args.tenant, listing)
             elif args.cmd == "confirm-retire":

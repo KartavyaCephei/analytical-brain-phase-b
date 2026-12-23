@@ -10,6 +10,8 @@ import hashlib
 import json
 import math
 import uuid
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Protocol
@@ -36,6 +38,10 @@ class PlanRunRefused(Exception):
         self.code = code
 
 
+class RunnerNotReady(PlanRunRefused):
+    """The runner itself cannot start (a setting is missing): no question can run."""
+
+
 class PublishBlocked(Exception):
     pass
 
@@ -52,7 +58,14 @@ class ReplayRun:
     status: str
     compared: int
     skipped: int
-    regressions: list[dict] = field(default_factory=list)
+    regressions: list[dict] = field(default_factory=list)     # why it is blocked: ids, codes and hashes, no values
+    empty: int = 0                  # questions with no data on both versions: they prove nothing
+    refused: int = 0                # questions that could not run
+
+
+def _is_empty(result: Any) -> bool:
+    """No rows, or only empty values (a total without data is one row with an empty value)."""
+    return isinstance(result, dict) and "rows" in result and all(x is None for row in result["rows"] for x in row)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -76,65 +89,71 @@ def replay(conn, tenant_id: str, from_version: int, to_version: int, runner: Pla
            reason: str | None = None, actor: str | None = None) -> ReplayRun:
     """F4. Each question runs at its stored `as_of_date`, else at `default_as_of` (a fixed run
     date given by the caller).
-    A replay with no approved questions is refused by default: it is stored as blocked.
+    A question that the runner refuses is recorded with its id and code, the others still run, and the run is blocked.
+    A question with no data on both versions is counted apart (`empty`), not as compared.
+    A replay that compared nothing is refused by default: it is stored as blocked.
     Only an explicit owner flag (`allow_empty=True`, with a non-empty reason AND actor) allows it;
-    the run is stored as passed. Only publish() flips the gate — replay() never writes "published"."""
+    the run is stored as passed, with both. Only publish() flips the gate — replay() never writes "published"."""
     with scoped(conn, tenant_id):
         rows = conn.execute(
             "SELECT question_id, status, payload, as_of_date, plan FROM phase_b.approved_questions "
             "WHERE tenant_id = %s ORDER BY question_id", (tenant_id,)).fetchall()
-        loaded = dict(conn.execute(
-            "SELECT version, created_at FROM phase_b.model_versions WHERE tenant_id = %s AND "
-            "version IN (%s, %s)", (tenant_id, from_version, to_version)).fetchall())
-    approved = [r for r in rows if r[1] == "active" and r[2].get("approved")]
-    versions_loaded = from_version in loaded and to_version in loaded
-    if not approved and not allow_empty:
-        run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked", 0, len(rows),
-                        [{"reason": "no_approved_questions"}])
-        _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
-        return run
-    if not approved and allow_empty:
-        if not reason or not reason.strip() or not actor or not actor.strip():
-            run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked", 0, len(rows),
-                            [{"reason": "allow_empty_requires_reason_and_actor"}])
-            _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
-            return run
-    compared, skipped, regressions = 0, 0, []
+    run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked", 0, 0)
+    question = None
     try:
-        for qid, status, payload, as_of, plan in rows:
+        for question, status, payload, as_of, plan in rows:
             if status != "active" or not payload.get("approved"):
-                skipped += 1
+                run.skipped += 1
                 continue
             when = as_of or default_as_of
             # PRN-8: only the runner gets the stored plan; without one it gets none (the real runner refuses that)
             payload = {k: v for k, v in payload.items() if k != "plan"} | ({} if plan is None else {"plan": plan})
-            old = runner.run(tenant_id=tenant_id, model_version=from_version, payload=payload,
-                             as_of_date=when)
-            new = runner.run(tenant_id=tenant_id, model_version=to_version, payload=payload,
-                             as_of_date=when)
-            compared += 1
+            results = []
+            try:
+                for version in (from_version, to_version):
+                    results.append(runner.run(tenant_id=tenant_id, model_version=version, payload=payload,
+                                              as_of_date=when))
+            except RunnerNotReady:
+                raise
+            except PlanRunRefused as e:
+                run.refused += 1
+                run.regressions.append({"question_id": question, "code": e.code, "version": version})
+                continue
+            old, new = results
+            if _is_empty(old) and _is_empty(new):
+                run.empty += 1
+                continue
+            run.compared += 1
             if not _same(old, new):
-                regressions.append({"question_id": qid, "as_of_date": when.isoformat(),
-                                    "from_hash": _digest(old), "to_hash": _digest(new)})
+                run.regressions.append({"question_id": question, "as_of_date": when.isoformat(),
+                                        "from_hash": _digest(old), "to_hash": _digest(new)})
     except Exception as e:     # a failed replay must not leave an older "passed" run in force
-        regressions.append({"error": type(e).__name__})
-        _store(conn, tenant_id, from_version, to_version, default_as_of, profile,
-               ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked", compared, skipped, regressions))
+        run.regressions.append({"question_id": question, "error": type(e).__name__})
+        _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
         raise
-    run = ReplayRun(f"run_{uuid.uuid4().hex[:12]}", "blocked" if regressions else "passed",
-                    compared, skipped, regressions)
-    _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run)
+    allowed_by = (None, None)
+    if not run.compared and not run.regressions:
+        named = bool((reason or "").strip() and (actor or "").strip())
+        if allow_empty and named:
+            allowed_by = (actor.strip(), reason.strip())
+        else:
+            run.regressions.append({"reason": "allow_empty_requires_reason_and_actor" if allow_empty else
+                                    "nothing_compared" if run.empty else "no_approved_questions"})
+    if not run.regressions:
+        run.status = "passed"
+    _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run, *allowed_by)
     return run
 
 
-def _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run) -> None:
+def _store(conn, tenant_id, from_version, to_version, default_as_of, profile, run, actor=None, reason=None) -> None:
+    """`actor`, `reason`: who allowed a replay that compared nothing, and why."""
     with scoped(conn, tenant_id):
         conn.execute(
             "INSERT INTO phase_b.replay_runs (tenant_id, run_id, from_version, to_version, "
-            "as_of_date, profile, status, compared, skipped, regressions) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "as_of_date, profile, status, compared, skipped, empty, regressions, actor, reason) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (tenant_id, run.run_id, from_version, to_version, default_as_of, profile, run.status,
-             run.compared, run.skipped, Jsonb(run.regressions)))
+             run.compared, run.skipped, run.empty, Jsonb(run.regressions), actor, reason))
 
 
 def _log(conn, tenant_id, from_v, to_v, run_id, outcome, override=None, checked=None) -> None:
@@ -154,6 +173,24 @@ class _Checked:
     passed: bool
     wrong: int
     not_run: int
+    reasons: list[str]
+
+
+@dataclass(frozen=True)
+class _Replayed:
+    run_id: str
+    passed: bool
+    reasons: list[str]
+
+
+@dataclass(frozen=True)
+class Published:
+    outcome: str                    # 'published' or 'overridden'
+    accepted: list[str]             # what the override accepted, as text; ids and values are not in it
+
+
+def _by_code(codes: Iterable[str]) -> str:
+    return ", ".join(f"{code}: {n}" for code, n in sorted(Counter(codes).items()))
 
 
 def _check_of(conn, tenant_id: str, version: int, loaded_at) -> _Checked | str | None:
@@ -175,24 +212,53 @@ def _check_of(conn, tenant_id: str, version: int, loaded_at) -> _Checked | str |
     if set(calculated) != active:
         return "the confirmed numbers changed after the last check: run it again"
     wrong = {r["number_id"] for r in results if r["status"] == "wrong"}
-    not_run = {r["number_id"] for r in results if r["status"] == "not_run"} - wrong
-    return _Checked(run_id, status == "passed", len(wrong), len(not_run))
+    not_run = {r["number_id"]: r["code"] for r in reversed(results)       # a number counts once, with its first code
+               if r["status"] == "not_run" and r["number_id"] not in wrong}
+    reasons = []
+    if wrong:
+        reasons.append("confirmed numbers: 1 number is wrong" if len(wrong) == 1 else
+                       f"confirmed numbers: {len(wrong)} numbers are wrong")
+    if not_run:
+        reasons.append(f"confirmed numbers: {len(not_run)} number{'s' * (len(not_run) > 1)} could not run "
+                       f"({_by_code(not_run.values())})")
+    return _Checked(run_id, status == "passed", len(wrong), len(not_run), reasons)
 
 
-def _replay_of(conn, tenant_id: str, from_version: int, to_version: int, loaded_at) -> tuple[str, bool] | None:
-    """The latest replay of this exact pair since `to_version` was loaded: (run id, passed)."""
+def _why_blocked(regressions: list[dict]) -> list[str]:
+    """The reasons of a blocked replay, with counts."""
+    changed = sum("from_hash" in r for r in regressions)
+    codes = [r["code"] for r in regressions if "code" in r]
+    reasons = [f"replay: {r['reason']}" for r in regressions if "reason" in r]
+    if changed:
+        reasons.append("replay: 1 question gives another result" if changed == 1 else
+                       f"replay: {changed} questions give another result")
+    if codes:
+        reasons.append(f"replay: {len(codes)} question{'s' * (len(codes) > 1)} could not run ({_by_code(codes)})")
+    return reasons + [f"replay: it stopped ({r['error']})" for r in regressions if "error" in r]
+
+
+def _replay_of(conn, tenant_id: str, from_version: int, to_version: int, loaded_at) -> _Replayed | None:
+    """The latest replay of this exact pair since `to_version` was loaded."""
     row = conn.execute(
-        "SELECT run_id, status FROM phase_b.replay_runs WHERE tenant_id = %s AND from_version = %s AND "
+        "SELECT run_id, status, regressions FROM phase_b.replay_runs WHERE tenant_id = %s AND from_version = %s AND "
         "to_version = %s AND created_at >= %s ORDER BY created_at DESC, run_id DESC LIMIT 1",
         (tenant_id, from_version, to_version, loaded_at)).fetchone()
-    return None if row is None else (row[0], row[1] == "passed")
+    return None if row is None else _Replayed(row[0], row[1] == "passed", _why_blocked(row[2]))
 
 
 def publish(conn, tenant_id: str, from_version: int, to_version: int,
             override: Override | None = None) -> str:
-    """F5 and PUG-3 to PUG-6. Returns 'published' or 'overridden'. Raises PublishBlocked when the latest replay of
+    """`publish_report`, only its outcome: 'published' or 'overridden'."""
+    return publish_report(conn, tenant_id, from_version, to_version, override).outcome
+
+
+def publish_report(conn, tenant_id: str, from_version: int, to_version: int,
+                   override: Override | None = None) -> Published:
+    """F5 and PUG-3 to PUG-6. Raises PublishBlocked, with every reason, when the latest replay of
     this exact pair, or the latest check of the confirmed numbers on the new version, is missing or not passed and no
-    valid override is given. `from_version` 0: the tenant has no live version, so there is nothing to replay against.
+    valid override is given. `from_version` is the live version, and `to_version` is newer: else the replay compared
+    with something that no user sees, or the version would be logged as published and never served.
+    `from_version` 0: the tenant has no live version, so there is nothing to replay against.
     Step 7 (owner decision, 19 Dec 2026): the gate is bound to the STORED versions. Both versions
     must be loaded, and only a run made after `to_version` was loaded counts. So a publish
     logged before a version exists can never make a later load current. An override cannot skip
@@ -206,31 +272,31 @@ def publish(conn, tenant_id: str, from_version: int, to_version: int,
             "SELECT version, created_at FROM phase_b.model_versions WHERE tenant_id = %s ORDER BY version FOR UPDATE",
             (tenant_id,)).fetchall())
         first, replayed, checked = from_version == 0, None, None
-        blocked: str | None = None
+        live = b1_load.served_version(conn, tenant_id) or 0
+        missing: list[str] = []             # an override cannot replace it
+        failed: list[str] = []              # an override accepts it
         if to_version not in loaded or not (first or from_version in loaded):
-            blocked = "a version of this pair is not loaded"
-        elif first and b1_load.served_version(conn, tenant_id) is not None:
-            blocked = "a version is live: publish from that version"
-        elif conn.execute(
-                "SELECT 1 FROM phase_b.publish_log WHERE tenant_id = %s AND to_version = %s "
-                "AND outcome IN ('published', 'overridden') LIMIT 1", (tenant_id, to_version)).fetchone():
-            blocked = f"version {to_version} is already current"
+            missing.append("a version of this pair is not loaded")
+        elif from_version != live:
+            missing.append(f"version {live} is live: publish from that version" if live else
+                           "no version is live: publish from 0")
+        elif to_version <= live:
+            missing.append(f"version {to_version} is not newer than the live version {live}")
         else:
             replayed = None if first else _replay_of(conn, tenant_id, from_version, to_version, loaded[to_version])
             checked = _check_of(conn, tenant_id, to_version, loaded[to_version])
             if not first and replayed is None:
-                blocked = "no replay of this pair since the new version was loaded"
-            elif isinstance(checked, str):
-                blocked, checked = checked, None
-            elif override is None and replayed is not None and not replayed[1]:
-                blocked = "the replay found a regression"
-            elif override is None and checked is not None and not checked.passed:
-                blocked = f"confirmed numbers: {checked.wrong} wrong, {checked.not_run} could not run"
-        if blocked is None:
-            passed = (replayed is None or replayed[1]) and (checked is None or checked.passed)
-            outcome = "published" if passed else "overridden"
-            _log(conn, tenant_id, from_version, to_version, replayed and replayed[0], outcome,
-                 None if passed else override, checked)
-            return outcome
+                missing.append("no replay of this pair since the new version was loaded")
+            if isinstance(checked, str):
+                missing.append(checked)
+                checked = None
+            for run in (replayed, checked):
+                if run is not None and not run.passed:
+                    failed += run.reasons or ["a run did not pass"]
+        if not missing and (override is not None or not failed):
+            outcome = "overridden" if failed else "published"
+            _log(conn, tenant_id, from_version, to_version, replayed and replayed.run_id, outcome,
+                 override if failed else None, checked)
+            return Published(outcome, failed)
         _log(conn, tenant_id, from_version, to_version, None, "blocked", checked=checked)
-    raise PublishBlocked(blocked)
+    raise PublishBlocked("; ".join(missing + failed))

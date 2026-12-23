@@ -31,12 +31,12 @@ from phase_b.engine.cube.engine import CubeEngine
 from phase_b.engine.cube.live_lookup import live_for
 from phase_b.engine.cube.process import CubeProcess
 from phase_b.engine.period_sides import split_compare, to_compare_rows
-from phase_b.flow import b1_load, b6_resolve, b7_validate, plan_build
+from phase_b.flow import b1_load, b6_resolve, b7_gates, b7_validate, dates, plan_build
 from phase_b.flow.b10_shape import Shaper
 from phase_b.flow.turn import _apply_values, _resolve_all, _total_columns, gateway_context
 from phase_b.gateway.gateway import Gateway
-from phase_b.index import policy
-from phase_b.offline.replay import PlanRunRefused
+from phase_b.index import policy, s2
+from phase_b.offline.replay import PlanRunRefused, RunnerNotReady
 from phase_b.s1.errors import LoaderRefusal
 from phase_b.s1.fabric_runner import FabricReadOnlyRunner, fabric_settings
 
@@ -112,6 +112,15 @@ class EngineRunner:
         turn_id = uuid.uuid4().hex
         gctx = gateway_context(ctx, turn_id)         # no data freshness: the result cache is not used (PRN-4)
 
+        # ---- the dates of the measures, before B6 (as in turn._data_card)
+        split = dates.split(policy.get_model(ctx.manifest), sq)
+        if isinstance(split, b7_gates.Refused):
+            await asyncio.to_thread(self._validate, ctx, sq, turn_id)        # B7 first: its refusal wins
+            raise PlanRunRefused(split.code)
+        if len(split.query_plans) != len(sq.query_plans):       # the form of several plans is not decided yet
+            raise PlanRunRefused("date_split_not_supported")
+        sq = split
+
         # ---- B6: dates and defaults, then filter values (as in turn._data_card)
         try:
             resolved = [b6_resolve.resolve_ir(p, ctx, now=_noon(p, ctx, as_of)) for p in sq.query_plans]
@@ -124,7 +133,13 @@ class EngineRunner:
             with closing(self._store_connect()) as conn:
                 return _resolve_all(conn, live, _without_index_live(conn, ctx), [r.ir for r in resolved])
 
-        outs = [_apply_values(r.ir, res) for r, res in zip(resolved, await asyncio.to_thread(values))]
+        try:
+            found = await asyncio.to_thread(values)
+        except s2.LookupFailed as e:                # not read: never "no value matches"
+            await asyncio.to_thread(self._validate, ctx, sq.model_copy(update={"query_plans": [r.ir for r in resolved]}),
+                                    turn_id)
+            raise PlanRunRefused(e.code) from None
+        outs = [_apply_values(r.ir, res) for r, res in zip(resolved, found)]
         irs = [o.ir if o.kind == "ok" else r.ir for o, r in zip(outs, resolved)]
         await asyncio.to_thread(self._validate, ctx, sq.model_copy(update={"query_plans": irs}), turn_id)
         # ---- a value is never changed or left out in silence
@@ -137,7 +152,9 @@ class EngineRunner:
                 raise PlanRunRefused("value_no_match")
         empty = {i for i, o in enumerate(outs) if o.kind == "empty"}       # nothing matches: no statement, no rows
 
-        # ---- engine and gateway (as in turn._run_plans)
+        # ---- engine and gateway (as in turn._run_plans). A limit of the question goes: with equal values at the cut its
+        # rows are not fixed, so all rows are compared; only the row limit of the engine cuts, and that is refused
+        irs = [ir.model_copy(update={"limit": None}) for ir in irs]
         cross = sq.combine.side_indices if sq.combine is not None else []
         tables = []
         if cross:
@@ -191,10 +208,7 @@ class EngineRunner:
         sides, combine = split_compare(ir, resolved.compare)
         res = await self._joined(ctx, gctx, sides, combine, resolved.today, by_position=True,
                                  requested_grain=ir.time_grain)
-        columns, rows = to_compare_rows(res, ir)
-        if len(rows) < len(res.rows):
-            raise PlanRunRefused("result_truncated")
-        return columns, rows
+        return to_compare_rows(res, ir)
 
     async def _cross(self, ctx, gctx, irs: list[IRv1], combine, today: date) -> tuple[list[str], list]:
         """Several sides, as turn._cross: the joined rows, or one row with the total of each side."""
@@ -286,21 +300,21 @@ class _FromSettings:
     def _build(self) -> EngineRunner:
         prefix = os.environ.get(FABRIC_PREFIX_ENV)
         if not prefix:
-            raise PlanRunRefused(f"setting_missing:{FABRIC_PREFIX_ENV}")
+            raise RunnerNotReady(f"setting_missing:{FABRIC_PREFIX_ENV}")
         if config.APP_PASSWORD is None:
-            raise PlanRunRefused("setting_missing:PHASE_B_APP_PASSWORD")
+            raise RunnerNotReady("setting_missing:PHASE_B_APP_PASSWORD")
         try:
             settings = fabric_settings(prefix)
         except LoaderRefusal as e:          # its detail holds setting names only
             names = [n for v in e.detail.values() for n in v]
-            raise PlanRunRefused(f"{e.code}:{','.join(names)}") from None
+            raise RunnerNotReady(f"{e.code}:{','.join(names)}") from None
         dbname = self._dbname
         store = lambda: connect.connect_app(dbname)           # noqa: E731
         warehouse = FabricReadOnlyRunner(settings, budget=sys.maxsize)    # the gateway caps each run
         try:
             proc = CubeProcess(engine="mssql").start()
         except Exception:       # noqa: BLE001 - its text holds the node log
-            raise PlanRunRefused("cube_start_failed") from None
+            raise RunnerNotReady("cube_start_failed") from None
         atexit.register(warehouse.close)
         atexit.register(proc.stop)          # only the process that was started here
         return EngineRunner(CubeEngine(proc, Gateway(warehouse, store)), store)

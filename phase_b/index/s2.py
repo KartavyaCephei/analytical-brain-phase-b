@@ -33,6 +33,14 @@ class LookupRefused(Exception):
         super().__init__(f"{code}: {dimension_id}")
 
 
+class LookupFailed(Exception):
+    """The values could not be read (a statement failed or was refused). Never the same as "no value matches"."""
+
+    def __init__(self, code: str, dimension_id: str):
+        self.code, self.dimension_id = code, dimension_id
+        super().__init__(f"{code}: {dimension_id}")
+
+
 # ---------- normalisation ----------
 def _norm_chars(text: str) -> tuple[str, list[int]]:
     """NFKD, accents removed, casefolded, runs of white space collapsed to one space.
