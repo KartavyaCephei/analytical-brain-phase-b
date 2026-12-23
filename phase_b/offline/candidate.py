@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
+from psycopg.types.json import Jsonb
+
 from phase_b.index import s3
 from phase_b.index.embed import EmbedFn
 from phase_b.index.scope import scoped
@@ -16,8 +18,13 @@ class CandidateRefused(Exception):
 
 
 def create_candidate(conn, tenant_id: str, question_id: str, question_text: str, payload: dict,
-                     embed_fn: EmbedFn, as_of_date: date | None = None) -> None:
-    s3.add_candidate(conn, tenant_id, question_id, question_text, payload, embed_fn, as_of_date)
+                     embed_fn: EmbedFn, as_of_date: date | None = None, plan: dict | None = None) -> None:
+    """`plan`: the stored plan for the runner (PRN-8). It has its own column, because `payload` goes to the AI."""
+    with scoped(conn, tenant_id):
+        s3.add_candidate(conn, tenant_id, question_id, question_text, payload, embed_fn, as_of_date)
+        if plan is not None:
+            conn.execute("UPDATE phase_b.approved_questions SET plan = %s WHERE tenant_id = %s AND question_id = %s",
+                         (Jsonb(plan), tenant_id, question_id))
 
 
 def propose_from_verdict(conn, tenant_id: str, verdict_target_id: str, question_text: str,
