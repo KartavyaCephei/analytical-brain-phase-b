@@ -1,0 +1,2742 @@
+{
+ "commit": "1df820e",
+ "tables": {
+  "agent_runs": {
+   "id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "agent_name": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "graph_thread_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "langfuse_trace_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tokens_in": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tokens_out": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "cost_usd": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "started_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "finished_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   }
+  },
+  "app_users": {
+   "id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "email": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "role": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "password_hash": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "last_login_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   }
+  },
+  "benchmarks": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "metric_id": {
+    "decision": "used",
+    "place": "MeasureExt.benchmarks",
+    "published": true
+   },
+   "benchmark_type": {
+    "decision": "used",
+    "place": "Benchmark.kind",
+    "published": true
+   },
+   "definition": {
+    "decision": "used",
+    "place": "Benchmark.measure",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "business_rules": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "CalculatedRule.name",
+    "published": true
+   },
+   "rule_type": {
+    "decision": "used",
+    "place": "CalculatedRule.kind",
+    "published": false
+   },
+   "description": {
+    "decision": "used",
+    "place": "MeasureExt.rules",
+    "published": false
+   },
+   "applies_to": {
+    "decision": "used",
+    "place": "CalculatedRule.entity",
+    "published": false
+   },
+   "condition_ast": {
+    "decision": "used",
+    "place": "CalculatedRule.op",
+    "published": false
+   },
+   "compiled_sql": {
+    "decision": "excluded",
+    "reason": "our engine makes the SQL",
+    "published": false
+   },
+   "output": {
+    "decision": "used",
+    "place": "CalculatedRule.labels",
+    "published": false
+   },
+   "time_scope": {
+    "decision": "used",
+    "place": "CalculatedRule.per",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "template_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "catalog_snapshots": {
+   "id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "connection_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "schema_hash": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "tables_seen": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "columns_seen": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "taken_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   }
+  },
+  "change_events": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "connection_id": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "from_snapshot": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "to_snapshot": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "change_type": {
+    "decision": "used",
+    "place": "DataProblem.kind",
+    "published": false
+   },
+   "object_ref": {
+    "decision": "used",
+    "place": "DataProblem.target",
+    "published": false
+   },
+   "affected": {
+    "decision": "used",
+    "place": "DataProblem.target",
+    "published": false
+   },
+   "state": {
+    "decision": "used",
+    "place": "DataProblem.state",
+    "published": false
+   },
+   "detected_at": {
+    "decision": "used",
+    "place": "DataProblem.as_of",
+    "published": false
+   }
+  },
+  "column_profiles": {
+   "column_id": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "strategy": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "null_pct": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "empty_pct": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "distinct_count": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "distinct_is_approx": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "min_value": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "max_value": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "avg_value": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "top_values": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "inferred_type": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "patterns": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "monthly_counts": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "sample_values": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   },
+   "profiled_at": {
+    "decision": "excluded",
+    "reason": "statistics for the proposals of onboarding",
+    "published": false
+   }
+  },
+  "company_facts": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "fact_type": {
+    "decision": "used",
+    "place": "CalendarConfig.fiscal_year_start_month",
+    "published": false
+   },
+   "value": {
+    "decision": "used",
+    "place": "CalendarConfig.fiscal_year_start_month",
+    "published": false
+   },
+   "grounded_in_data": {
+    "decision": "excluded",
+    "reason": "only for the review",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "concept_mappings": {
+   "id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "concept_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "dataset_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "field_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   }
+  },
+  "connection_checks": {
+   "id": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "connection_id": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "check_name": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "passed": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "details": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   },
+   "checked_at": {
+    "decision": "excluded",
+    "reason": "technical",
+    "published": false
+   }
+  },
+  "connection_secrets": {
+   "connection_id": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "ciphertext": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "nonce": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "key_version": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "rotated_at": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   }
+  },
+  "connections": {
+   "id": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "name": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "engine": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "host": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "port": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "database_name": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "user_name": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "read_only_verified": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "last_check_at": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   },
+   "limits": {
+    "decision": "excluded",
+    "reason": "technical, secret",
+    "published": false
+   }
+  },
+  "data_issues": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "physical_table_id": {
+    "decision": "used",
+    "place": "DataProblem.target",
+    "published": true
+   },
+   "physical_column_id": {
+    "decision": "used",
+    "place": "DataProblem.target",
+    "published": true
+   },
+   "check_type": {
+    "decision": "used",
+    "place": "DataProblem.kind",
+    "published": true
+   },
+   "severity": {
+    "decision": "used",
+    "place": "DataProblem.severity",
+    "published": false
+   },
+   "measurement": {
+    "decision": "excluded",
+    "reason": "the size is in the text of the problem",
+    "published": false
+   },
+   "impact_text": {
+    "decision": "used",
+    "place": "DataProblem.text",
+    "published": true
+   },
+   "proposed_handling": {
+    "decision": "excluded",
+    "reason": "a proposal; the accepted fix is in the formula",
+    "published": false
+   },
+   "handling_expression": {
+    "decision": "used",
+    "place": "ossie:Field.expression",
+    "published": true
+   },
+   "state": {
+    "decision": "used",
+    "place": "DataProblem.state",
+    "published": false
+   },
+   "detected_at": {
+    "decision": "used",
+    "place": "DataProblem.as_of",
+    "published": false
+   }
+  },
+  "datasets": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "physical_table_id": {
+    "decision": "used",
+    "place": "DatasetExt.ident",
+    "published": true
+   },
+   "source_sql": {
+    "decision": "excluded",
+    "reason": "our dataset is one table; a query as source is refused",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "ossie:Dataset.name",
+    "published": true
+   },
+   "display_name": {
+    "decision": "used",
+    "place": "DatasetExt.label",
+    "published": true
+   },
+   "description": {
+    "decision": "used",
+    "place": "ossie:Dataset.description",
+    "published": true
+   },
+   "table_role": {
+    "decision": "excluded",
+    "reason": "helps onboarding to propose numbers",
+    "published": false
+   },
+   "grain": {
+    "decision": "used",
+    "place": "DatasetExt.row_meaning",
+    "published": true
+   },
+   "primary_key": {
+    "decision": "used",
+    "place": "DatasetExt.grain_keys",
+    "published": true
+   },
+   "domain": {
+    "decision": "used",
+    "place": "ViewExt.label",
+    "published": false
+   },
+   "ai_context": {
+    "decision": "excluded",
+    "reason": "no code of Phase A fills it",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "when_to_use": {
+    "decision": "used",
+    "place": "DatasetExt.when_to_use",
+    "published": true
+   }
+  },
+  "drivers": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "metric_id": {
+    "decision": "used",
+    "place": "MeasureExt.drivers",
+    "published": false
+   },
+   "driver_type": {
+    "decision": "deferred",
+    "reason": "item 12, separate design for \"why\"",
+    "published": true
+   },
+   "definition": {
+    "decision": "deferred",
+    "reason": "item 12, separate design for \"why\"",
+    "published": false
+   },
+   "strength": {
+    "decision": "deferred",
+    "reason": "item 12, separate design for \"why\"",
+    "published": false
+   },
+   "check_result": {
+    "decision": "deferred",
+    "reason": "item 12, separate design for \"why\"",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "template_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "events": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "Event.name",
+    "published": false
+   },
+   "kind": {
+    "decision": "used",
+    "place": "Event.kind",
+    "published": false
+   },
+   "start_date": {
+    "decision": "used",
+    "place": "Event.start",
+    "published": false
+   },
+   "end_date": {
+    "decision": "used",
+    "place": "Event.end",
+    "published": false
+   },
+   "scope": {
+    "decision": "used",
+    "place": "Event.place",
+    "published": false
+   },
+   "expected_effect": {
+    "decision": "used",
+    "place": "Event.expected_effect",
+    "published": false
+   },
+   "web_finding_id": {
+    "decision": "excluded",
+    "reason": "where onboarding found it; we keep the source as text",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "external_series": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "deferred",
+    "reason": "item 20, separate design for \"why\"",
+    "published": false
+   },
+   "source_url": {
+    "decision": "deferred",
+    "reason": "item 20, separate design for \"why\"",
+    "published": false
+   },
+   "grain": {
+    "decision": "deferred",
+    "reason": "item 20, separate design for \"why\"",
+    "published": false
+   },
+   "data": {
+    "decision": "deferred",
+    "reason": "item 20, separate design for \"why\"",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "fields": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "dataset_id": {
+    "decision": "used",
+    "place": "ossie:Dataset.fields",
+    "published": true
+   },
+   "physical_column_id": {
+    "decision": "used",
+    "place": "ossie:Field.expression",
+    "published": true
+   },
+   "name": {
+    "decision": "used",
+    "place": "ossie:Field.name",
+    "published": true
+   },
+   "display_name": {
+    "decision": "used",
+    "place": "ossie:Field.label",
+    "published": true
+   },
+   "description": {
+    "decision": "used",
+    "place": "ossie:Field.description",
+    "published": true
+   },
+   "expression": {
+    "decision": "used",
+    "place": "ossie:Field.expression",
+    "published": true
+   },
+   "field_role": {
+    "decision": "used",
+    "place": "ViewSpec.dimensions",
+    "published": true
+   },
+   "data_type": {
+    "decision": "used",
+    "place": "ossie:Field.datatype",
+    "published": true
+   },
+   "is_time": {
+    "decision": "used",
+    "place": "ViewSpec.time_dimensions",
+    "published": true
+   },
+   "time_grains": {
+    "decision": "excluded",
+    "reason": "no code of Phase A fills it",
+    "published": false
+   },
+   "default_aggregation": {
+    "decision": "excluded",
+    "reason": "each number has its own formula",
+    "published": false
+   },
+   "additivity": {
+    "decision": "excluded",
+    "reason": "we keep it on the number, not on the column",
+    "published": false
+   },
+   "unit": {
+    "decision": "excluded",
+    "reason": "we keep it on the number, not on the column",
+    "published": false
+   },
+   "format": {
+    "decision": "used",
+    "place": "DimensionExt.display_format",
+    "published": true
+   },
+   "ai_context": {
+    "decision": "excluded",
+    "reason": "no code of Phase A fills it",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "glossary_terms": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "term": {
+    "decision": "used",
+    "place": "GlossaryTerm.term",
+    "published": false
+   },
+   "definition": {
+    "decision": "used",
+    "place": "GlossaryTerm.meaning",
+    "published": false
+   },
+   "term_type": {
+    "decision": "used",
+    "place": "GlossaryTerm.kind",
+    "published": false
+   },
+   "linked_objects": {
+    "decision": "used",
+    "place": "GlossaryTerm.linked",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "hierarchies": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "LevelList.name",
+    "published": true
+   },
+   "kind": {
+    "decision": "used",
+    "place": "LevelList.kind",
+    "published": true
+   },
+   "master_dataset_id": {
+    "decision": "excluded",
+    "reason": "follows from the members",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "hierarchy_levels": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "hierarchy_id": {
+    "decision": "used",
+    "place": "LevelList.members",
+    "published": true
+   },
+   "level_no": {
+    "decision": "used",
+    "place": "LevelList.members",
+    "published": true
+   },
+   "name": {
+    "decision": "excluded",
+    "reason": "the label of the column is the name",
+    "published": false
+   },
+   "field_id": {
+    "decision": "used",
+    "place": "LevelList.members",
+    "published": true
+   },
+   "rollup_purity": {
+    "decision": "excluded",
+    "reason": "our loader measures it again",
+    "published": false
+   }
+  },
+  "invites": {
+   "id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "invited_by": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "email": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "role": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "scope": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "note": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "token_hash": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "expires_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "completed_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   }
+  },
+  "metrics": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "ossie:Metric.name",
+    "published": true
+   },
+   "display_name": {
+    "decision": "used",
+    "place": "ossie:Metric.display_name",
+    "published": true
+   },
+   "description": {
+    "decision": "used",
+    "place": "ossie:Metric.description",
+    "published": true
+   },
+   "datatype": {
+    "decision": "excluded",
+    "reason": "the engine gives the type",
+    "published": false
+   },
+   "expression": {
+    "decision": "used",
+    "place": "ossie:Metric.expression",
+    "published": true
+   },
+   "metric_type": {
+    "decision": "excluded",
+    "reason": "read from the formula",
+    "published": false
+   },
+   "depends_on": {
+    "decision": "used",
+    "place": "MeasureExt.ratio",
+    "published": true
+   },
+   "rule_ids": {
+    "decision": "used",
+    "place": "MeasureExt.rules",
+    "published": true
+   },
+   "time_field_id": {
+    "decision": "used",
+    "place": "MeasureExt.date",
+    "published": false
+   },
+   "allowed_dimensions": {
+    "decision": "deferred",
+    "reason": "item 13, separate design for \"why\"",
+    "published": false
+   },
+   "unit": {
+    "decision": "used",
+    "place": "MeasureExt.unit",
+    "published": true
+   },
+   "currency": {
+    "decision": "used",
+    "place": "MeasureExt.currency_column",
+    "published": false
+   },
+   "scale": {
+    "decision": "used",
+    "place": "MeasureExt.display_scale",
+    "published": false
+   },
+   "format": {
+    "decision": "used",
+    "place": "MeasureExt.format",
+    "published": true
+   },
+   "desired_direction": {
+    "decision": "used",
+    "place": "MeasureExt.desired_direction",
+    "published": false
+   },
+   "additivity": {
+    "decision": "used",
+    "place": "MeasureExt.additivity",
+    "published": true
+   },
+   "owner_user_id": {
+    "decision": "excluded",
+    "reason": "no code of Phase A fills it",
+    "published": false
+   },
+   "ai_context": {
+    "decision": "excluded",
+    "reason": "no code of Phase A fills it",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "template_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "entity_field_id": {
+    "decision": "deferred",
+    "reason": "item 16, separate design for \"why\"",
+    "published": false
+   },
+   "rca_profile": {
+    "decision": "used",
+    "place": "MeasureExt.usual_change",
+    "published": false
+   }
+  },
+  "notifications": {
+   "id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "user_id": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "kind": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "title": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "link": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "emailed_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "read_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "belongs to the onboarding product",
+    "published": false
+   }
+  },
+  "package_concepts": {
+   "id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "package_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "key": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "iri": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "owl_kind": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "label": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "comment": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "parent_concept_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "domain_concept_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "range_concept_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "range_datatype": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "equivalent_iris": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "owl_axioms": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "ai_context": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   }
+  },
+  "package_templates": {
+   "id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "package_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "key": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "iri": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "template_type": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "name": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "description": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "definition": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "required_concepts": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "version": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   }
+  },
+  "packages": {
+   "id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "key": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "name": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "description": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "version": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "ontology_iri": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "version_iri": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "prefix": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   }
+  },
+  "physical_columns": {
+   "id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "table_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "column_name": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "ordinal": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "data_type": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "is_nullable": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "recommended": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "selected": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "column_family": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "first_seen_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "last_seen_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "dropped_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   }
+  },
+  "physical_tables": {
+   "id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "connection_id": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "schema_name": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "table_name": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "first_seen_snapshot": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "last_seen_snapshot": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "first_seen_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "last_seen_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "dropped_at": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "object_type": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "row_count": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "last_modified": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "declared_pk": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "declared_fks": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "triage_class": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "business_area": {
+    "decision": "excluded",
+    "reason": "the same information as datasets.domain, before the review",
+    "published": false
+   },
+   "duplicate_of": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "recommended": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "recommend_reason": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   },
+   "selected": {
+    "decision": "excluded",
+    "reason": "scan of the database",
+    "published": false
+   }
+  },
+  "pii_classifications": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "physical_column_id": {
+    "decision": "used",
+    "place": "DimensionExt.pii",
+    "published": true
+   },
+   "pii_class": {
+    "decision": "excluded",
+    "reason": "the action decides, not the class",
+    "published": false
+   },
+   "sensitivity": {
+    "decision": "excluded",
+    "reason": "the action decides, not the class",
+    "published": false
+   },
+   "action": {
+    "decision": "used",
+    "place": "DimensionExt.pii",
+    "published": true
+   },
+   "detection": {
+    "decision": "excluded",
+    "reason": "how onboarding found it",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "relationships": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "used",
+    "place": "ossie:Relationship.name",
+    "published": true
+   },
+   "from_dataset_id": {
+    "decision": "used",
+    "place": "ossie:Relationship.from",
+    "published": true
+   },
+   "to_dataset_id": {
+    "decision": "used",
+    "place": "ossie:Relationship.to",
+    "published": true
+   },
+   "from_columns": {
+    "decision": "used",
+    "place": "ossie:Relationship.from_columns",
+    "published": true
+   },
+   "to_columns": {
+    "decision": "used",
+    "place": "ossie:Relationship.to_columns",
+    "published": true
+   },
+   "cardinality": {
+    "decision": "used",
+    "place": "ossie:Relationship.cardinality",
+    "published": true
+   },
+   "discovery": {
+    "decision": "excluded",
+    "reason": "how onboarding found the link",
+    "published": false
+   },
+   "overlap_pct": {
+    "decision": "excluded",
+    "reason": "our loader measures it again",
+    "published": false
+   },
+   "orphan_pct": {
+    "decision": "excluded",
+    "reason": "our loader measures it again",
+    "published": false
+   },
+   "fanout_test": {
+    "decision": "excluded",
+    "reason": "our loader measures it again",
+    "published": false
+   },
+   "fan_out_risk": {
+    "decision": "excluded",
+    "reason": "our loader measures it again",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "evidence": {
+    "decision": "used",
+    "place": "RelationshipExt.join_type",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "agent_run_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_by": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "approved_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "updated_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "review_items": {
+   "id": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "stage": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "object_type": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "object_id": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "card_kind": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "section": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "title": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "proposal": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "confidence": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "options": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "evidence": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "impact": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "impact_score": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "state": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "reject_reason": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "answer": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "answered_by": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "answered_at": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   },
+   "edited": {
+    "decision": "excluded",
+    "reason": "only for the review; the result is in the item",
+    "published": false
+   }
+  },
+  "search_index": {
+   "id": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "model_version_id": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "object_type": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "object_id": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "content": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "embedding": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "tsv": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   },
+   "metadata": {
+    "decision": "excluded",
+    "reason": "we build our own search",
+    "published": false
+   }
+  },
+  "semantic_model_versions": {
+   "id": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "version": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "ossie_spec_version": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "ossie_yaml": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "catalog_snapshot_id": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "git_commit": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "is_active": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "published_by": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   },
+   "published_at": {
+    "decision": "excluded",
+    "reason": "we keep our own versions",
+    "published": false
+   }
+  },
+  "synonyms": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "object_type": {
+    "decision": "used",
+    "place": "GlossaryTerm.other_words",
+    "published": false
+   },
+   "object_id": {
+    "decision": "used",
+    "place": "GlossaryTerm.other_words",
+    "published": false
+   },
+   "synonym": {
+    "decision": "used",
+    "place": "ossie:Field.ai_context",
+    "published": true
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "tenant_packages": {
+   "id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "package_id": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "package_version": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "version_iri": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "enabled_by": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   },
+   "enabled_at": {
+    "decision": "excluded",
+    "reason": "empty industry packages; they help onboarding to propose items",
+    "published": false
+   }
+  },
+  "tenants": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "name": {
+    "decision": "excluded",
+    "reason": "our client id is separate",
+    "published": false
+   },
+   "website": {
+    "decision": "excluded",
+    "reason": "helps onboarding only",
+    "published": false
+   },
+   "onboarding_stage": {
+    "decision": "excluded",
+    "reason": "state of the onboarding product",
+    "published": false
+   },
+   "langgraph_thread_id": {
+    "decision": "excluded",
+    "reason": "state of the onboarding product",
+    "published": false
+   },
+   "country": {
+    "decision": "used",
+    "place": "LocaleConfig.babel_locale",
+    "published": false
+   },
+   "currency": {
+    "decision": "used",
+    "place": "LocaleConfig.currency_symbol",
+    "published": false
+   },
+   "locale": {
+    "decision": "used",
+    "place": "LocaleConfig.babel_locale",
+    "published": false
+   },
+   "fiscal_year_start": {
+    "decision": "used",
+    "place": "CalendarConfig.fiscal_year_start_month",
+    "published": false
+   },
+   "created_at": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "validation_cases": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "metric_id": {
+    "decision": "used",
+    "place": "ConfirmedNumber.measure",
+    "published": false
+   },
+   "period_start": {
+    "decision": "used",
+    "place": "ConfirmedNumber.start",
+    "published": false
+   },
+   "period_end": {
+    "decision": "used",
+    "place": "ConfirmedNumber.end",
+    "published": false
+   },
+   "filters": {
+    "decision": "used",
+    "place": "ConfirmedNumber.filters",
+    "published": false
+   },
+   "expected_value": {
+    "decision": "used",
+    "place": "ConfirmedNumber.value",
+    "published": false
+   },
+   "tolerance_pct": {
+    "decision": "used",
+    "place": "ConfirmedNumber.tolerance_pct",
+    "published": false
+   },
+   "source": {
+    "decision": "used",
+    "place": "ConfirmedNumber.source",
+    "published": false
+   }
+  },
+  "validation_results": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "case_id": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "model_version_id": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "actual_value": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "variance_pct": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "passed": {
+    "decision": "excluded",
+    "reason": "true before the client answered; not proof of a confirmation",
+    "published": false
+   },
+   "sql_used": {
+    "decision": "excluded",
+    "reason": "our engine makes the SQL",
+    "published": false
+   },
+   "diagnosis": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "attempt": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   },
+   "run_at": {
+    "decision": "excluded",
+    "reason": "our gate stores its own results",
+    "published": false
+   }
+  },
+  "value_mappings": {
+   "id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "field_id": {
+    "decision": "used",
+    "place": "DimensionExt.dirty_value_map",
+    "published": false
+   },
+   "raw_value": {
+    "decision": "used",
+    "place": "DimensionExt.dirty_value_map",
+    "published": false
+   },
+   "business_value": {
+    "decision": "used",
+    "place": "DimensionExt.dirty_value_map",
+    "published": false
+   },
+   "status": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   },
+   "source": {
+    "decision": "excluded",
+    "reason": "bookkeeping of the review",
+    "published": false
+   }
+  },
+  "web_findings": {
+   "id": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "tenant_id": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "bucket": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "claim": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "url": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "published_on": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "retrieved_at": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "grounded_in_data": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "linked_object": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   },
+   "shown_for_review": {
+    "decision": "excluded",
+    "reason": "useful ones become events or outside facts",
+    "published": false
+   }
+  }
+ }
+}
