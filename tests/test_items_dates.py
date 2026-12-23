@@ -107,7 +107,7 @@ def pipeline(monkeypatch):
             pass
 
         ctx = w.ctx_of(doc, role)
-        fake = SimpleNamespace(ctx=ctx, turn_id="turn_dates", question="how many", spans=("how many",), now=NOW,
+        fake = SimpleNamespace(ctx=ctx, reruns={}, turn_id="turn_dates", question="how many", spans=("how many",), now=NOW,
                                db=db, span=span, live=None, choice_notes={}, bases={})
         caught.clear()
         answer, _ = asyncio.run(turn._card_pipeline(fake, card, detect=False))

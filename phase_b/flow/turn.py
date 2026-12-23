@@ -1243,7 +1243,7 @@ async def _keep(t: _Turn, session_id: str | None, response: TurnResponse, runs_b
     except Exception as e:      # noqa: BLE001
         log.warning("evidence hook failed: %s", type(e).__name__)
         evidence = None
-    if not t.store:
+    if not t.store or isinstance(deps.conversations, NoConversations):      # no store: no record is made
         return response
 
     def plan_of(card_id: str) -> dict:
