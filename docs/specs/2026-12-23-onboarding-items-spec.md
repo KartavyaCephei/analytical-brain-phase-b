@@ -195,3 +195,62 @@ Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Se
 ## 6. Blocks C to F
 
 Written before each block starts. The requirements in section 2 already bind them.
+
+## 6. Block C, task 4: new search method (review corrections)
+
+23 Dec 2026. Scope is plan section 4b and the Dev 1 round 1 brief.
+A name means a member. An area means a view. Section 2 applies.
+No new glossary, calculation, date, personal-data or RCA feature is built here.
+
+| ID | Requirement |
+|---|---|
+| SRCH-1 | Prefix each question with the configured BGE query instruction, exactly once, for both meaning searches. Do not prefix stored member text or short names. Lexical searches receive the original normalized question. |
+| SRCH-2 | Store separate vectors for the name, label and each synonym of a member, scoped to tenant and model version. Deduplicate identical terms. Compare the question with each term. The highest term similarity counts once for that member. Rebuilding one version replaces only that version's term vectors. |
+| SRCH-3 | Add fuzzy word search using pg_trgm. Join its results with full-text, exact, full-card meaning and short-name meaning results. Fuse ranked lists with RRF. Each member counts once per list. |
+| SRCH-4 | Start with the best 15 members from the joined lists, plus all exact matches. Add all allowed members of the best 3 areas, chosen from ranked member hits. Do not use area descriptions to choose the areas. A member may belong to several areas. |
+| SRCH-5 | With at most 4 content words, add up to 3 measures from each of up to 10 further areas. Use the lab's content-word and breadth definitions. Do not add this breadth to longer questions. Preserve alternatives for the planner; code must not choose their meaning. |
+| SRCH-6 | Every list filters tenant, version and allowed member ids in SQL before ranking and LIMIT. Area lists and expansion show only areas the user may use and members visible through those areas. A blocked member never reaches the reranker, planner, tool output or trace. |
+| SRCH-7 | Put an allowed-area directory in the planner context. It identifies areas and gives allowed example members. Model text remains quoted data. Area descriptions and when-to-use text may guide the second try, but never vote in first-pass area ranking. |
+| SRCH-8 | Add a read-only get_area_members tool. It accepts one or two area names from that directory and returns their allowed member definitions. It can expand once per planned question. Reject empty, unknown, hidden or more-than-two requests with the same neutral refusal. No hidden name appears in it. The existing lookup, token and time limits still apply. |
+| SRCH-9 | Exact matches stay first, including with the reranker on. A follow-up keeps the allowed members of its earlier plan. Recheck current policy. The existing bounded context packing still applies to initial and expanded context. |
+| SRCH-10 | Previously published versions with no short-name vectors still answer using the other lists. A missing term index is not a reason to refuse a question. Do not require re-publication. |
+| SRCH-11 | Measure the product with its reranker on and off. Preserve exact matches, retained session members and area expansion. Report coverage, estimated prompt tokens and rerank time for each question and each mode. The owner decides whether the reranker stays. |
+| SRCH-12 | On unchanged sets 1 to 4, all required members, or all members of one approved alternative, must reach the bounded B4 prompt for at least 739 of 790 questions. No set may be below the published old-search counts 172/240, 170/200, 177/200 and 125/150. Also measure this branch's pre-change product baseline and report any difference from the lab. |
+| SRCH-13 | Record per-question coverage, mode, prompt-token estimate and elapsed time in a synthetic test report. Estimate tokens with the same configured characters-per-token rule as product context packing. Report summaries for sets 1 to 6. A missing local model makes the real-model measurement explicitly unavailable, never a passing acceptance result. |
+| SRCH-14 | Tests use synthetic catalogs, unchanged supplied questions and fake planners. No live LLM, client warehouse, network model download, secrets or query-log input. Frozen corpus hashes detect accidental changes. |
+
+### Reviewable test interfaces
+
+The proposed new index helpers are cards.short_name_search and cards.fuzzy_search.
+They follow vector_search and fts_search argument and return conventions respectively.
+get_area_members takes an areas list. Its bounded result has members with member_id and definition.
+The area directory key in the quoted B4 context is areas.
+These names are proposed by this draft; they add no contract field or production implementation.
+
+### Measures and limits for the failing-test step
+
+Before the run, measure requirement checks passed/failed, hidden members exposed (target zero),
+and immutable corpus counts/hashes. Acceptance measurement uses product B3/B4/index functions,
+not the lab's retrieval algorithm. It logs every question before asserting aggregate targets.
+Local embedding/reranking models may be used only from an existing offline cache.
+Database tests use the repository lock and disposable test database.
+A migration number for persisted short-name vectors must come from the lead before implementation.
+This draft does not allocate or create a migration.
+
+### Review decisions, 23 Dec 2026
+
+Use 60 results per ranked list. Choose areas before reranking with ask_lab.best_areas.
+For multi-area members prefer the area holding most of the best 15 members, with the lab's lexical tie-break.
+Short-question breadth ranks measures by short-name similarity plus 0.05 times fuzzy score.
+Fuzzy score counts content words longer than 3 letters with a card word matching at 0.45.
+Keep full text as a separate list and measure its effect.
+Embed prefixed and plain questions in one call. S3 and the unchanged 0.70 refusal gate use the plain vector.
+A weak fuzzy hit alone must not bypass refusal. Report refusals with and without answerable truth.
+B3 and search_catalog share one search function. The one-shot area tool orders by joined rank,
+stays inside the context token budget and returns truncated=true if any requested definition was cut.
+Migration 009 creates member_name_vectors with forced RLS. Plain runtime SQL cannot read
+without a tenant or across tenants.
+Acceptance runs only with PHASE_B_ITEMS4_MEASURE=1 and writes durable reports in logs/.
+Run frozen pre-change product source beside the new product. Compare against both baseline and lab floors.
+Report coverage, tokens, refusals and ambiguity before/after, reranker on/off, plus
+all-meanings and two-or-more-meanings totals for sets 5 and 6. Do not treat a skipped measurement as passed.

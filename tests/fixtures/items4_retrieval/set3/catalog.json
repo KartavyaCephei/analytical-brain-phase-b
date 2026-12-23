@@ -1,0 +1,2390 @@
+[
+ {
+  "id": "adm.admission_count",
+  "kind": "measure",
+  "label": "Admissions",
+  "synonyms": [
+   "inpatient admissions",
+   "IP admits"
+  ],
+  "description": "Number of inpatient stays started"
+ },
+ {
+  "id": "adm.emergency_admissions",
+  "kind": "measure",
+  "label": "Emergency admissions",
+  "synonyms": [
+   "unplanned admits"
+  ],
+  "description": "Admissions that arrived unplanned through emergency"
+ },
+ {
+  "id": "adm.discharging_ward",
+  "kind": "dimension",
+  "label": "Discharging ward",
+  "synonyms": [],
+  "description": "Ward the patient was on when leaving"
+ },
+ {
+  "id": "adm.alos_days",
+  "kind": "measure",
+  "label": "ALOS (days)",
+  "synonyms": [
+   "average length of stay"
+  ],
+  "description": "Mean number of nights per finished inpatient stay"
+ },
+ {
+  "id": "adm.total_bed_days",
+  "kind": "measure",
+  "label": "Bed days used",
+  "synonyms": [
+   "occupied bed days"
+  ],
+  "description": "Sum of nights spent by inpatients"
+ },
+ {
+  "id": "adm.readmit_30d_rate",
+  "kind": "measure",
+  "label": "30-day readmission rate",
+  "synonyms": [
+   "bounce back rate"
+  ],
+  "description": "Share of discharged patients admitted again within 30 days"
+ },
+ {
+  "id": "adm.discharge_count",
+  "kind": "measure",
+  "label": "Discharges",
+  "synonyms": [
+   "patients discharged"
+  ],
+  "description": "Number of inpatient stays ended"
+ },
+ {
+  "id": "adm.discharging_consultant",
+  "kind": "dimension",
+  "label": "Discharging consultant",
+  "synonyms": [],
+  "description": "Senior doctor who signed off the discharge"
+ },
+ {
+  "id": "adm.inpatient_deaths",
+  "kind": "measure",
+  "label": "In-hospital deaths",
+  "synonyms": [
+   "mortality count"
+  ],
+  "description": "Inpatient stays that ended with the patient dying"
+ },
+ {
+  "id": "adm.admit_wait_days",
+  "kind": "measure",
+  "label": "Days on waiting list before admission",
+  "synonyms": [],
+  "description": "Mean days from decision to admit until admission"
+ },
+ {
+  "id": "adm.admission_date",
+  "kind": "time_dimension",
+  "label": "Admission date",
+  "synonyms": [],
+  "description": "Day the patient was admitted"
+ },
+ {
+  "id": "adm.discharge_date",
+  "kind": "time_dimension",
+  "label": "Discharge date",
+  "synonyms": [],
+  "description": "Day the patient left hospital"
+ },
+ {
+  "id": "adm.decision_to_admit_date",
+  "kind": "time_dimension",
+  "label": "Decision to admit date",
+  "synonyms": [
+   "DTA date"
+  ],
+  "description": "Day a doctor decided to admit"
+ },
+ {
+  "id": "adm.admission_type",
+  "kind": "dimension",
+  "label": "Admission type",
+  "synonyms": [
+   "admit category"
+  ],
+  "description": "Emergency, elective, maternity or transfer"
+ },
+ {
+  "id": "adm.admission_source",
+  "kind": "dimension",
+  "label": "Admission source",
+  "synonyms": [
+   "referred from"
+  ],
+  "description": "Where the patient came from: home, GP, care home, transfer"
+ },
+ {
+  "id": "adm.discharge_destination",
+  "kind": "dimension",
+  "label": "Discharge destination",
+  "synonyms": [],
+  "description": "Where the patient went: home, care home, other hospital"
+ },
+ {
+  "id": "adm.admitting_specialty",
+  "kind": "dimension",
+  "label": "Admitting specialty",
+  "synonyms": [],
+  "description": "Clinical specialty responsible at admission"
+ },
+ {
+  "id": "adm.admitting_consultant",
+  "kind": "dimension",
+  "label": "Admitting consultant",
+  "synonyms": [],
+  "description": "Senior doctor named at admission"
+ },
+ {
+  "id": "adm.primary_diagnosis",
+  "kind": "dimension",
+  "label": "Primary diagnosis",
+  "synonyms": [
+   "ICD chapter"
+  ],
+  "description": "Main coded diagnosis of the inpatient stay"
+ },
+ {
+  "id": "opd.visit_count",
+  "kind": "measure",
+  "label": "Outpatient visits",
+  "synonyms": [
+   "OP attendances"
+  ],
+  "description": "Number of attended outpatient consultations"
+ },
+ {
+  "id": "opd.new_patient_visits",
+  "kind": "measure",
+  "label": "New outpatient visits",
+  "synonyms": [
+   "first attendances"
+  ],
+  "description": "First visits for a new complaint"
+ },
+ {
+  "id": "opd.follow_up_ratio",
+  "kind": "measure",
+  "label": "Follow-up to new ratio",
+  "synonyms": [
+   "N:FU ratio"
+  ],
+  "description": "Follow-up visits divided by first visits"
+ },
+ {
+  "id": "opd.avg_clinic_wait_min",
+  "kind": "measure",
+  "label": "Average clinic waiting minutes",
+  "synonyms": [],
+  "description": "Minutes from arrival until seen by clinician"
+ },
+ {
+  "id": "opd.avg_consult_min",
+  "kind": "measure",
+  "label": "Average consultation length",
+  "synonyms": [
+   "consult duration"
+  ],
+  "description": "Minutes spent with the clinician per visit"
+ },
+ {
+  "id": "opd.tele_visit_pct",
+  "kind": "measure",
+  "label": "Virtual consultation share",
+  "synonyms": [],
+  "description": "Share of visits done by video or phone"
+ },
+ {
+  "id": "opd.clinic_room",
+  "kind": "dimension",
+  "label": "Clinic room",
+  "synonyms": [],
+  "description": "Consulting room where the visit took place"
+ },
+ {
+  "id": "opd.visit_date",
+  "kind": "time_dimension",
+  "label": "Visit date",
+  "synonyms": [],
+  "description": "Day of the outpatient consultation"
+ },
+ {
+  "id": "opd.clinic_name",
+  "kind": "dimension",
+  "label": "Clinic",
+  "synonyms": [
+   "outpatient clinic"
+  ],
+  "description": "Named clinic session, such as Diabetes or Fracture"
+ },
+ {
+  "id": "opd.visit_specialty",
+  "kind": "dimension",
+  "label": "Outpatient specialty",
+  "synonyms": [],
+  "description": "Specialty of the outpatient clinic"
+ },
+ {
+  "id": "opd.visit_type",
+  "kind": "dimension",
+  "label": "Visit type",
+  "synonyms": [],
+  "description": "Whether the consultation was new or follow-up"
+ },
+ {
+  "id": "opd.consult_mode",
+  "kind": "dimension",
+  "label": "Consultation mode",
+  "synonyms": [
+   "appointment mode"
+  ],
+  "description": "Face to face, video or telephone"
+ },
+ {
+  "id": "opd.visit_doctor",
+  "kind": "dimension",
+  "label": "Seeing doctor",
+  "synonyms": [],
+  "description": "Clinician who saw the patient at the visit"
+ },
+ {
+  "id": "opd.visit_outcome",
+  "kind": "dimension",
+  "label": "Visit outcome",
+  "synonyms": [],
+  "description": "Discharged, follow-up, referred onward or admitted"
+ },
+ {
+  "id": "appt.booked_count",
+  "kind": "measure",
+  "label": "Appointments booked",
+  "synonyms": [
+   "bookings"
+  ],
+  "description": "Number of appointment slots booked by patients"
+ },
+ {
+  "id": "appt.cancelled_appts",
+  "kind": "measure",
+  "label": "Cancelled appointments",
+  "synonyms": [
+   "booking cancellations"
+  ],
+  "description": "Bookings cancelled before the slot time"
+ },
+ {
+  "id": "appt.dna_count",
+  "kind": "measure",
+  "label": "Did-not-attend count",
+  "synonyms": [
+   "no-shows"
+  ],
+  "description": "Booked patients who failed to turn up"
+ },
+ {
+  "id": "appt.dna_rate",
+  "kind": "measure",
+  "label": "DNA rate",
+  "synonyms": [],
+  "description": "Share of bookings where the patient did not attend"
+ },
+ {
+  "id": "appt.slot_fill_rate",
+  "kind": "measure",
+  "label": "Slot utilisation",
+  "synonyms": [
+   "fill rate"
+  ],
+  "description": "Share of offered slots that were booked"
+ },
+ {
+  "id": "appt.lead_time_days",
+  "kind": "measure",
+  "label": "Booking lead time",
+  "synonyms": [
+   "days to appointment"
+  ],
+  "description": "Mean days between booking and the slot"
+ },
+ {
+  "id": "appt.rtt_wait_wks",
+  "kind": "measure",
+  "label": "Referral to treatment weeks",
+  "synonyms": [
+   "RTT"
+  ],
+  "description": "Mean weeks from referral to first treatment"
+ },
+ {
+  "id": "appt.referrals_received",
+  "kind": "measure",
+  "label": "Referrals received",
+  "synonyms": [
+   "incoming referrals"
+  ],
+  "description": "Referrals sent in by GPs and other providers"
+ },
+ {
+  "id": "appt.slot_hour",
+  "kind": "dimension",
+  "label": "Slot time of day",
+  "synonyms": [
+   "time band"
+  ],
+  "description": "Morning, afternoon or evening appointment slot"
+ },
+ {
+  "id": "appt.booking_date",
+  "kind": "time_dimension",
+  "label": "Booking date",
+  "synonyms": [],
+  "description": "Day the appointment was made"
+ },
+ {
+  "id": "appt.slot_date",
+  "kind": "time_dimension",
+  "label": "Appointment date",
+  "synonyms": [
+   "slot day"
+  ],
+  "description": "Day of the scheduled slot"
+ },
+ {
+  "id": "appt.referral_date",
+  "kind": "time_dimension",
+  "label": "Referral received date",
+  "synonyms": [],
+  "description": "Day the referral letter arrived"
+ },
+ {
+  "id": "appt.booking_channel",
+  "kind": "dimension",
+  "label": "Booking channel",
+  "synonyms": [
+   "booking method"
+  ],
+  "description": "Phone, website, app, front desk or GP"
+ },
+ {
+  "id": "appt.cancel_reason",
+  "kind": "dimension",
+  "label": "Appointment cancellation reason",
+  "synonyms": [],
+  "description": "Why a booking was cancelled"
+ },
+ {
+  "id": "appt.cancelled_by",
+  "kind": "dimension",
+  "label": "Cancelled by",
+  "synonyms": [],
+  "description": "Whether patient or hospital cancelled the booking"
+ },
+ {
+  "id": "appt.appt_status",
+  "kind": "dimension",
+  "label": "Appointment status",
+  "synonyms": [],
+  "description": "Booked, attended, cancelled, DNA or rescheduled"
+ },
+ {
+  "id": "appt.referrer_practice",
+  "kind": "dimension",
+  "label": "Referring GP practice",
+  "synonyms": [],
+  "description": "Practice that sent the referral"
+ },
+ {
+  "id": "appt.referral_priority",
+  "kind": "dimension",
+  "label": "Referral priority",
+  "synonyms": [],
+  "description": "Routine, urgent or two-week cancer"
+ },
+ {
+  "id": "surg.procedure_count",
+  "kind": "measure",
+  "label": "Operations performed",
+  "synonyms": [
+   "surgeries"
+  ],
+  "description": "Number of surgical procedures carried out"
+ },
+ {
+  "id": "surg.day_case_count",
+  "kind": "measure",
+  "label": "Day case operations",
+  "synonyms": [
+   "same-day surgery"
+  ],
+  "description": "Operations where patient goes home the same day"
+ },
+ {
+  "id": "surg.cancelled_ops",
+  "kind": "measure",
+  "label": "Cancelled operations",
+  "synonyms": [
+   "cancelled surgery"
+  ],
+  "description": "Scheduled operations that did not go ahead"
+ },
+ {
+  "id": "surg.on_day_cancel_rate",
+  "kind": "measure",
+  "label": "On-the-day cancellation rate",
+  "synonyms": [],
+  "description": "Share of operations cancelled on the surgery day"
+ },
+ {
+  "id": "surg.theatre_util_pct",
+  "kind": "measure",
+  "label": "Theatre utilisation",
+  "synonyms": [
+   "OR utilization"
+  ],
+  "description": "Used theatre time as share of planned session time"
+ },
+ {
+  "id": "surg.avg_op_minutes",
+  "kind": "measure",
+  "label": "Average operation duration",
+  "synonyms": [],
+  "description": "Mean minutes from knife to skin until closure"
+ },
+ {
+  "id": "surg.theatre_session",
+  "kind": "dimension",
+  "label": "Session period",
+  "synonyms": [],
+  "description": "Morning, afternoon or evening operating list"
+ },
+ {
+  "id": "surg.wound_class",
+  "kind": "dimension",
+  "label": "Wound class",
+  "synonyms": [],
+  "description": "Clean, contaminated or dirty surgical wound"
+ },
+ {
+  "id": "surg.ssi_count",
+  "kind": "measure",
+  "label": "Surgical site infections",
+  "synonyms": [
+   "SSI"
+  ],
+  "description": "Wound infections recorded after an operation"
+ },
+ {
+  "id": "surg.return_to_theatre",
+  "kind": "measure",
+  "label": "Unplanned returns to theatre",
+  "synonyms": [],
+  "description": "Patients needing a second unplanned operation"
+ },
+ {
+  "id": "surg.implant_cost",
+  "kind": "measure",
+  "label": "Implant cost",
+  "synonyms": [],
+  "description": "Purchase cost of implants used in operations"
+ },
+ {
+  "id": "surg.implant_type",
+  "kind": "dimension",
+  "label": "Implant type",
+  "synonyms": [
+   "prosthesis"
+  ],
+  "description": "Kind of implant fitted during the operation"
+ },
+ {
+  "id": "surg.surgery_date",
+  "kind": "time_dimension",
+  "label": "Operation date",
+  "synonyms": [
+   "surgery date"
+  ],
+  "description": "Day the procedure took place"
+ },
+ {
+  "id": "surg.op_scheduled_date",
+  "kind": "time_dimension",
+  "label": "Scheduled operation date",
+  "synonyms": [],
+  "description": "Day the operation was originally planned for"
+ },
+ {
+  "id": "surg.theatre_name",
+  "kind": "dimension",
+  "label": "Theatre",
+  "synonyms": [
+   "operating room"
+  ],
+  "description": "Which operating theatre was used"
+ },
+ {
+  "id": "surg.surgeon_name",
+  "kind": "dimension",
+  "label": "Surgeon",
+  "synonyms": [
+   "operating surgeon"
+  ],
+  "description": "Lead surgeon for the procedure"
+ },
+ {
+  "id": "surg.anaesthetist_name",
+  "kind": "dimension",
+  "label": "Anaesthetist",
+  "synonyms": [],
+  "description": "Lead anaesthetist for the procedure"
+ },
+ {
+  "id": "surg.procedure_name",
+  "kind": "dimension",
+  "label": "Procedure",
+  "synonyms": [
+   "operation type"
+  ],
+  "description": "Coded operation, for example hip replacement"
+ },
+ {
+  "id": "surg.surgical_specialty",
+  "kind": "dimension",
+  "label": "Surgical specialty",
+  "synonyms": [],
+  "description": "Orthopaedics, general, ENT, urology and so on"
+ },
+ {
+  "id": "surg.urgency_class",
+  "kind": "dimension",
+  "label": "Urgency class",
+  "synonyms": [
+   "CEPOD category"
+  ],
+  "description": "Whether surgery was elective, urgent or immediate"
+ },
+ {
+  "id": "surg.op_cancel_reason",
+  "kind": "dimension",
+  "label": "Operation cancellation reason",
+  "synonyms": [],
+  "description": "Why a scheduled operation was called off"
+ },
+ {
+  "id": "surg.asa_grade",
+  "kind": "dimension",
+  "label": "ASA grade",
+  "synonyms": [],
+  "description": "Pre-operative fitness score from 1 to 5"
+ },
+ {
+  "id": "surg.anaesthetic_type",
+  "kind": "dimension",
+  "label": "Anaesthetic type",
+  "synonyms": [],
+  "description": "General, spinal, regional or local"
+ },
+ {
+  "id": "bed.occupancy_pct",
+  "kind": "measure",
+  "label": "Bed occupancy %",
+  "synonyms": [
+   "occupancy rate"
+  ],
+  "description": "Occupied beds divided by available beds at midnight"
+ },
+ {
+  "id": "bed.available_beds",
+  "kind": "measure",
+  "label": "Available beds",
+  "synonyms": [
+   "open beds"
+  ],
+  "description": "Staffed beds ready for patients"
+ },
+ {
+  "id": "bed.bed_status",
+  "kind": "dimension",
+  "label": "Bed status",
+  "synonyms": [],
+  "description": "Occupied, empty, cleaning or closed"
+ },
+ {
+  "id": "bed.blocked_beds",
+  "kind": "measure",
+  "label": "Closed or blocked beds",
+  "synonyms": [],
+  "description": "Beds out of use for cleaning, repair or staffing"
+ },
+ {
+  "id": "bed.dtoc_days",
+  "kind": "measure",
+  "label": "Delayed transfer days",
+  "synonyms": [
+   "DTOC",
+   "bed blocking"
+  ],
+  "description": "Bed days lost after patient was medically fit"
+ },
+ {
+  "id": "bed.ward_transfers",
+  "kind": "measure",
+  "label": "Ward transfers",
+  "synonyms": [
+   "bed moves"
+  ],
+  "description": "Moves of inpatients between wards"
+ },
+ {
+  "id": "bed.ward_specialty",
+  "kind": "dimension",
+  "label": "Ward specialty",
+  "synonyms": [],
+  "description": "Specialty that the ward normally serves"
+ },
+ {
+  "id": "bed.outliers_count",
+  "kind": "measure",
+  "label": "Outlier patients",
+  "synonyms": [
+   "boarders"
+  ],
+  "description": "Patients placed on a ward outside their specialty"
+ },
+ {
+  "id": "bed.census_date",
+  "kind": "time_dimension",
+  "label": "Census date",
+  "synonyms": [],
+  "description": "Day of the midnight bed count"
+ },
+ {
+  "id": "bed.ward_name",
+  "kind": "dimension",
+  "label": "Ward",
+  "synonyms": [
+   "inpatient ward"
+  ],
+  "description": "Name of the inpatient ward"
+ },
+ {
+  "id": "bed.bed_type",
+  "kind": "dimension",
+  "label": "Bed type",
+  "synonyms": [],
+  "description": "Standard, side room, high dependency or cot"
+ },
+ {
+  "id": "bed.block_reason",
+  "kind": "dimension",
+  "label": "Bed closure reason",
+  "synonyms": [],
+  "description": "Infection, maintenance, staffing or cleaning"
+ },
+ {
+  "id": "bed.ward_floor",
+  "kind": "dimension",
+  "label": "Ward floor",
+  "synonyms": [],
+  "description": "Floor of the building where the ward is"
+ },
+ {
+  "id": "bed.isolation_flag",
+  "kind": "dimension",
+  "label": "Isolation room flag",
+  "synonyms": [],
+  "description": "Whether the bed is in an isolation room"
+ },
+ {
+  "id": "pharm.rx_count",
+  "kind": "measure",
+  "label": "Prescriptions",
+  "synonyms": [
+   "scripts"
+  ],
+  "description": "Number of prescription items written"
+ },
+ {
+  "id": "pharm.dispensed_qty",
+  "kind": "measure",
+  "label": "Quantity dispensed",
+  "synonyms": [],
+  "description": "Units of medicine issued by pharmacy"
+ },
+ {
+  "id": "pharm.drug_spend",
+  "kind": "measure",
+  "label": "Drug spend",
+  "synonyms": [
+   "medicines cost"
+  ],
+  "description": "Acquisition cost of medicines dispensed"
+ },
+ {
+  "id": "pharm.disp_tat_min",
+  "kind": "measure",
+  "label": "Dispensing turnaround minutes",
+  "synonyms": [],
+  "description": "Minutes from prescription received to medicine ready"
+ },
+ {
+  "id": "pharm.med_errors",
+  "kind": "measure",
+  "label": "Medication errors",
+  "synonyms": [
+   "drug errors"
+  ],
+  "description": "Recorded mistakes in prescribing, dispensing or giving drugs"
+ },
+ {
+  "id": "pharm.stockout_count",
+  "kind": "measure",
+  "label": "Drug stock-outs",
+  "synonyms": [
+   "out of stock events"
+  ],
+  "description": "Times a medicine had zero stock"
+ },
+ {
+  "id": "pharm.expired_stock_val",
+  "kind": "measure",
+  "label": "Expired medicine value",
+  "synonyms": [
+   "wastage value"
+  ],
+  "description": "Cost of medicines thrown away past expiry"
+ },
+ {
+  "id": "pharm.antibiotic_ddd",
+  "kind": "measure",
+  "label": "Antibiotic DDD per 1000 bed days",
+  "synonyms": [
+   "antimicrobial use"
+  ],
+  "description": "Defined daily doses of antibiotics per activity"
+ },
+ {
+  "id": "pharm.brand_generic",
+  "kind": "dimension",
+  "label": "Brand or generic",
+  "synonyms": [],
+  "description": "Whether the item was branded or generic"
+ },
+ {
+  "id": "pharm.med_error_stage",
+  "kind": "dimension",
+  "label": "Medication error stage",
+  "synonyms": [],
+  "description": "Prescribing, dispensing or administration step where it happened"
+ },
+ {
+  "id": "pharm.route",
+  "kind": "dimension",
+  "label": "Route of administration",
+  "synonyms": [],
+  "description": "Oral, intravenous, topical, inhaled or injected"
+ },
+ {
+  "id": "pharm.dispense_date",
+  "kind": "time_dimension",
+  "label": "Dispensing date",
+  "synonyms": [],
+  "description": "Day the medicine was issued"
+ },
+ {
+  "id": "pharm.prescribed_date",
+  "kind": "time_dimension",
+  "label": "Prescription date",
+  "synonyms": [],
+  "description": "Day the prescription was written"
+ },
+ {
+  "id": "pharm.drug_name",
+  "kind": "dimension",
+  "label": "Medicine",
+  "synonyms": [
+   "drug"
+  ],
+  "description": "Name of the medicine dispensed or prescribed"
+ },
+ {
+  "id": "pharm.drug_class",
+  "kind": "dimension",
+  "label": "BNF class",
+  "synonyms": [
+   "therapeutic class"
+  ],
+  "description": "Therapeutic group of the medicine"
+ },
+ {
+  "id": "pharm.controlled_flag",
+  "kind": "dimension",
+  "label": "Controlled drug flag",
+  "synonyms": [
+   "CD"
+  ],
+  "description": "Whether the medicine is legally controlled"
+ },
+ {
+  "id": "pharm.dispensary",
+  "kind": "dimension",
+  "label": "Dispensary location",
+  "synonyms": [],
+  "description": "Inpatient, outpatient or satellite pharmacy counter"
+ },
+ {
+  "id": "pharm.prescriber",
+  "kind": "dimension",
+  "label": "Prescriber",
+  "synonyms": [],
+  "description": "Clinician who wrote the prescription"
+ },
+ {
+  "id": "pharm.formulary_status",
+  "kind": "dimension",
+  "label": "Formulary status",
+  "synonyms": [],
+  "description": "On formulary, restricted or non-formulary"
+ },
+ {
+  "id": "lab.test_count",
+  "kind": "measure",
+  "label": "Lab tests",
+  "synonyms": [
+   "pathology requests"
+  ],
+  "description": "Number of laboratory tests requested"
+ },
+ {
+  "id": "lab.lab_tat_hrs",
+  "kind": "measure",
+  "label": "Lab TAT (hrs)",
+  "synonyms": [],
+  "description": "Hours from sample received to result released"
+ },
+ {
+  "id": "lab.tat_target_pct",
+  "kind": "measure",
+  "label": "Results within turnaround target",
+  "synonyms": [],
+  "description": "Share of lab results released on time"
+ },
+ {
+  "id": "lab.rejected_samples",
+  "kind": "measure",
+  "label": "Rejected specimens",
+  "synonyms": [],
+  "description": "Samples unusable because of clotting, labelling or volume"
+ },
+ {
+  "id": "lab.critical_results",
+  "kind": "measure",
+  "label": "Critical results",
+  "synonyms": [
+   "panic values"
+  ],
+  "description": "Results needing urgent phone call to clinician"
+ },
+ {
+  "id": "lab.lab_analyser",
+  "kind": "dimension",
+  "label": "Analyser",
+  "synonyms": [],
+  "description": "Laboratory machine that processed the sample"
+ },
+ {
+  "id": "lab.lab_cost",
+  "kind": "measure",
+  "label": "Lab reagent and running cost",
+  "synonyms": [],
+  "description": "Cost of consumables and reagents for tests"
+ },
+ {
+  "id": "lab.referral_lab",
+  "kind": "dimension",
+  "label": "External laboratory",
+  "synonyms": [],
+  "description": "Outside lab that performed the test"
+ },
+ {
+  "id": "lab.sample_collected_at",
+  "kind": "time_dimension",
+  "label": "Sample collection date",
+  "synonyms": [],
+  "description": "When the specimen was taken"
+ },
+ {
+  "id": "lab.result_date",
+  "kind": "time_dimension",
+  "label": "Result release date",
+  "synonyms": [],
+  "description": "When the result was authorised"
+ },
+ {
+  "id": "lab.test_name",
+  "kind": "dimension",
+  "label": "Lab test name",
+  "synonyms": [
+   "analyte"
+  ],
+  "description": "Specific test, such as full blood count"
+ },
+ {
+  "id": "lab.lab_discipline",
+  "kind": "dimension",
+  "label": "Lab discipline",
+  "synonyms": [
+   "pathology department"
+  ],
+  "description": "Haematology, biochemistry, microbiology or histology"
+ },
+ {
+  "id": "lab.specimen_type",
+  "kind": "dimension",
+  "label": "Specimen type",
+  "synonyms": [
+   "sample type"
+  ],
+  "description": "Blood, urine, swab or tissue"
+ },
+ {
+  "id": "lab.lab_priority",
+  "kind": "dimension",
+  "label": "Test priority",
+  "synonyms": [],
+  "description": "Stat, urgent or routine testing request"
+ },
+ {
+  "id": "lab.requesting_area",
+  "kind": "dimension",
+  "label": "Requesting location",
+  "synonyms": [],
+  "description": "Ward, clinic or emergency unit that asked"
+ },
+ {
+  "id": "lab.reject_reason",
+  "kind": "dimension",
+  "label": "Specimen rejection reason",
+  "synonyms": [],
+  "description": "Why a sample could not be processed"
+ },
+ {
+  "id": "img.scan_count",
+  "kind": "measure",
+  "label": "Imaging exams",
+  "synonyms": [
+   "scans",
+   "radiology studies"
+  ],
+  "description": "Number of radiology examinations performed"
+ },
+ {
+  "id": "img.report_tat_hrs",
+  "kind": "measure",
+  "label": "Radiology report turnaround",
+  "synonyms": [
+   "report TAT"
+  ],
+  "description": "Hours from scan to signed report"
+ },
+ {
+  "id": "img.scan_wait_days",
+  "kind": "measure",
+  "label": "Days waiting for scan",
+  "synonyms": [
+   "diagnostic wait"
+  ],
+  "description": "Days from imaging request to examination"
+ },
+ {
+  "id": "img.unreported_count",
+  "kind": "measure",
+  "label": "Unreported exams",
+  "synonyms": [
+   "reporting backlog"
+  ],
+  "description": "Scans still without a signed report"
+ },
+ {
+  "id": "img.scanner_util_pct",
+  "kind": "measure",
+  "label": "Scanner utilisation",
+  "synonyms": [],
+  "description": "Share of available scanner hours actually used"
+ },
+ {
+  "id": "img.contrast_used",
+  "kind": "dimension",
+  "label": "Contrast used flag",
+  "synonyms": [],
+  "description": "Whether contrast dye was given for the exam"
+ },
+ {
+  "id": "img.ctdi_dose",
+  "kind": "measure",
+  "label": "Mean radiation dose",
+  "synonyms": [
+   "CTDIvol"
+  ],
+  "description": "Average dose delivered per CT examination"
+ },
+ {
+  "id": "img.img_dna_count",
+  "kind": "measure",
+  "label": "Missed scan appointments",
+  "synonyms": [],
+  "description": "Patients not arriving for imaging slots"
+ },
+ {
+  "id": "img.report_provider",
+  "kind": "dimension",
+  "label": "Report provider",
+  "synonyms": [],
+  "description": "In-house team or external teleradiology firm"
+ },
+ {
+  "id": "img.exam_date",
+  "kind": "time_dimension",
+  "label": "Exam date",
+  "synonyms": [
+   "scan date"
+  ],
+  "description": "Day the images were taken"
+ },
+ {
+  "id": "img.report_signed_date",
+  "kind": "time_dimension",
+  "label": "Report signed date",
+  "synonyms": [],
+  "description": "Day the radiologist signed off"
+ },
+ {
+  "id": "img.modality",
+  "kind": "dimension",
+  "label": "Modality",
+  "synonyms": [
+   "scan type"
+  ],
+  "description": "CT, MRI, X-ray, ultrasound or mammography"
+ },
+ {
+  "id": "img.body_part",
+  "kind": "dimension",
+  "label": "Body region",
+  "synonyms": [
+   "anatomy"
+  ],
+  "description": "Area of the body imaged"
+ },
+ {
+  "id": "img.radiologist",
+  "kind": "dimension",
+  "label": "Reporting radiologist",
+  "synonyms": [],
+  "description": "Doctor who reported the images"
+ },
+ {
+  "id": "img.scanner_id",
+  "kind": "dimension",
+  "label": "Scanner",
+  "synonyms": [],
+  "description": "Individual imaging machine used for exam"
+ },
+ {
+  "id": "img.img_urgency",
+  "kind": "dimension",
+  "label": "Imaging priority",
+  "synonyms": [],
+  "description": "Emergency, inpatient, urgent or routine request"
+ },
+ {
+  "id": "claim.claim_count",
+  "kind": "measure",
+  "label": "Claims submitted",
+  "synonyms": [
+   "claim volume"
+  ],
+  "description": "Number of insurance claims sent to payers"
+ },
+ {
+  "id": "claim.claimed_amt",
+  "kind": "measure",
+  "label": "Claimed amount",
+  "synonyms": [
+   "billed to insurer"
+  ],
+  "description": "Total money requested from insurers"
+ },
+ {
+  "id": "claim.approved_amt",
+  "kind": "measure",
+  "label": "Approved amount",
+  "synonyms": [
+   "allowed amount"
+  ],
+  "description": "Money the insurer agreed to pay"
+ },
+ {
+  "id": "claim.payer_paid_amt",
+  "kind": "measure",
+  "label": "Insurer payments received",
+  "synonyms": [],
+  "description": "Cash actually received from insurers"
+ },
+ {
+  "id": "claim.denied_count",
+  "kind": "measure",
+  "label": "Denied claims",
+  "synonyms": [
+   "rejected claims"
+  ],
+  "description": "Claims the insurer refused to pay"
+ },
+ {
+  "id": "claim.denial_rate",
+  "kind": "measure",
+  "label": "Claim denial rate",
+  "synonyms": [],
+  "description": "Share of adjudicated claims refused"
+ },
+ {
+  "id": "claim.first_pass_pct",
+  "kind": "measure",
+  "label": "First-pass acceptance rate",
+  "synonyms": [
+   "clean claim rate"
+  ],
+  "description": "Claims paid without any resubmission"
+ },
+ {
+  "id": "claim.days_to_pay",
+  "kind": "measure",
+  "label": "Days to settle claim",
+  "synonyms": [],
+  "description": "Mean days from submission until insurer pays"
+ },
+ {
+  "id": "claim.preauth_count",
+  "kind": "measure",
+  "label": "Pre-authorisation requests",
+  "synonyms": [
+   "prior auth"
+  ],
+  "description": "Approvals asked from insurers before treatment"
+ },
+ {
+  "id": "claim.preauth_status",
+  "kind": "dimension",
+  "label": "Pre-authorisation status",
+  "synonyms": [],
+  "description": "Pending, granted, refused or expired approval"
+ },
+ {
+  "id": "claim.submission_channel",
+  "kind": "dimension",
+  "label": "Submission channel",
+  "synonyms": [],
+  "description": "Portal, electronic gateway or paper claim"
+ },
+ {
+  "id": "claim.writeoff_amt",
+  "kind": "measure",
+  "label": "Claim write-offs",
+  "synonyms": [],
+  "description": "Insurer balances given up as unrecoverable"
+ },
+ {
+  "id": "claim.claim_ar_amt",
+  "kind": "measure",
+  "label": "Outstanding insurer receivables",
+  "synonyms": [
+   "AR"
+  ],
+  "description": "Money still owed by insurers"
+ },
+ {
+  "id": "claim.submission_date",
+  "kind": "time_dimension",
+  "label": "Claim submission date",
+  "synonyms": [
+   "date submitted"
+  ],
+  "description": "Day the claim was sent"
+ },
+ {
+  "id": "claim.adjudication_date",
+  "kind": "time_dimension",
+  "label": "Adjudication date",
+  "synonyms": [],
+  "description": "Day the insurer made its decision"
+ },
+ {
+  "id": "claim.claim_paid_date",
+  "kind": "time_dimension",
+  "label": "Claim payment date",
+  "synonyms": [],
+  "description": "Day the insurer money arrived"
+ },
+ {
+  "id": "claim.payer_name",
+  "kind": "dimension",
+  "label": "Insurer",
+  "synonyms": [
+   "payer",
+   "insurance company"
+  ],
+  "description": "Company or scheme paying the claim"
+ },
+ {
+  "id": "claim.plan_type",
+  "kind": "dimension",
+  "label": "Insurance plan type",
+  "synonyms": [],
+  "description": "Corporate, individual, government scheme or international"
+ },
+ {
+  "id": "claim.denial_reason",
+  "kind": "dimension",
+  "label": "Denial reason",
+  "synonyms": [
+   "rejection code"
+  ],
+  "description": "Code explaining why a claim was refused"
+ },
+ {
+  "id": "claim.claim_status",
+  "kind": "dimension",
+  "label": "Claim status",
+  "synonyms": [],
+  "description": "Submitted, queried, approved, denied or paid"
+ },
+ {
+  "id": "claim.claim_type",
+  "kind": "dimension",
+  "label": "Claim type",
+  "synonyms": [],
+  "description": "Inpatient, outpatient, pharmacy or day case"
+ },
+ {
+  "id": "bill.gross_charges",
+  "kind": "measure",
+  "label": "Gross charges",
+  "synonyms": [
+   "billed revenue"
+  ],
+  "description": "List price of all services invoiced"
+ },
+ {
+  "id": "bill.net_revenue",
+  "kind": "measure",
+  "label": "Net revenue",
+  "synonyms": [],
+  "description": "Charges after discounts and contractual adjustments"
+ },
+ {
+  "id": "bill.collections",
+  "kind": "measure",
+  "label": "Patient collections",
+  "synonyms": [
+   "self-pay receipts"
+  ],
+  "description": "Money received directly from patients"
+ },
+ {
+  "id": "bill.outstanding_bal",
+  "kind": "measure",
+  "label": "Patient outstanding balance",
+  "synonyms": [
+   "patient debt"
+  ],
+  "description": "Amount patients still owe on invoices"
+ },
+ {
+  "id": "bill.discount_amt",
+  "kind": "measure",
+  "label": "Discounts given",
+  "synonyms": [
+   "concessions"
+  ],
+  "description": "Reductions granted on patient invoices"
+ },
+ {
+  "id": "bill.refund_amt",
+  "kind": "measure",
+  "label": "Refunds",
+  "synonyms": [],
+  "description": "Money returned to patients after payment"
+ },
+ {
+  "id": "bill.invoice_count",
+  "kind": "measure",
+  "label": "Invoices raised",
+  "synonyms": [
+   "bills"
+  ],
+  "description": "Number of patient bills created"
+ },
+ {
+  "id": "bill.avg_bill",
+  "kind": "measure",
+  "label": "Average bill value",
+  "synonyms": [],
+  "description": "Mean invoice amount per patient episode"
+ },
+ {
+  "id": "bill.bad_debt",
+  "kind": "measure",
+  "label": "Bad debt",
+  "synonyms": [],
+  "description": "Patient amounts written off as uncollectable"
+ },
+ {
+  "id": "bill.billing_counter",
+  "kind": "dimension",
+  "label": "Billing counter",
+  "synonyms": [],
+  "description": "Cashier desk that raised the invoice"
+ },
+ {
+  "id": "bill.invoice_date",
+  "kind": "time_dimension",
+  "label": "Invoice date",
+  "synonyms": [
+   "billing date"
+  ],
+  "description": "Day the bill was raised"
+ },
+ {
+  "id": "bill.payment_date",
+  "kind": "time_dimension",
+  "label": "Payment received date",
+  "synonyms": [],
+  "description": "Day the patient made the payment"
+ },
+ {
+  "id": "bill.payment_method",
+  "kind": "dimension",
+  "label": "Payment method",
+  "synonyms": [
+   "tender type"
+  ],
+  "description": "Cash, card, bank transfer or instalments"
+ },
+ {
+  "id": "bill.charge_category",
+  "kind": "dimension",
+  "label": "Charge category",
+  "synonyms": [],
+  "description": "Room, theatre, pharmacy, lab, imaging or professional fee"
+ },
+ {
+  "id": "bill.payer_class",
+  "kind": "dimension",
+  "label": "Financial class",
+  "synonyms": [],
+  "description": "Self-pay, insured or corporate account"
+ },
+ {
+  "id": "bill.aging_bucket",
+  "kind": "dimension",
+  "label": "Debt age band",
+  "synonyms": [
+   "aging"
+  ],
+  "description": "0-30, 31-60, 61-90 or over 90 days"
+ },
+ {
+  "id": "bill.invoice_status",
+  "kind": "dimension",
+  "label": "Invoice status",
+  "synonyms": [],
+  "description": "Open, part paid, settled or written off"
+ },
+ {
+  "id": "rota.rostered_hrs",
+  "kind": "measure",
+  "label": "Rostered hours",
+  "synonyms": [
+   "scheduled hours"
+  ],
+  "description": "Hours planned on the duty roster"
+ },
+ {
+  "id": "rota.worked_hrs",
+  "kind": "measure",
+  "label": "Actual hours worked",
+  "synonyms": [
+   "clocked hours"
+  ],
+  "description": "Hours clocked in by staff members"
+ },
+ {
+  "id": "rota.overtime_hrs",
+  "kind": "measure",
+  "label": "Overtime hours",
+  "synonyms": [
+   "OT"
+  ],
+  "description": "Hours worked beyond contracted time"
+ },
+ {
+  "id": "rota.agency_hrs",
+  "kind": "measure",
+  "label": "Agency hours",
+  "synonyms": [],
+  "description": "Hours covered by external temporary staff"
+ },
+ {
+  "id": "rota.agency_spend",
+  "kind": "measure",
+  "label": "Agency staffing cost",
+  "synonyms": [],
+  "description": "Money paid to staffing agencies"
+ },
+ {
+  "id": "rota.unfilled_shifts",
+  "kind": "measure",
+  "label": "Unfilled shifts",
+  "synonyms": [
+   "rota gaps"
+  ],
+  "description": "Shifts with nobody assigned to them"
+ },
+ {
+  "id": "rota.nurse_pt_ratio",
+  "kind": "measure",
+  "label": "Patients per nurse",
+  "synonyms": [
+   "nurse ratio"
+  ],
+  "description": "Average inpatients looked after by each nurse"
+ },
+ {
+  "id": "rota.weekend_flag",
+  "kind": "dimension",
+  "label": "Weekend or weekday",
+  "synonyms": [],
+  "description": "Whether the shift fell on a weekend"
+ },
+ {
+  "id": "rota.absence_code",
+  "kind": "dimension",
+  "label": "Roster absence code",
+  "synonyms": [],
+  "description": "Annual leave, sick, study or unpaid leave on roster"
+ },
+ {
+  "id": "rota.shift_date",
+  "kind": "time_dimension",
+  "label": "Shift date",
+  "synonyms": [],
+  "description": "Day the shift was worked"
+ },
+ {
+  "id": "rota.shift_type",
+  "kind": "dimension",
+  "label": "Shift type",
+  "synonyms": [],
+  "description": "Early, late, night or long day"
+ },
+ {
+  "id": "rota.staff_grade",
+  "kind": "dimension",
+  "label": "Grade",
+  "synonyms": [
+   "band"
+  ],
+  "description": "Pay band or seniority level of staff"
+ },
+ {
+  "id": "rota.job_role",
+  "kind": "dimension",
+  "label": "Job role",
+  "synonyms": [
+   "staff group"
+  ],
+  "description": "Nurse, doctor, porter, healthcare assistant and so on"
+ },
+ {
+  "id": "rota.roster_unit",
+  "kind": "dimension",
+  "label": "Roster unit",
+  "synonyms": [
+   "cost centre"
+  ],
+  "description": "Ward or team whose roster it is"
+ },
+ {
+  "id": "rota.agency_name",
+  "kind": "dimension",
+  "label": "Agency",
+  "synonyms": [],
+  "description": "Staffing agency that supplied the person"
+ },
+ {
+  "id": "hr.headcount",
+  "kind": "measure",
+  "label": "Headcount",
+  "synonyms": [],
+  "description": "Number of staff currently employed here"
+ },
+ {
+  "id": "hr.fte",
+  "kind": "measure",
+  "label": "Whole time equivalents",
+  "synonyms": [
+   "FTE"
+  ],
+  "description": "Contracted hours expressed as full-time posts"
+ },
+ {
+  "id": "hr.leavers",
+  "kind": "measure",
+  "label": "Leavers",
+  "synonyms": [
+   "staff exits"
+  ],
+  "description": "Staff who left the organisation"
+ },
+ {
+  "id": "hr.turnover_rate",
+  "kind": "measure",
+  "label": "Staff turnover rate",
+  "synonyms": [
+   "attrition"
+  ],
+  "description": "Leavers as share of average headcount"
+ },
+ {
+  "id": "hr.sickness_pct",
+  "kind": "measure",
+  "label": "Sickness absence rate",
+  "synonyms": [
+   "sick rate"
+  ],
+  "description": "Share of working time lost to illness"
+ },
+ {
+  "id": "hr.vacancy_count",
+  "kind": "measure",
+  "label": "Vacant posts",
+  "synonyms": [
+   "vacancies"
+  ],
+  "description": "Funded posts with no employee"
+ },
+ {
+  "id": "hr.time_to_hire",
+  "kind": "measure",
+  "label": "Time to hire (days)",
+  "synonyms": [],
+  "description": "Days from advert to start date"
+ },
+ {
+  "id": "hr.training_pct",
+  "kind": "measure",
+  "label": "Mandatory training compliance",
+  "synonyms": [],
+  "description": "Share of staff up to date with required courses"
+ },
+ {
+  "id": "hr.employee_name",
+  "kind": "dimension",
+  "label": "Employee",
+  "synonyms": [],
+  "description": "A named individual member of staff"
+ },
+ {
+  "id": "hr.hire_date",
+  "kind": "time_dimension",
+  "label": "Start date",
+  "synonyms": [
+   "joining date"
+  ],
+  "description": "Day the employee joined the group"
+ },
+ {
+  "id": "hr.termination_date",
+  "kind": "time_dimension",
+  "label": "Leaving date",
+  "synonyms": [],
+  "description": "Day the employee left the group"
+ },
+ {
+  "id": "hr.leaving_reason",
+  "kind": "dimension",
+  "label": "Reason for leaving",
+  "synonyms": [],
+  "description": "Resignation, retirement, dismissal or end of contract"
+ },
+ {
+  "id": "hr.contract_type",
+  "kind": "dimension",
+  "label": "Contract type",
+  "synonyms": [],
+  "description": "Permanent, fixed term, bank or locum"
+ },
+ {
+  "id": "equip.asset_count",
+  "kind": "measure",
+  "label": "Equipment items",
+  "synonyms": [
+   "assets"
+  ],
+  "description": "Number of medical devices on the register"
+ },
+ {
+  "id": "equip.downtime_hrs",
+  "kind": "measure",
+  "label": "Equipment downtime hours",
+  "synonyms": [
+   "out of service hours"
+  ],
+  "description": "Hours that devices were unusable"
+ },
+ {
+  "id": "equip.breakdowns",
+  "kind": "measure",
+  "label": "Breakdowns",
+  "synonyms": [
+   "failures"
+  ],
+  "description": "Unplanned faults reported on devices"
+ },
+ {
+  "id": "equip.ppm_compliance",
+  "kind": "measure",
+  "label": "PPM compliance %",
+  "synonyms": [
+   "planned maintenance"
+  ],
+  "description": "Share of scheduled servicing done on time"
+ },
+ {
+  "id": "equip.repair_cost",
+  "kind": "measure",
+  "label": "Repair and service cost",
+  "synonyms": [],
+  "description": "Spend on fixing and servicing devices"
+ },
+ {
+  "id": "equip.mttr_hrs",
+  "kind": "measure",
+  "label": "MTTR (hrs)",
+  "synonyms": [
+   "mean time to repair"
+  ],
+  "description": "Average hours to get a faulty device working"
+ },
+ {
+  "id": "equip.device_status",
+  "kind": "dimension",
+  "label": "Device status",
+  "synonyms": [],
+  "description": "In service, under repair, loaned or retired"
+ },
+ {
+  "id": "equip.fault_date",
+  "kind": "time_dimension",
+  "label": "Fault reported date",
+  "synonyms": [],
+  "description": "Day the fault was logged"
+ },
+ {
+  "id": "equip.service_due_date",
+  "kind": "time_dimension",
+  "label": "Next service due date",
+  "synonyms": [],
+  "description": "Day the next maintenance is due"
+ },
+ {
+  "id": "equip.device_category",
+  "kind": "dimension",
+  "label": "Device category",
+  "synonyms": [],
+  "description": "Ventilator, pump, monitor, bed or scanner"
+ },
+ {
+  "id": "equip.manufacturer",
+  "kind": "dimension",
+  "label": "Manufacturer",
+  "synonyms": [
+   "make"
+  ],
+  "description": "Company that built the device"
+ },
+ {
+  "id": "equip.asset_location",
+  "kind": "dimension",
+  "label": "Equipment location",
+  "synonyms": [
+   "asset site"
+  ],
+  "description": "Department or ward holding the device"
+ },
+ {
+  "id": "fb.survey_count",
+  "kind": "measure",
+  "label": "Survey responses",
+  "synonyms": [],
+  "description": "Number of patient feedback forms returned"
+ },
+ {
+  "id": "fb.nps_score",
+  "kind": "measure",
+  "label": "Net promoter score",
+  "synonyms": [
+   "NPS"
+  ],
+  "description": "Promoters minus detractors from patient surveys"
+ },
+ {
+  "id": "fb.fft_positive_pct",
+  "kind": "measure",
+  "label": "Friends and family positive %",
+  "synonyms": [
+   "FFT"
+  ],
+  "description": "Share who would recommend the hospital"
+ },
+ {
+  "id": "fb.avg_rating",
+  "kind": "measure",
+  "label": "Average satisfaction rating",
+  "synonyms": [],
+  "description": "Mean score out of five from surveys"
+ },
+ {
+  "id": "fb.complaint_count",
+  "kind": "measure",
+  "label": "Complaints",
+  "synonyms": [
+   "grievances"
+  ],
+  "description": "Formal complaints received from patients"
+ },
+ {
+  "id": "fb.complaint_close_days",
+  "kind": "measure",
+  "label": "Days to close complaint",
+  "synonyms": [],
+  "description": "Mean days from receipt to final reply"
+ },
+ {
+  "id": "fb.response_status",
+  "kind": "dimension",
+  "label": "Complaint status",
+  "synonyms": [],
+  "description": "Open, under investigation or closed"
+ },
+ {
+  "id": "fb.feedback_date",
+  "kind": "time_dimension",
+  "label": "Feedback received date",
+  "synonyms": [],
+  "description": "Day the patient response arrived"
+ },
+ {
+  "id": "fb.complaint_theme",
+  "kind": "dimension",
+  "label": "Complaint theme",
+  "synonyms": [
+   "complaint category"
+  ],
+  "description": "Communication, waiting, food, care, attitude or billing"
+ },
+ {
+  "id": "fb.survey_channel",
+  "kind": "dimension",
+  "label": "Survey channel",
+  "synonyms": [],
+  "description": "SMS, paper, tablet or email"
+ },
+ {
+  "id": "fb.feedback_area",
+  "kind": "dimension",
+  "label": "Feedback department",
+  "synonyms": [],
+  "description": "Department the feedback is about"
+ },
+ {
+  "id": "fb.complaint_severity",
+  "kind": "dimension",
+  "label": "Complaint severity",
+  "synonyms": [],
+  "description": "Low, moderate or serious complaint grading"
+ },
+ {
+  "id": "proc.po_count",
+  "kind": "measure",
+  "label": "Purchase orders",
+  "synonyms": [],
+  "description": "Number of orders sent to suppliers"
+ },
+ {
+  "id": "proc.po_value",
+  "kind": "measure",
+  "label": "Purchase order value",
+  "synonyms": [
+   "committed spend"
+  ],
+  "description": "Money committed on purchase orders"
+ },
+ {
+  "id": "proc.invoiced_spend",
+  "kind": "measure",
+  "label": "Supplier invoiced spend",
+  "synonyms": [],
+  "description": "Amount suppliers billed for goods and services"
+ },
+ {
+  "id": "proc.lead_time_supp",
+  "kind": "measure",
+  "label": "Supplier lead time",
+  "synonyms": [
+   "delivery lead time"
+  ],
+  "description": "Days from order to delivery"
+ },
+ {
+  "id": "proc.otif_pct",
+  "kind": "measure",
+  "label": "On-time in-full delivery %",
+  "synonyms": [
+   "OTIF"
+  ],
+  "description": "Orders delivered complete and on time"
+ },
+ {
+  "id": "proc.inventory_val",
+  "kind": "measure",
+  "label": "Stores inventory value",
+  "synonyms": [],
+  "description": "Value of non-drug supplies in stores"
+ },
+ {
+  "id": "proc.contract_ref",
+  "kind": "dimension",
+  "label": "Supplier contract",
+  "synonyms": [],
+  "description": "Framework agreement that the purchase falls under"
+ },
+ {
+  "id": "proc.contract_compliance",
+  "kind": "measure",
+  "label": "On-contract spend %",
+  "synonyms": [],
+  "description": "Share of spend with contracted suppliers"
+ },
+ {
+  "id": "proc.buyer_name",
+  "kind": "dimension",
+  "label": "Buyer",
+  "synonyms": [],
+  "description": "Procurement officer who raised the order"
+ },
+ {
+  "id": "proc.order_date",
+  "kind": "time_dimension",
+  "label": "Order date",
+  "synonyms": [],
+  "description": "Day the order was raised"
+ },
+ {
+  "id": "proc.delivery_date",
+  "kind": "time_dimension",
+  "label": "Goods received date",
+  "synonyms": [],
+  "description": "Day ordered items arrived at stores"
+ },
+ {
+  "id": "proc.supplier_name",
+  "kind": "dimension",
+  "label": "Supplier",
+  "synonyms": [
+   "vendor"
+  ],
+  "description": "Company supplying the ordered goods"
+ },
+ {
+  "id": "proc.item_category",
+  "kind": "dimension",
+  "label": "Item category",
+  "synonyms": [
+   "spend category"
+  ],
+  "description": "Consumables, implants, linen, catering or IT"
+ },
+ {
+  "id": "proc.item_name",
+  "kind": "dimension",
+  "label": "Stock item",
+  "synonyms": [
+   "SKU"
+  ],
+  "description": "Individual product ordered from a supplier"
+ },
+ {
+  "id": "proc.po_status",
+  "kind": "dimension",
+  "label": "Order status",
+  "synonyms": [],
+  "description": "Draft, approved, sent, received or cancelled"
+ },
+ {
+  "id": "proc.requisition_dept",
+  "kind": "dimension",
+  "label": "Requisitioning department",
+  "synonyms": [],
+  "description": "Department that asked for the purchase"
+ },
+ {
+  "id": "ed.ed_attendances",
+  "kind": "measure",
+  "label": "A&E attendances",
+  "synonyms": [
+   "ED visits"
+  ],
+  "description": "Arrivals at the emergency department"
+ },
+ {
+  "id": "ed.four_hour_pct",
+  "kind": "measure",
+  "label": "Four-hour performance",
+  "synonyms": [
+   "4hr target",
+   "ED standard"
+  ],
+  "description": "Share admitted, transferred or discharged within four hours"
+ },
+ {
+  "id": "ed.triage_wait_min",
+  "kind": "measure",
+  "label": "Time to triage",
+  "synonyms": [],
+  "description": "Minutes from arrival to first assessment"
+ },
+ {
+  "id": "ed.ed_los_min",
+  "kind": "measure",
+  "label": "Time in department (min)",
+  "synonyms": [
+   "ED length of stay"
+  ],
+  "description": "Mean minutes spent in emergency per attendance"
+ },
+ {
+  "id": "ed.lwbs_count",
+  "kind": "measure",
+  "label": "Left without being seen",
+  "synonyms": [
+   "LWBS"
+  ],
+  "description": "Patients who walked out before assessment"
+ },
+ {
+  "id": "ed.ambulance_arrivals",
+  "kind": "measure",
+  "label": "Ambulance arrivals",
+  "synonyms": [],
+  "description": "Patients brought to emergency by ambulance"
+ },
+ {
+  "id": "ed.handover_delay_min",
+  "kind": "measure",
+  "label": "Ambulance handover delay",
+  "synonyms": [],
+  "description": "Minutes waiting to hand patient to hospital staff"
+ },
+ {
+  "id": "ed.ed_clinician",
+  "kind": "dimension",
+  "label": "Emergency clinician",
+  "synonyms": [],
+  "description": "Doctor or nurse practitioner who treated the patient"
+ },
+ {
+  "id": "ed.arrival_time",
+  "kind": "time_dimension",
+  "label": "Arrival date and time",
+  "synonyms": [],
+  "description": "When the patient reached emergency"
+ },
+ {
+  "id": "ed.triage_category",
+  "kind": "dimension",
+  "label": "Triage category",
+  "synonyms": [
+   "acuity"
+  ],
+  "description": "Urgency level from 1 to 5"
+ },
+ {
+  "id": "ed.arrival_mode",
+  "kind": "dimension",
+  "label": "Arrival mode",
+  "synonyms": [],
+  "description": "Ambulance, walk-in, police or air"
+ },
+ {
+  "id": "ed.ed_disposal",
+  "kind": "dimension",
+  "label": "Emergency disposal",
+  "synonyms": [],
+  "description": "Admitted, discharged, transferred or left"
+ },
+ {
+  "id": "ed.presenting_complaint",
+  "kind": "dimension",
+  "label": "Presenting complaint",
+  "synonyms": [],
+  "description": "Main symptom given at arrival"
+ },
+ {
+  "id": "ed.ed_stream",
+  "kind": "dimension",
+  "label": "Emergency stream",
+  "synonyms": [],
+  "description": "Resus, majors, minors or paediatric area"
+ },
+ {
+  "id": "safety.incident_count",
+  "kind": "measure",
+  "label": "Safety incidents",
+  "synonyms": [],
+  "description": "Reported patient safety events of all types"
+ },
+ {
+  "id": "safety.falls_count",
+  "kind": "measure",
+  "label": "Patient falls",
+  "synonyms": [
+   "inpatient falls"
+  ],
+  "description": "Inpatient falls recorded on the wards"
+ },
+ {
+  "id": "safety.pressure_ulcers",
+  "kind": "measure",
+  "label": "Hospital acquired pressure ulcers",
+  "synonyms": [
+   "bed sores"
+  ],
+  "description": "New pressure damage developed after admission"
+ },
+ {
+  "id": "safety.hai_count",
+  "kind": "measure",
+  "label": "Healthcare associated infections",
+  "synonyms": [
+   "HCAI"
+  ],
+  "description": "Infections such as MRSA or C. difficile acquired inside"
+ },
+ {
+  "id": "safety.hand_hygiene_pct",
+  "kind": "measure",
+  "label": "Hand hygiene compliance",
+  "synonyms": [],
+  "description": "Share of observed moments with correct cleaning"
+ },
+ {
+  "id": "safety.incident_status",
+  "kind": "dimension",
+  "label": "Incident investigation status",
+  "synonyms": [],
+  "description": "Reported, under review or closed"
+ },
+ {
+  "id": "safety.incident_date",
+  "kind": "time_dimension",
+  "label": "Incident date",
+  "synonyms": [],
+  "description": "Day the safety event happened"
+ },
+ {
+  "id": "safety.incident_type",
+  "kind": "dimension",
+  "label": "Incident type",
+  "synonyms": [
+   "event category"
+  ],
+  "description": "Fall, medication, infection, equipment or other"
+ },
+ {
+  "id": "safety.harm_level",
+  "kind": "dimension",
+  "label": "Harm level",
+  "synonyms": [
+   "severity"
+  ],
+  "description": "None, low, moderate, severe or death"
+ },
+ {
+  "id": "safety.organism",
+  "kind": "dimension",
+  "label": "Organism",
+  "synonyms": [],
+  "description": "Bacterium or virus causing the infection"
+ },
+ {
+  "id": "safety.incident_location",
+  "kind": "dimension",
+  "label": "Incident location",
+  "synonyms": [],
+  "description": "Ward or department where it happened"
+ },
+ {
+  "id": "icu.icu_admissions",
+  "kind": "measure",
+  "label": "Critical care admissions",
+  "synonyms": [
+   "ICU admits"
+  ],
+  "description": "Patients admitted into intensive care"
+ },
+ {
+  "id": "icu.icu_los_days",
+  "kind": "measure",
+  "label": "ICU length of stay",
+  "synonyms": [],
+  "description": "Mean days per intensive care stay"
+ },
+ {
+  "id": "icu.ventilator_days",
+  "kind": "measure",
+  "label": "Ventilator days",
+  "synonyms": [
+   "days on ventilator"
+  ],
+  "description": "Days patients spent on mechanical ventilation"
+ },
+ {
+  "id": "icu.icu_outcome",
+  "kind": "dimension",
+  "label": "Critical care outcome",
+  "synonyms": [],
+  "description": "Stepped down, transferred or died in unit"
+ },
+ {
+  "id": "icu.icu_readmits",
+  "kind": "measure",
+  "label": "ICU readmissions within 48h",
+  "synonyms": [],
+  "description": "Patients returning to intensive care quickly"
+ },
+ {
+  "id": "icu.icu_unit",
+  "kind": "dimension",
+  "label": "Critical care unit",
+  "synonyms": [],
+  "description": "General, cardiac or neonatal intensive care"
+ },
+ {
+  "id": "icu.care_level",
+  "kind": "dimension",
+  "label": "Level of care",
+  "synonyms": [],
+  "description": "Level 2 high dependency or level 3 intensive"
+ },
+ {
+  "id": "mat.births",
+  "kind": "measure",
+  "label": "Births",
+  "synonyms": [
+   "deliveries"
+  ],
+  "description": "Number of babies born in hospital"
+ },
+ {
+  "id": "mat.caesarean_rate",
+  "kind": "measure",
+  "label": "Caesarean section rate",
+  "synonyms": [
+   "C-section rate"
+  ],
+  "description": "Share of births by caesarean"
+ },
+ {
+  "id": "mat.nicu_admits",
+  "kind": "measure",
+  "label": "Neonatal unit admissions",
+  "synonyms": [
+   "SCBU admits"
+  ],
+  "description": "Babies admitted to special care"
+ },
+ {
+  "id": "mat.pph_count",
+  "kind": "measure",
+  "label": "Postpartum haemorrhages",
+  "synonyms": [
+   "PPH"
+  ],
+  "description": "Mothers losing over 1000 ml blood"
+ },
+ {
+  "id": "mat.gestation_band",
+  "kind": "dimension",
+  "label": "Gestation band",
+  "synonyms": [],
+  "description": "Term, preterm or very preterm birth"
+ },
+ {
+  "id": "mat.birth_date",
+  "kind": "time_dimension",
+  "label": "Date of birth of baby",
+  "synonyms": [],
+  "description": "Day the baby was born"
+ },
+ {
+  "id": "mat.delivery_method",
+  "kind": "dimension",
+  "label": "Delivery method",
+  "synonyms": [
+   "mode of birth"
+  ],
+  "description": "Normal, assisted, elective or emergency caesarean"
+ },
+ {
+  "id": "mat.midwife",
+  "kind": "dimension",
+  "label": "Named midwife",
+  "synonyms": [],
+  "description": "Midwife responsible for the mother"
+ },
+ {
+  "id": "pat.unique_patients",
+  "kind": "measure",
+  "label": "Unique patients",
+  "synonyms": [
+   "distinct patients"
+  ],
+  "description": "Count of different people seen"
+ },
+ {
+  "id": "pat.registrations",
+  "kind": "measure",
+  "label": "New patient registrations",
+  "synonyms": [],
+  "description": "People registered for the first time"
+ },
+ {
+  "id": "pat.registration_date",
+  "kind": "time_dimension",
+  "label": "Registration date",
+  "synonyms": [],
+  "description": "Day the patient record was created"
+ },
+ {
+  "id": "pat.age_band",
+  "kind": "dimension",
+  "label": "Age band",
+  "synonyms": [
+   "age group"
+  ],
+  "description": "Patient age grouped in ranges"
+ },
+ {
+  "id": "pat.gender",
+  "kind": "dimension",
+  "label": "Gender",
+  "synonyms": [
+   "sex"
+  ],
+  "description": "Recorded gender of the patient"
+ },
+ {
+  "id": "pat.home_postcode",
+  "kind": "dimension",
+  "label": "Postcode district",
+  "synonyms": [
+   "postcode"
+  ],
+  "description": "First part of patient home postcode"
+ },
+ {
+  "id": "pat.ethnicity",
+  "kind": "dimension",
+  "label": "Ethnicity",
+  "synonyms": [],
+  "description": "Ethnic group as reported by patient"
+ },
+ {
+  "id": "pat.language",
+  "kind": "dimension",
+  "label": "Preferred language",
+  "synonyms": [
+   "spoken language"
+  ],
+  "description": "Language the patient wishes to use"
+ },
+ {
+  "id": "pat.deprivation_idx",
+  "kind": "dimension",
+  "label": "IMD decile",
+  "synonyms": [],
+  "description": "Deprivation level of patient home area"
+ },
+ {
+  "id": "org.site_name",
+  "kind": "dimension",
+  "label": "Hospital site",
+  "synonyms": [
+   "hospital",
+   "campus"
+  ],
+  "description": "Which hospital in the group"
+ },
+ {
+  "id": "org.region",
+  "kind": "dimension",
+  "label": "Region",
+  "synonyms": [],
+  "description": "Geographic cluster that hospitals belong to"
+ },
+ {
+  "id": "org.department",
+  "kind": "dimension",
+  "label": "Department",
+  "synonyms": [
+   "dept"
+  ],
+  "description": "Organisational department owning the activity"
+ },
+ {
+  "id": "org.specialty_group",
+  "kind": "dimension",
+  "label": "Clinical division",
+  "synonyms": [
+   "directorate"
+  ],
+  "description": "Medicine, surgery, women's and children, or diagnostics"
+ },
+ {
+  "id": "org.opex",
+  "kind": "measure",
+  "label": "Operating expenditure",
+  "synonyms": [
+   "running costs"
+  ],
+  "description": "Total running cost of a hospital"
+ },
+ {
+  "id": "org.fiscal_period",
+  "kind": "time_dimension",
+  "label": "Finance period",
+  "synonyms": [],
+  "description": "Month in the accounting calendar"
+ }
+]

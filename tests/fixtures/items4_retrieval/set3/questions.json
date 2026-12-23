@@ -1,0 +1,1997 @@
+[
+ {
+  "question": "How many inpatient admissions did we have by hospital site last month?",
+  "needed": [
+   "adm.admission_count",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "For patients admitted in January, what was the average length of stay by admitting specialty?",
+  "needed": [
+   "adm.alos_days",
+   "adm.admitting_specialty",
+   "adm.admission_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show the 30-day readmission rate by primary diagnosis.",
+  "needed": [
+   "adm.readmit_30d_rate",
+   "adm.primary_diagnosis"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many outpatient visits were there by clinic?",
+  "needed": [
+   "opd.visit_count",
+   "opd.clinic_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the average clinic waiting time for each specialty in outpatients?",
+  "needed": [
+   "opd.avg_clinic_wait_min",
+   "opd.visit_specialty"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the did-not-attend rate by booking channel?",
+  "needed": [
+   "appt.dna_rate",
+   "appt.booking_channel"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many referrals did we receive from each GP practice this quarter?",
+  "needed": [
+   "appt.referrals_received",
+   "appt.referrer_practice"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many operations did each surgeon perform this year?",
+  "needed": [
+   "surg.procedure_count",
+   "surg.surgeon_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show theatre utilisation by theatre.",
+  "needed": [
+   "surg.theatre_util_pct",
+   "surg.theatre_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the bed occupancy percentage for each ward?",
+  "needed": [
+   "bed.occupancy_pct",
+   "bed.ward_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many ward transfers happened last week?",
+  "needed": [
+   "bed.ward_transfers"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show drug spend by drug class, going by when the prescription was written.",
+  "needed": [
+   "pharm.drug_spend",
+   "pharm.drug_class",
+   "pharm.prescribed_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many medication errors were there by stage of the process?",
+  "needed": [
+   "pharm.med_errors",
+   "pharm.med_error_stage"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the lab turnaround time by lab discipline?",
+  "needed": [
+   "lab.lab_tat_hrs",
+   "lab.lab_discipline"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many specimens were rejected, broken down by rejection reason?",
+  "needed": [
+   "lab.rejected_samples",
+   "lab.reject_reason"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many imaging exams per modality, counted by the date the report was signed off?",
+  "needed": [
+   "img.scan_count",
+   "img.modality",
+   "img.report_signed_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the claim denial rate for each insurer, by the month the claims were submitted?",
+  "needed": [
+   "claim.denial_rate",
+   "claim.payer_name",
+   "claim.submission_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "For claims we submitted in March, show claimed and approved amounts by claim type.",
+  "needed": [
+   "claim.claimed_amt",
+   "claim.approved_amt",
+   "claim.claim_type",
+   "claim.submission_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show patient collections by payment method for invoices raised last month.",
+  "needed": [
+   "bill.collections",
+   "bill.payment_method",
+   "bill.invoice_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How much outstanding patient balance sits in each debt age band?",
+  "needed": [
+   "bill.outstanding_bal",
+   "bill.aging_bucket"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What were the overtime hours by job role last month?",
+  "needed": [
+   "rota.overtime_hrs",
+   "rota.job_role"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the staff turnover rate by contract type?",
+  "needed": [
+   "hr.turnover_rate",
+   "hr.contract_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many equipment breakdowns did we have per manufacturer?",
+  "needed": [
+   "equip.breakdowns",
+   "equip.manufacturer"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the average satisfaction rating by survey channel?",
+  "needed": [
+   "fb.avg_rating",
+   "fb.survey_channel"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the purchase order value raised by each buyer?",
+  "needed": [
+   "proc.po_value",
+   "proc.buyer_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How is four-hour performance trending by month?",
+  "needed": [
+   "ed.four_hour_pct"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many safety incidents were there by harm level?",
+  "needed": [
+   "safety.incident_count",
+   "safety.harm_level"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many ventilator days did each critical care unit record?",
+  "needed": [
+   "icu.ventilator_days",
+   "icu.icu_unit"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the caesarean section rate at each hospital site?",
+  "needed": [
+   "mat.caesarean_rate",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many unique patients did we see by age band?",
+  "needed": [
+   "pat.unique_patients",
+   "pat.age_band"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How full are we at each of our hospitals right now?",
+  "needed": [
+   "bed.occupancy_pct",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which wards keep hanging on to people who are fit to go home?",
+  "needed": [
+   "bed.dtoc_days",
+   "bed.ward_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we getting people home, or are they stacking up? Show how many left from each ward.",
+  "needed": [
+   "adm.discharge_count",
+   "adm.discharging_ward"
+  ],
+  "also_ok": [
+   [
+    "adm.discharge_count",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which consultants' patients stay in the longest?",
+  "needed": [
+   "adm.alos_days",
+   "adm.admitting_consultant"
+  ],
+  "also_ok": [
+   [
+    "adm.alos_days",
+    "adm.discharging_consultant"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Where do most of our inpatients end up after they leave us?",
+  "needed": [
+   "adm.discharge_count",
+   "adm.discharge_destination"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long are folks sitting on the list before we bring them in?",
+  "needed": [
+   "adm.admit_wait_days"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people are we seeing over video instead of in the room, by specialty?",
+  "needed": [
+   "opd.tele_visit_pct",
+   "opd.visit_specialty"
+  ],
+  "also_ok": [
+   [
+    "opd.visit_count",
+    "opd.consult_mode",
+    "opd.visit_specialty"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which doctors are running the longest appointments in clinic?",
+  "needed": [
+   "opd.avg_consult_min",
+   "opd.visit_doctor"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many follow-ups are we doing for every new one in each clinic?",
+  "needed": [
+   "opd.follow_up_ratio",
+   "opd.clinic_name"
+  ],
+  "also_ok": [
+   [
+    "opd.visit_count",
+    "opd.visit_type",
+    "opd.clinic_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How many of our slots are actually getting used, clinic by clinic?",
+  "needed": [
+   "appt.slot_fill_rate",
+   "opd.clinic_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Why are people cancelling on us so much?",
+  "needed": [
+   "appt.cancelled_appts",
+   "appt.cancel_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we the ones cancelling bookings or is it the patients?",
+  "needed": [
+   "appt.cancelled_appts",
+   "appt.cancelled_by"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How far ahead are people having to book these days?",
+  "needed": [
+   "appt.lead_time_days"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How are we doing on referral to treatment waits for the urgent ones versus routine?",
+  "needed": [
+   "appt.rtt_wait_wks",
+   "appt.referral_priority"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What's knocking ops off the list?",
+  "needed": [
+   "surg.cancelled_ops",
+   "surg.op_cancel_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Do our morning lists run fuller than the afternoon ones?",
+  "needed": [
+   "surg.theatre_util_pct",
+   "surg.theatre_session"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long does each of our surgeons take on a typical hip replacement?",
+  "needed": [
+   "surg.avg_op_minutes",
+   "surg.surgeon_name",
+   "surg.procedure_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What are we shelling out on implants per surgeon?",
+  "needed": [
+   "surg.implant_cost",
+   "surg.surgeon_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people had to go back under the knife unexpectedly, by specialty?",
+  "needed": [
+   "surg.return_to_theatre",
+   "surg.surgical_specialty"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many beds do we actually have open on each floor?",
+  "needed": [
+   "bed.available_beds",
+   "bed.ward_floor"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many beds are out of action and why?",
+  "needed": [
+   "bed.blocked_beds",
+   "bed.block_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long are patients waiting for their meds from pharmacy, by counter?",
+  "needed": [
+   "pharm.disp_tat_min",
+   "pharm.dispensary"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much medicine are we binning because it's gone out of date?",
+  "needed": [
+   "pharm.expired_stock_val"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which drugs do we keep running out of?",
+  "needed": [
+   "pharm.stockout_count",
+   "pharm.drug_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who's writing the most scripts?",
+  "needed": [
+   "pharm.rx_count",
+   "pharm.prescriber"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are the lab results getting back on time for the emergency department?",
+  "needed": [
+   "lab.tat_target_pct",
+   "lab.requesting_area"
+  ],
+  "also_ok": [
+   [
+    "lab.lab_tat_hrs",
+    "lab.requesting_area"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "What's the lab costing us by type of test?",
+  "needed": [
+   "lab.lab_cost",
+   "lab.test_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How big is the pile of scans still waiting to be read, per radiologist?",
+  "needed": [
+   "img.unreported_count",
+   "img.radiologist"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long are people waiting to get an MRI versus a CT?",
+  "needed": [
+   "img.scan_wait_days",
+   "img.modality"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How busy is each scanner really?",
+  "needed": [
+   "img.scanner_util_pct",
+   "img.scanner_id"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are the insurers actually paying us what they agreed to, or short-changing us?",
+  "needed": [
+   "claim.approved_amt",
+   "claim.payer_paid_amt"
+  ],
+  "also_ok": [
+   [
+    "claim.approved_amt",
+    "claim.payer_paid_amt",
+    "claim.payer_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How many claims go through first time without anyone having to chase?",
+  "needed": [
+   "claim.first_pass_pct"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long do insurers take to cough up, company by company?",
+  "needed": [
+   "claim.days_to_pay",
+   "claim.payer_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What did we actually bill versus what we ended up keeping after discounts?",
+  "needed": [
+   "bill.gross_charges",
+   "bill.net_revenue"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much have we given up on ever getting from patients this year?",
+  "needed": [
+   "bill.bad_debt"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much are we paying agencies, and which ones?",
+  "needed": [
+   "rota.agency_spend",
+   "rota.agency_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which teams have the most shifts with nobody on them?",
+  "needed": [
+   "rota.unfilled_shifts",
+   "rota.roster_unit"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How stretched are the nurses on nights?",
+  "needed": [
+   "rota.nurse_pt_ratio",
+   "rota.shift_type"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who's off sick the most, by type of role?",
+  "needed": [
+   "hr.sickness_pct",
+   "rota.job_role"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Why are people quitting?",
+  "needed": [
+   "hr.leavers",
+   "hr.leaving_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Is everyone up to date on their compulsory courses, department by department?",
+  "needed": [
+   "hr.training_pct",
+   "org.department"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How long does it take us to get a broken machine back up and running?",
+  "needed": [
+   "equip.mttr_hrs"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we keeping on top of servicing for the ventilators and pumps?",
+  "needed": [
+   "equip.ppm_compliance",
+   "equip.device_category"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What are patients moaning about most?",
+  "needed": [
+   "fb.complaint_count",
+   "fb.complaint_theme"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Would people recommend us? Show it for each department.",
+  "needed": [
+   "fb.fft_positive_pct",
+   "fb.feedback_area"
+  ],
+  "also_ok": [
+   [
+    "fb.fft_positive_pct",
+    "org.department"
+   ],
+   [
+    "fb.nps_score",
+    "fb.feedback_area"
+   ],
+   [
+    "fb.nps_score",
+    "org.department"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How quickly are suppliers getting stuff to us?",
+  "needed": [
+   "proc.lead_time_supp"
+  ],
+  "also_ok": [
+   [
+    "proc.lead_time_supp",
+    "proc.supplier_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we buying off the agreed deals or going rogue, by department?",
+  "needed": [
+   "proc.contract_compliance",
+   "proc.requisition_dept"
+  ],
+  "also_ok": [
+   [
+    "proc.contract_compliance",
+    "org.department"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How long are ambulance crews stuck waiting at our front door?",
+  "needed": [
+   "ed.handover_delay_min"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people give up and leave A&E before anyone looks at them, by hour they arrived?",
+  "needed": [
+   "ed.lwbs_count",
+   "ed.arrival_time"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are staff washing their hands properly on each ward?",
+  "needed": [
+   "safety.hand_hygiene_pct",
+   "safety.incident_location"
+  ],
+  "also_ok": [
+   [
+    "safety.hand_hygiene_pct",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people passed away while staying with us, by specialty?",
+  "needed": [
+   "adm.inpatient_deaths",
+   "adm.admitting_specialty"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which illnesses bring the most inpatients through our doors?",
+  "needed": [
+   "adm.admission_count",
+   "adm.primary_diagnosis"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "After a clinic, how many people get told there's no need to come again, by specialty?",
+  "needed": [
+   "opd.visit_count",
+   "opd.visit_outcome",
+   "opd.visit_specialty"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many folk rang up or went online to reserve a time last week?",
+  "needed": [
+   "appt.booked_count",
+   "appt.booking_channel"
+  ],
+  "also_ok": [
+   [
+    "appt.booked_count",
+    "appt.booking_channel",
+    "appt.booking_date"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "Which surgeons have the most wounds going septic afterwards?",
+  "needed": [
+   "surg.ssi_count",
+   "surg.surgeon_name"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How long are our surgeons actually slicing, for each kind of operation?",
+  "needed": [
+   "surg.avg_op_minutes",
+   "surg.procedure_name"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many mattresses can't we use at the moment, ward by ward?",
+  "needed": [
+   "bed.blocked_beds",
+   "bed.ward_name"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How much cash went on tablets at each hospital?",
+  "needed": [
+   "pharm.drug_spend",
+   "pharm.route",
+   "org.site_name"
+  ],
+  "also_ok": [
+   [
+    "pharm.drug_spend",
+    "org.site_name"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How often do we have to redo bloods because the vials were no good?",
+  "needed": [
+   "lab.rejected_samples",
+   "lab.specimen_type"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How often did radiology have to look at knees?",
+  "needed": [
+   "img.scan_count",
+   "img.body_part"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How often do insurers knock us back, and what excuse do they give?",
+  "needed": [
+   "claim.denied_count",
+   "claim.denial_reason"
+  ],
+  "also_ok": [
+   [
+    "claim.denial_rate",
+    "claim.denial_reason"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How much money did we hand back to people?",
+  "needed": [
+   "bill.refund_amt"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What's the wage bill for temps?",
+  "needed": [
+   "rota.agency_spend"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many colleagues walked away from the organisation in each grade?",
+  "needed": [
+   "hr.leavers",
+   "rota.staff_grade"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which gadgets are out of order for the longest?",
+  "needed": [
+   "equip.downtime_hrs",
+   "equip.device_category"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which departments get the most gripes?",
+  "needed": [
+   "fb.complaint_count",
+   "fb.feedback_area"
+  ],
+  "also_ok": [
+   [
+    "fb.complaint_count",
+    "org.department"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "Which firms keep leaving us waiting for goods we've asked for?",
+  "needed": [
+   "proc.otif_pct",
+   "proc.supplier_name"
+  ],
+  "also_ok": [
+   [
+    "proc.lead_time_supp",
+    "proc.supplier_name"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How many casualties turned up by blue light?",
+  "needed": [
+   "ed.ambulance_arrivals"
+  ],
+  "also_ok": [
+   [
+    "ed.ed_attendances",
+    "ed.arrival_mode"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How many times did someone tumble on the wards?",
+  "needed": [
+   "safety.falls_count",
+   "safety.incident_location"
+  ],
+  "also_ok": [
+   [
+    "safety.falls_count",
+    "bed.ward_name"
+   ],
+   [
+    "safety.incident_count",
+    "safety.incident_type",
+    "safety.incident_location"
+   ],
+   [
+    "safety.incident_count",
+    "safety.incident_type",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How long were our sickest people on a breathing machine altogether?",
+  "needed": [
+   "icu.ventilator_days"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many little ones arrived early?",
+  "needed": [
+   "mat.births",
+   "mat.gestation_band"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many newborns needed extra looking after?",
+  "needed": [
+   "mat.nicu_admits"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What mother tongues do our patients speak?",
+  "needed": [
+   "pat.unique_patients",
+   "pat.language"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many brand-new faces signed up with us this year?",
+  "needed": [
+   "pat.registrations"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What does it cost to keep each hospital's lights on?",
+  "needed": [
+   "org.opex",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Whats the avrage lenght of stay by ward?",
+  "needed": [
+   "adm.alos_days",
+   "adm.discharging_ward"
+  ],
+  "also_ok": [
+   [
+    "adm.alos_days",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "typos"
+ },
+ {
+  "question": "Show me readmision rates by consultent who discharged them",
+  "needed": [
+   "adm.readmit_30d_rate",
+   "adm.discharging_consultant"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "how many emergancy admisions came from care homes",
+  "needed": [
+   "adm.emergency_admissions",
+   "adm.admission_source"
+  ],
+  "also_ok": [
+   [
+    "adm.admission_count",
+    "adm.admission_type",
+    "adm.admission_source"
+   ]
+  ],
+  "style": "typos"
+ },
+ {
+  "question": "outpatinet vists by specality this month",
+  "needed": [
+   "opd.visit_count",
+   "opd.visit_specialty"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "how many new outpaitent visits did each docter see",
+  "needed": [
+   "opd.new_patient_visits",
+   "opd.visit_doctor"
+  ],
+  "also_ok": [
+   [
+    "opd.visit_count",
+    "opd.visit_type",
+    "opd.visit_doctor"
+   ]
+  ],
+  "style": "typos"
+ },
+ {
+  "question": "no-show numbres by apointment time of day",
+  "needed": [
+   "appt.dna_count",
+   "appt.slot_hour"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "canceled operatons by hosptial",
+  "needed": [
+   "surg.cancelled_ops",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "day case opertions by surgical speciality",
+  "needed": [
+   "surg.day_case_count",
+   "surg.surgical_specialty"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "bed occupnacy by ward speciality",
+  "needed": [
+   "bed.occupancy_pct",
+   "bed.ward_specialty"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "antibiotc usage by ward specality",
+  "needed": [
+   "pharm.antibiotic_ddd",
+   "bed.ward_specialty"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "perscriptions for controled drugs last week",
+  "needed": [
+   "pharm.rx_count",
+   "pharm.controlled_flag"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "how many criticl results did the labratory phone through",
+  "needed": [
+   "lab.critical_results"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "radiolgy report turnarond by priorty",
+  "needed": [
+   "img.report_tat_hrs",
+   "img.img_urgency"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "how many pre-authorisaton requsts are still pendng",
+  "needed": [
+   "claim.preauth_count",
+   "claim.preauth_status"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "writeoffs on insurence claims by payr",
+  "needed": [
+   "claim.writeoff_amt",
+   "claim.payer_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "invoces raised by charge catagory",
+  "needed": [
+   "bill.invoice_count",
+   "bill.charge_category"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "avarage bill valeu for self pay vs insured",
+  "needed": [
+   "bill.avg_bill",
+   "bill.payer_class"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "rosterd hours vs actual horus worked by unit",
+  "needed": [
+   "rota.rostered_hrs",
+   "rota.worked_hrs",
+   "rota.roster_unit"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "vacent posts by departmnet",
+  "needed": [
+   "hr.vacancy_count",
+   "org.department"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "repiar costs by equipment locaton",
+  "needed": [
+   "equip.repair_cost",
+   "equip.asset_location"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "how long to close complants by severty",
+  "needed": [
+   "fb.complaint_close_days",
+   "fb.complaint_severity"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "purchse order value by item catgory, based on when the goods were recieved",
+  "needed": [
+   "proc.po_value",
+   "proc.item_category",
+   "proc.delivery_date"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "triage wating time by arival mode",
+  "needed": [
+   "ed.triage_wait_min",
+   "ed.arrival_mode"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "presure ulcers aquired per ward",
+  "needed": [
+   "safety.pressure_ulcers",
+   "safety.incident_location"
+  ],
+  "also_ok": [
+   [
+    "safety.pressure_ulcers",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "typos"
+ },
+ {
+  "question": "intensve care lenght of stay by hopsital",
+  "needed": [
+   "icu.icu_los_days",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Give me admissions, average length of stay and readmission rate for each admitting specialty.",
+  "needed": [
+   "adm.admission_count",
+   "adm.alos_days",
+   "adm.readmit_30d_rate",
+   "adm.admitting_specialty"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Compare new outpatient visits and clinic waiting minutes by specialty and hospital.",
+  "needed": [
+   "opd.new_patient_visits",
+   "opd.avg_clinic_wait_min",
+   "opd.visit_specialty",
+   "org.site_name"
+  ],
+  "also_ok": [
+   [
+    "opd.visit_count",
+    "opd.visit_type",
+    "opd.avg_clinic_wait_min",
+    "opd.visit_specialty",
+    "org.site_name"
+   ]
+  ],
+  "style": "many_parts"
+ },
+ {
+  "question": "I want DNA rate and slot utilisation by clinic and by consultation mode.",
+  "needed": [
+   "appt.dna_rate",
+   "appt.slot_fill_rate",
+   "opd.clinic_name",
+   "opd.consult_mode"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "For each theatre, show utilisation, number of operations and average operation time, split by session period.",
+  "needed": [
+   "surg.theatre_util_pct",
+   "surg.procedure_count",
+   "surg.avg_op_minutes",
+   "surg.theatre_name",
+   "surg.theatre_session"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Operations performed and on-the-day cancellation rate by surgeon and urgency class, please.",
+  "needed": [
+   "surg.procedure_count",
+   "surg.on_day_cancel_rate",
+   "surg.surgeon_name",
+   "surg.urgency_class"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Put occupancy, delayed transfer days and outlier patients side by side for every ward.",
+  "needed": [
+   "bed.occupancy_pct",
+   "bed.dtoc_days",
+   "bed.outliers_count",
+   "bed.ward_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Quantity dispensed and drug spend for each medicine, separated by brand or generic.",
+  "needed": [
+   "pharm.dispensed_qty",
+   "pharm.drug_spend",
+   "pharm.drug_name",
+   "pharm.brand_generic"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Test volumes, turnaround hours and rejected specimens by discipline and priority.",
+  "needed": [
+   "lab.test_count",
+   "lab.lab_tat_hrs",
+   "lab.rejected_samples",
+   "lab.lab_discipline",
+   "lab.lab_priority"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Claims submitted, denial rate and days to settle for each insurer by plan type.",
+  "needed": [
+   "claim.claim_count",
+   "claim.denial_rate",
+   "claim.days_to_pay",
+   "claim.payer_name",
+   "claim.plan_type"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Show gross charges, discounts and collections by financial class for every site.",
+  "needed": [
+   "bill.gross_charges",
+   "bill.discount_amt",
+   "bill.collections",
+   "bill.payer_class",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "I need agency hours, overtime and unfilled shifts by staff grade.",
+  "needed": [
+   "rota.agency_hrs",
+   "rota.overtime_hrs",
+   "rota.unfilled_shifts",
+   "rota.staff_grade"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Headcount, FTE and sickness absence by job role in each department.",
+  "needed": [
+   "hr.headcount",
+   "hr.fte",
+   "hr.sickness_pct",
+   "rota.job_role",
+   "org.department"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Number of devices, breakdowns and repair spend by device type and maker.",
+  "needed": [
+   "equip.asset_count",
+   "equip.breakdowns",
+   "equip.repair_cost",
+   "equip.device_category",
+   "equip.manufacturer"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Survey responses, net promoter score and complaints for each hospital site.",
+  "needed": [
+   "fb.survey_count",
+   "fb.nps_score",
+   "fb.complaint_count",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Order count, invoiced spend and supplier lead time by vendor and category.",
+  "needed": [
+   "proc.po_count",
+   "proc.invoiced_spend",
+   "proc.lead_time_supp",
+   "proc.supplier_name",
+   "proc.item_category"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "ED attendances, typical time in department and four-hour performance by triage level and stream.",
+  "needed": [
+   "ed.ed_attendances",
+   "ed.ed_los_min",
+   "ed.four_hour_pct",
+   "ed.triage_category",
+   "ed.ed_stream"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Falls, infections and pressure sores by ward over the last year.",
+  "needed": [
+   "safety.falls_count",
+   "safety.hai_count",
+   "safety.pressure_ulcers",
+   "safety.incident_location"
+  ],
+  "also_ok": [
+   [
+    "safety.falls_count",
+    "safety.hai_count",
+    "safety.pressure_ulcers",
+    "bed.ward_name"
+   ]
+  ],
+  "style": "many_parts"
+ },
+ {
+  "question": "Births and postpartum haemorrhages by delivery method and midwife.",
+  "needed": [
+   "mat.births",
+   "mat.pph_count",
+   "mat.delivery_method",
+   "mat.midwife"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Unique patients and new registrations by gender and deprivation level.",
+  "needed": [
+   "pat.unique_patients",
+   "pat.registrations",
+   "pat.gender",
+   "pat.deprivation_idx"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "ICU admissions and quick readmissions back into the unit, by level of care and unit.",
+  "needed": [
+   "icu.icu_admissions",
+   "icu.icu_readmits",
+   "icu.care_level",
+   "icu.icu_unit"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "We had a rough board meeting yesterday. One of the non-execs was convinced we send people home too early and they bounce straight back. Can you show me that by the specialty they were admitted under?",
+  "needed": [
+   "adm.readmit_30d_rate",
+   "adm.admitting_specialty"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I'm putting together the winter plan and the site directors keep arguing about who has it worst. What I need is how long people sit in the emergency department on average, at each hospital.",
+  "needed": [
+   "ed.ed_los_min",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "My orthopaedic lead says his lists get scrapped on the day far more than anyone else's. Before I take sides, can you give me the same-day cancellation figure for every surgical specialty?",
+  "needed": [
+   "surg.on_day_cancel_rate",
+   "surg.surgical_specialty"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Finance are asking why cash is so tight. I suspect the insurers are just slow. Could you pull the money they still owe us, broken out by company, so I can start ringing them?",
+  "needed": [
+   "claim.claim_ar_amt",
+   "claim.payer_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Our chief pharmacist thinks doctors are ignoring the approved list, especially for people who aren't staying overnight. Before I raise it with them, can you show how much of what goes out of the outpatient counter is on or off that list?",
+  "needed": [
+   "pharm.dispensed_qty",
+   "pharm.formulary_status",
+   "pharm.dispensary"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "We've been told the regulator is coming in the spring and they always look at whether nurses are spread too thin. Could you tell me how many patients each nurse is covering, ward team by ward team?",
+  "needed": [
+   "rota.nurse_pt_ratio",
+   "rota.roster_unit"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "One of the GP partners cornered me at a dinner and said her patients wait months longer than anyone else's before anything is actually done. Can you show the wait from referral to first treatment for each practice so I can reply properly?",
+  "needed": [
+   "appt.rtt_wait_wks",
+   "appt.referrer_practice"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I'm reviewing the radiology contract next week, and want to know how many of our reports are now being done by the outside firm compared with our own team.",
+  "needed": [
+   "img.scan_count",
+   "img.report_provider"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "The infection control committee meets Friday. They want to see which bugs have been turning up in hospital-acquired cases this year, with counts for each.",
+  "needed": [
+   "safety.hai_count",
+   "safety.organism"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Our procurement manager retired and I've inherited her chaos. First thing: which purchase orders are still sitting as draft or waiting, so just give me a count of orders by where they are in the process.",
+  "needed": [
+   "proc.po_count",
+   "proc.po_status"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I run the maternity unit and the trust wants a briefing on how women are delivering with us. Could I have the number of babies born split by how they were delivered, quarter by quarter?",
+  "needed": [
+   "mat.births",
+   "mat.delivery_method"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Every Monday the bed managers tell me we're full of medical patients lying on surgical wards. I'd love a count of those misplaced patients for each ward so I can see it for myself.",
+  "needed": [
+   "bed.outliers_count",
+   "bed.ward_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "We are thinking about closing the Saturday rota in a couple of places. Before that, can you show the hours people actually put in, weekends against weekdays?",
+  "needed": [
+   "rota.worked_hrs",
+   "rota.weekend_flag"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "HR reckons we take forever to fill jobs and we lose good candidates. What's the average wait from advertising to the new person starting, by department?",
+  "needed": [
+   "hr.time_to_hire",
+   "org.department"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "The charity that funds our intensive care wants to know what happens to the people we treat there. Can you break down admissions to the unit by how their stay ended?",
+  "needed": [
+   "icu.icu_admissions",
+   "icu.icu_outcome"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "ED visits",
+  "needed": [
+   "ed.ed_attendances"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "bed occupancy",
+  "needed": [
+   "bed.occupancy_pct"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "drug spend monthly",
+  "needed": [
+   "pharm.drug_spend"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "births by site",
+  "needed": [
+   "mat.births",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "DNA rate",
+  "needed": [
+   "appt.dna_rate"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "denials by insurer",
+  "needed": [
+   "claim.denied_count",
+   "claim.payer_name"
+  ],
+  "also_ok": [
+   [
+    "claim.denial_rate",
+    "claim.payer_name"
+   ]
+  ],
+  "style": "very_short"
+ },
+ {
+  "question": "headcount trend",
+  "needed": [
+   "hr.headcount"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "falls",
+  "needed": [
+   "safety.falls_count"
+  ],
+  "also_ok": [
+   [
+    "safety.incident_count",
+    "safety.incident_type"
+   ]
+  ],
+  "style": "very_short"
+ },
+ {
+  "question": "complaints this month",
+  "needed": [
+   "fb.complaint_count"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "net revenue by region",
+  "needed": [
+   "bill.net_revenue",
+   "org.region"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "ICU stay length",
+  "needed": [
+   "icu.icu_los_days"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "lab turnaround",
+  "needed": [
+   "lab.lab_tat_hrs"
+  ],
+  "also_ok": [
+   [
+    "lab.tat_target_pct"
+   ]
+  ],
+  "style": "very_short"
+ },
+ {
+  "question": "day cases",
+  "needed": [
+   "surg.day_case_count"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "PPM compliance",
+  "needed": [
+   "equip.ppm_compliance"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "postcode patient counts",
+  "needed": [
+   "pat.unique_patients",
+   "pat.home_postcode"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "How many were admitted from a GP last month?",
+  "needed": [
+   "adm.admission_count",
+   "adm.admission_source"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many women did we register this year?",
+  "needed": [
+   "pat.registrations",
+   "pat.gender"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many telephone consultations did we do?",
+  "needed": [
+   "opd.visit_count",
+   "opd.consult_mode"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many two-week cancer referrals came in this year?",
+  "needed": [
+   "appt.referrals_received",
+   "appt.referral_priority"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many hip replacements did we do at each hospital?",
+  "needed": [
+   "surg.procedure_count",
+   "surg.procedure_name",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Average time on the table for cases done under a spinal",
+  "needed": [
+   "surg.avg_op_minutes",
+   "surg.anaesthetic_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many side rooms are free to use?",
+  "needed": [
+   "bed.available_beds",
+   "bed.bed_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How much did we spend on intravenous medicines?",
+  "needed": [
+   "pharm.drug_spend",
+   "pharm.route"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How quickly do stat requests come back from the lab?",
+  "needed": [
+   "lab.lab_tat_hrs",
+   "lab.lab_priority"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How long does a mammography report take?",
+  "needed": [
+   "img.report_tat_hrs",
+   "img.modality"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How much money have we had from government scheme patients' insurers?",
+  "needed": [
+   "claim.payer_paid_amt",
+   "claim.plan_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many part paid invoices are there?",
+  "needed": [
+   "bill.invoice_count",
+   "bill.invoice_status"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many late shifts went unfilled?",
+  "needed": [
+   "rota.unfilled_shifts",
+   "rota.shift_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many locum staff do we have?",
+  "needed": [
+   "hr.headcount",
+   "hr.contract_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Ventilators currently under repair",
+  "needed": [
+   "equip.asset_count",
+   "equip.device_category",
+   "equip.device_status"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Number of complaints still under investigation",
+  "needed": [
+   "fb.complaint_count",
+   "fb.response_status"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many orders for linen did we raise?",
+  "needed": [
+   "proc.po_count",
+   "proc.item_category"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many resus cases did we get overnight?",
+  "needed": [
+   "ed.ed_attendances",
+   "ed.ed_stream",
+   "ed.arrival_time"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Count of MRSA cases by hospital",
+  "needed": [
+   "safety.hai_count",
+   "safety.organism",
+   "org.site_name"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Cardiac intensive care admissions this quarter",
+  "needed": [
+   "icu.icu_admissions",
+   "icu.icu_unit"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ }
+]

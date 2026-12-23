@@ -31,3 +31,8 @@ def check_dim(vectors: list[list[float]]) -> None:
         if len(v) != config.EMBEDDING_DIM:
             raise ValueError(
                 f"embedding_dim_mismatch: model gave {len(v)}, config has {config.EMBEDDING_DIM}")
+
+
+def question_text(text: str) -> str:
+    """The BGE instruction is for a query only, never for stored cards or names."""
+    return text if text.startswith(config.EMBEDDING_QUERY_PREFIX) else config.EMBEDDING_QUERY_PREFIX + text

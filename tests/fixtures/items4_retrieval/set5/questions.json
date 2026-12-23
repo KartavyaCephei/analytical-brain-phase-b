@@ -1,0 +1,2288 @@
+[
+ {
+  "question": "what is my sales?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "secondary.sales_value"
+   ],
+   [
+    "tertiary.sales_value"
+   ],
+   [
+    "b2b.invoiced_value"
+   ],
+   [
+    "online.net_revenue"
+   ],
+   [
+    "ledger.revenue"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "stock position?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.company_stock_quantity"
+   ],
+   [
+    "inventory.distributor_stock_quantity"
+   ],
+   [
+    "inventory.shop_stock_quantity"
+   ],
+   [
+    "inventory.company_stock_value"
+   ],
+   [
+    "inventory.distributor_stock_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "returns this month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.returns_value"
+   ],
+   [
+    "secondary.returns_value"
+   ],
+   [
+    "tertiary.returns_quantity"
+   ],
+   [
+    "online.refund_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many ordrs?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.order_count"
+   ],
+   [
+    "secondary.order_count"
+   ],
+   [
+    "b2b.order_count"
+   ],
+   [
+    "online.order_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "our margin?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.gross_margin"
+   ],
+   [
+    "b2b.gross_margin"
+   ],
+   [
+    "online.margin"
+   ],
+   [
+    "ledger.gross_margin"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "show me the target",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.target_value"
+   ],
+   [
+    "secondary.target_value"
+   ],
+   [
+    "b2b.target_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "target acheivement?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.target_achievement_pct"
+   ],
+   [
+    "secondary.target_achievement_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "customer count",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.billed_distributors"
+   ],
+   [
+    "secondary.billed_shops"
+   ],
+   [
+    "b2b.active_customers"
+   ],
+   [
+    "online.buyers"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "new customers?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "b2b.new_customers"
+   ],
+   [
+    "online.new_buyers"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "total cost",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ledger.cogs"
+   ],
+   [
+    "ledger.operating_expense"
+   ],
+   [
+    "production.material_cost"
+   ],
+   [
+    "logistics.freight_cost"
+   ],
+   [
+    "hr.salary_cost"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "workforce size?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.headcount"
+   ],
+   [
+    "hr.fte"
+   ],
+   [
+    "hr.contract_workers"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "claims amount?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.claims_submitted"
+   ],
+   [
+    "promo.claims_paid"
+   ],
+   [
+    "promo.claims_pending"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "promotion money?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.planned_budget"
+   ],
+   [
+    "promo.actual_spend"
+   ],
+   [
+    "promo.claims_paid"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "marketting money?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "marketing.budget"
+   ],
+   [
+    "marketing.spend"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "delivery performance",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "logistics.otif_pct"
+   ],
+   [
+    "logistics.on_time_pct"
+   ],
+   [
+    "logistics.delivery_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "frieght cost?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "logistics.freight_cost"
+   ],
+   [
+    "logistics.inbound_freight_cost"
+   ],
+   [
+    "logistics.lastmile_cost"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "order value",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.order_value"
+   ],
+   [
+    "secondary.order_value"
+   ],
+   [
+    "b2b.booked_value"
+   ],
+   [
+    "online.gross_order_value"
+   ],
+   [
+    "purchasing.po_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "gross sales",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.gross_sales_value"
+   ],
+   [
+    "online.gross_order_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "sales volume?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.sales_quantity"
+   ],
+   [
+    "secondary.sales_quantity"
+   ],
+   [
+    "tertiary.sales_quantity"
+   ],
+   [
+    "online.units_sold"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "revenue?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ledger.revenue"
+   ],
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "b2b.invoiced_value"
+   ],
+   [
+    "online.net_revenue"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how much is pending?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "receivables.outstanding"
+   ],
+   [
+    "promo.claims_pending"
+   ],
+   [
+    "service.open_tickets"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "purchases this quarter",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "purchasing.po_value"
+   ],
+   [
+    "purchasing.received_value"
+   ],
+   [
+    "purchasing.supplier_invoice_value"
+   ],
+   [
+    "purchasing.paid_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "production cost?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "production.material_cost"
+   ],
+   [
+    "production.unit_cost"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "production numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "production.output_quantity"
+   ],
+   [
+    "production.planned_quantity"
+   ],
+   [
+    "production.plan_adherence_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "customer issues?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "service.ticket_count"
+   ],
+   [
+    "service.complaint_count"
+   ],
+   [
+    "service.open_tickets"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "discounts given?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "online.discount_value"
+   ],
+   [
+    "promo.actual_spend"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "whats the budget",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.planned_budget"
+   ],
+   [
+    "marketing.budget"
+   ],
+   [
+    "ledger.budget_amount"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "spend so far",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.actual_spend"
+   ],
+   [
+    "marketing.spend"
+   ],
+   [
+    "ledger.operating_expense"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "profit?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ledger.gross_margin"
+   ],
+   [
+    "ledger.operating_profit"
+   ],
+   [
+    "ledger.net_profit"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "old dues?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "receivables.overdue"
+   ],
+   [
+    "receivables.over_90_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "bad stock?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.expired_value"
+   ],
+   [
+    "inventory.near_expiry_quantity"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "days of cover?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.days_of_cover_company"
+   ],
+   [
+    "inventory.days_of_cover_distributor"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "sales by city",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value",
+    "distributor.city"
+   ],
+   [
+    "secondary.sales_value",
+    "shop.city"
+   ],
+   [
+    "tertiary.sales_value",
+    "shop.city"
+   ],
+   [
+    "b2b.invoiced_value",
+    "account.city"
+   ],
+   [
+    "online.net_revenue",
+    "consumer.city"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "offtake last week",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "secondary.sales_value"
+   ],
+   [
+    "tertiary.sales_value"
+   ],
+   [
+    "tertiary.sales_quantity"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "sell out numbres",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "secondary.sales_value"
+   ],
+   [
+    "secondary.sales_quantity"
+   ],
+   [
+    "tertiary.sales_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "sell-in?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "primary.sales_quantity"
+   ],
+   [
+    "primary.order_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "lead time?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "purchasing.lead_time_days"
+   ],
+   [
+    "logistics.delivery_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "invoiced amount",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "b2b.invoiced_value"
+   ],
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "purchasing.supplier_invoice_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "payments this month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "receivables.collections"
+   ],
+   [
+    "purchasing.paid_value"
+   ],
+   [
+    "promo.claims_paid"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "order status",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "web_order.status"
+   ],
+   [
+    "primary_order.status"
+   ],
+   [
+    "b2b_order.status"
+   ],
+   [
+    "po.status"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "sales by region",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value",
+    "geography.sales_region"
+   ],
+   [
+    "secondary.sales_value",
+    "geography.sales_region"
+   ],
+   [
+    "tertiary.sales_value",
+    "geography.sales_region"
+   ],
+   [
+    "b2b.invoiced_value",
+    "geography.sales_region"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "top custmers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "b2b.invoiced_value",
+    "account.name"
+   ],
+   [
+    "primary.net_sales_value",
+    "distributor.name"
+   ],
+   [
+    "secondary.sales_value",
+    "shop.name"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "salesman performance",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "secondary.sales_value",
+    "salesforce.salesman"
+   ],
+   [
+    "secondary.order_value",
+    "salesforce.salesman"
+   ],
+   [
+    "secondary.billed_shops",
+    "salesforce.salesman"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "prodct performance",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value",
+    "product.name"
+   ],
+   [
+    "secondary.sales_value",
+    "product.name"
+   ],
+   [
+    "tertiary.sales_value",
+    "product.name"
+   ],
+   [
+    "online.units_sold",
+    "product.name"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "inventory worth?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.company_stock_value"
+   ],
+   [
+    "inventory.distributor_stock_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "scheme performance",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.roi"
+   ],
+   [
+    "promo.uplift_quantity"
+   ],
+   [
+    "promo.actual_spend"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "supplier performance?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "purchasing.on_time_receipt_pct"
+   ],
+   [
+    "purchasing.lead_time_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "wastage figure?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "production.rejected_quantity"
+   ],
+   [
+    "inventory.expired_value"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "budget vs actual?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.planned_budget",
+    "promo.actual_spend"
+   ],
+   [
+    "marketing.budget",
+    "marketing.spend"
+   ],
+   [
+    "ledger.budget_variance"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "transport numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "logistics.freight_cost"
+   ],
+   [
+    "logistics.shipped_quantity"
+   ],
+   [
+    "logistics.otif_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "online sales last month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "online.gross_order_value"
+   ],
+   [
+    "online.net_revenue"
+   ],
+   [
+    "online.units_sold"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "B2B sales this quarter",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "b2b.booked_value"
+   ],
+   [
+    "b2b.invoiced_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "net sales for April",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "online.net_revenue"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "how much distributor stock?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.distributor_stock_quantity"
+   ],
+   [
+    "inventory.distributor_stock_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "stock in our warehose",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.company_stock_quantity"
+   ],
+   [
+    "inventory.company_stock_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "secondary sales in the south",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "secondary.sales_value",
+    "geography.sales_region"
+   ],
+   [
+    "secondary.sales_quantity",
+    "geography.sales_region"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "primary sales for March",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.gross_sales_value"
+   ],
+   [
+    "primary.net_sales_value"
+   ],
+   [
+    "primary.sales_quantity"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "tertiary sales by brand",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "tertiary.sales_value",
+    "product.brand"
+   ],
+   [
+    "tertiary.sales_quantity",
+    "product.brand"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "distributor orders last week",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.order_value"
+   ],
+   [
+    "primary.order_count"
+   ],
+   [
+    "primary.order_quantity"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "sales per shp today",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "secondary.sales_value",
+    "shop.name"
+   ],
+   [
+    "tertiary.sales_value",
+    "shop.name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "B2B orders this month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "b2b.order_count"
+   ],
+   [
+    "b2b.booked_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "gross margin this quarter",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.gross_margin"
+   ],
+   [
+    "b2b.gross_margin"
+   ],
+   [
+    "ledger.gross_margin"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "money for suplliers in March",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "purchasing.supplier_invoice_value"
+   ],
+   [
+    "purchasing.paid_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "distributor claims for Diwali scheme",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "promo.claims_submitted",
+    "scheme.name"
+   ],
+   [
+    "promo.claims_paid",
+    "scheme.name"
+   ],
+   [
+    "promo.claims_pending",
+    "scheme.name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "lost web sales this mnth",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "online.cancelled_orders"
+   ],
+   [
+    "online.refund_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "how many people at plants?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.headcount",
+    "employee.location"
+   ],
+   [
+    "hr.fte",
+    "employee.location"
+   ],
+   [
+    "hr.contract_workers",
+    "employee.location"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "returns from the trade in Mayy",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.returns_value"
+   ],
+   [
+    "secondary.returns_value"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "profit after expenses this year",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ledger.operating_profit"
+   ],
+   [
+    "ledger.net_profit"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "staff movement this year",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.joiners"
+   ],
+   [
+    "hr.leavers"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "sales target for north",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "primary.target_value",
+    "geography.sales_region"
+   ],
+   [
+    "secondary.target_value",
+    "geography.sales_region"
+   ],
+   [
+    "b2b.target_value",
+    "geography.sales_region"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "campaign resluts",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "marketing.impressions",
+    "campaign.name"
+   ],
+   [
+    "marketing.leads",
+    "campaign.name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "raw material spend",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "purchasing.po_value",
+    "material.type"
+   ],
+   [
+    "purchasing.received_value",
+    "material.type"
+   ],
+   [
+    "purchasing.supplier_invoice_value",
+    "material.type"
+   ],
+   [
+    "purchasing.paid_value",
+    "material.type"
+   ],
+   [
+    "production.material_cost",
+    "material.type"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "how bad are staff exits?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.leavers"
+   ],
+   [
+    "hr.attrition_pct"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "expiry problem at our depots",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "inventory.near_expiry_quantity",
+    "warehouse.name"
+   ],
+   [
+    "inventory.expired_value",
+    "warehouse.name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "money pending from distributors",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "receivables.outstanding",
+    "distributor.name"
+   ],
+   [
+    "receivables.overdue",
+    "distributor.name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "headcount today",
+  "expected": "answer",
+  "needed": [
+   "hr.headcount"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "attriton rate",
+  "expected": "answer",
+  "needed": [
+   "hr.attrition_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "net profit?",
+  "expected": "answer",
+  "needed": [
+   "ledger.net_profit"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "operating expences",
+  "expected": "answer",
+  "needed": [
+   "ledger.operating_expense"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "overtime hours",
+  "expected": "answer",
+  "needed": [
+   "hr.overtime_hours"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "absence days",
+  "expected": "answer",
+  "needed": [
+   "hr.absence_days"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "overdue receivables",
+  "expected": "answer",
+  "needed": [
+   "receivables.overdue"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "bad debt written off",
+  "expected": "answer",
+  "needed": [
+   "receivables.bad_debt"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "new joinees this month",
+  "expected": "answer",
+  "needed": [
+   "hr.joiners"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "sales pipeline value",
+  "expected": "answer",
+  "needed": [
+   "b2b.pipeline_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "active suplliers",
+  "expected": "answer",
+  "needed": [
+   "purchasing.active_suppliers"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "online refunds paid",
+  "expected": "answer",
+  "needed": [
+   "online.refund_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "goods received value",
+  "expected": "answer",
+  "needed": [
+   "purchasing.received_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "purchase order value",
+  "expected": "answer",
+  "needed": [
+   "purchasing.po_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "vendor payments made",
+  "expected": "answer",
+  "needed": [
+   "purchasing.paid_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "OTIF last month",
+  "expected": "answer",
+  "needed": [
+   "logistics.otif_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "inbound freight cost",
+  "expected": "answer",
+  "needed": [
+   "logistics.inbound_freight_cost"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "warehousing cost",
+  "expected": "answer",
+  "needed": [
+   "logistics.warehousing_cost"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "signed contract value",
+  "expected": "answer",
+  "needed": [
+   "b2b.contract_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "near expiry casses",
+  "expected": "answer",
+  "needed": [
+   "inventory.near_expiry_quantity"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "complaint count",
+  "expected": "answer",
+  "needed": [
+   "service.complaint_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "expired stock value",
+  "expected": "answer",
+  "needed": [
+   "inventory.expired_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "open tickets",
+  "expected": "answer",
+  "needed": [
+   "service.open_tickets"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "claims raised by distributors",
+  "expected": "answer",
+  "needed": [
+   "promo.claims_submitted"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "B2B sales target",
+  "expected": "answer",
+  "needed": [
+   "b2b.target_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "scheme ROI",
+  "expected": "answer",
+  "needed": [
+   "promo.roi"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "pending scheme claims",
+  "expected": "answer",
+  "needed": [
+   "promo.claims_pending"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "coupon discount cost",
+  "expected": "answer",
+  "needed": [
+   "online.discount_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "open vacancies",
+  "expected": "answer",
+  "needed": [
+   "hr.open_positions"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "secondary sales in cases",
+  "expected": "answer",
+  "needed": [
+   "secondary.sales_quantity"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "How many folks quit on us this year?",
+  "expected": "answer",
+  "needed": [
+   "hr.leavers"
+  ],
+  "also_ok": [
+   [
+    "hr.leavers",
+    "employee.exit_type"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How long do our buyers sit on bills before paying?",
+  "expected": "answer",
+  "needed": [
+   "receivables.dso"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "In the books, how much had we paid to make or buy whatever we shipped out?",
+  "expected": "answer",
+  "needed": [
+   "ledger.cogs"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How fast do vendors get stuff to us after we ask?",
+  "expected": "answer",
+  "needed": [
+   "purchasing.lead_time_days"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How busy are our factories really?",
+  "expected": "answer",
+  "needed": [
+   "production.capacity_utilisation_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How long were the machnes sitting idle?",
+  "expected": "answer",
+  "needed": [
+   "production.downtime_hours"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Did the plants make what they promised to?",
+  "expected": "answer",
+  "needed": [
+   "production.plan_adherence_pct"
+  ],
+  "also_ok": [
+   [
+    "production.output_quantity",
+    "production.planned_quantity"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What does it set us back to make one box?",
+  "expected": "answer",
+  "needed": [
+   "production.unit_cost"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How much stuff failed the check at our factories?",
+  "expected": "answer",
+  "needed": [
+   "production.rejected_quantity"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What are we paying to get web packages to people's doorsteps?",
+  "expected": "answer",
+  "needed": [
+   "logistics.lastmile_cost"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How much product is still on its way somewhere?",
+  "expected": "answer",
+  "needed": [
+   "inventory.in_transit_quantity"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How often do consumers walk in and find our product mising?",
+  "expected": "answer",
+  "needed": [
+   "tertiary.stock_out_shops_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What did people actually fork out per piece in stores?",
+  "expected": "answer",
+  "needed": [
+   "tertiary.average_selling_price"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How much does a typical web shopper spend per checkout?",
+  "expected": "answer",
+  "needed": [
+   "online.average_order_value"
+  ],
+  "also_ok": [
+   [
+    "online.gross_order_value",
+    "online.order_count"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Do people come back and buy again from our website?",
+  "expected": "answer",
+  "needed": [
+   "online.repeat_rate_pct"
+  ],
+  "also_ok": [
+   [
+    "online.repeat_rate_pct",
+    "online.buyers"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What did we burn in ads to win one fresh web shopper?",
+  "expected": "answer",
+  "needed": [
+   "marketing.acquisition_cost"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How many times did folks see our adverts?",
+  "expected": "answer",
+  "needed": [
+   "marketing.impressions"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How happy were poeple after we sorted their problem?",
+  "expected": "answer",
+  "needed": [
+   "service.satisfaction_score"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How long before a grumble gets sorted out?",
+  "expected": "answer",
+  "needed": [
+   "service.resolution_hours"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What did we hand out to calm upset people?",
+  "expected": "answer",
+  "needed": [
+   "service.compensation_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How many retailers did our distributors actually sell something to?",
+  "expected": "answer",
+  "needed": [
+   "secondary.billed_shops"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Did the offers make retailers pick up extra boxes?",
+  "expected": "answer",
+  "needed": [
+   "promo.uplift_quantity"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Of the corporate business we chase, how often do we come out on top?",
+  "expected": "answer",
+  "needed": [
+   "b2b.win_rate_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Why do we lose out when chasing corporate business?",
+  "expected": "answer",
+  "needed": [
+   "opportunity.lost_reason"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Why are people sending our thigns back?",
+  "expected": "answer",
+  "needed": [
+   "returns.reason"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Which trucking firms move our goods?",
+  "expected": "answer",
+  "needed": [
+   "shipment.carrier"
+  ],
+  "also_ok": [
+   [
+    "shipment.carrier",
+    "logistics.shipped_quantity"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How much money is sitting unsold in our own godowns?",
+  "expected": "answer",
+  "needed": [
+   "inventory.company_stock_value"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "How many agency people are we using?",
+  "expected": "answer",
+  "needed": [
+   "hr.contract_workers"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Are we overshooting what finance approved?",
+  "expected": "answer",
+  "needed": [
+   "ledger.budget_variance"
+  ],
+  "also_ok": [
+   [
+    "ledger.budget_amount",
+    "ledger.budget_variance"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "Are the firms we buy from keeping their promised dates?",
+  "expected": "answer",
+  "needed": [
+   "purchasing.on_time_receipt_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "What is our market share in the south?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What price are competitors charging for soap?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many visitors came to our websit?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What were our carbon emissions last year?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is the employee engagement score?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How much cash is in the bank right now?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is our net promoter score?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many new products are in R&D?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is our share price today?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How much electrcity did the plants use?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many safety accidents happened at the factory?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many customer calls were dropped?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How long do shoppers queue at the checkout?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is our share of shelf space in supermarkets?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is the average star rating of our products online?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many patents do we hold?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many shop visits did salesmen mak?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many social media followers do we have?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "How many times was our app downloaded?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "What is the lifetime value of a customer?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how are we doing",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "any problems?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "give me the numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "show me the latest report",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "what changed?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "is everything ok",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "what should I worry about",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "compare with last year",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "how is the north looking",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "anything intresting today?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "give me a summary",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "are things getting better?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "what's the trend",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "where are we lagging",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "tell me about March",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ }
+]

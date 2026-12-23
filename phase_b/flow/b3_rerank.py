@@ -18,7 +18,7 @@ from phase_b.index import cards, policy, rerank
 log = logging.getLogger("phase_b.rerank")
 
 ScoreFn = Callable[[str, list[str]], list[float]]
-_SEARCH = {"vector", "fts", "exact"}
+_SEARCH = {"vector", "fts", "exact", "names", "fuzzy"}
 _busy = threading.Lock()        # one scorer call at a time, so that a hung one never stacks up more
 
 

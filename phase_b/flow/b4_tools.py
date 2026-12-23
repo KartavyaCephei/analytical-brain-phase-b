@@ -20,11 +20,14 @@ from collections.abc import Callable
 from contextlib import closing
 
 import psycopg
+import json
+import threading
 
 from phase_b.config import LIMITS
 from phase_b.db import connect
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.index import cards, policy, s2
+from phase_b.flow import b3_retrieve
 from phase_b.llm.tools import ToolSpec
 
 _KINDS_WITH_DEFINITION = ("measure", "dimension", "time_dimension")
@@ -104,19 +107,12 @@ def make_tools(connect_fn: Callable[[], psycopg.Connection], ctx: LoadedContext,
             return {"error": "invalid_args"}
         text = text[:LIMITS.tool_term_max_chars]
         allowed = policy.allowed_members(info, user)
-        k = LIMITS.catalog_search_k
-        qvec = embed_fn([text])[0]          # before the connection opens: no DB time spent
-
-        def search(conn):
-            return (cards.vector_search(conn, tenant, version, qvec, allowed, k),
-                    cards.fts_search(conn, tenant, version, text, allowed, k),
-                    cards.exact_search(conn, tenant, version, text, allowed))
-        vec, fts, exact = with_conn(search)
-        scores: dict[str, float] = {}
-        for items in ([m for m, _ in vec], [m for m, _ in fts], list(exact)):
-            for rank, m in enumerate(items, start=1):
-                scores[m] = scores.get(m, 0.0) + 1.0 / (LIMITS.rrf_k + rank)
-        order = sorted(scores, key=lambda m: (-scores[m], m))[:LIMITS.catalog_max_results]
+        results = with_conn(lambda conn: b3_retrieve.joined_search(
+            conn, tenant, version, text, allowed, embed_fn))
+        scores = results["scores"]
+        order = sorted(scores, key=lambda m: (m not in results["exact"], -scores[m], m))
+        area_order[:] = order
+        order = order[:LIMITS.catalog_max_results]
         mviews = policy.member_views(info, user)
         out = []
         for m in order:
@@ -130,14 +126,55 @@ def make_tools(connect_fn: Callable[[], psycopg.Connection], ctx: LoadedContext,
                             "view": views[0]})
         return {"members": out}
 
+    area_order = []
+    area_lock = threading.Lock()
+    area_used = False
+
+    def get_area_members(args):
+        nonlocal area_used
+        names = args.get("areas") if isinstance(args, dict) else None
+        allowed_views = policy.allowed_views(info, user)
+        if (not isinstance(names, list) or not 1 <= len(names) <= LIMITS.search_area_request_max
+                or any(not isinstance(n, str) or n not in allowed_views for n in names)):
+            return {"error": "not_allowed"}
+        with area_lock:
+            if area_used:
+                return {"error": "not_allowed"}
+            area_used = True
+        visible = policy.member_views(info, user)
+        members = {m for n in names for m in info.view_members(n) if n in visible.get(m, [])}
+        rank = {m: i for i, m in enumerate(area_order)}
+        order = sorted(members, key=lambda m: (rank.get(m, len(rank)), m))
+        result = {"members": [], "truncated": False}
+        from phase_b.llm.tools import quote_tool_output
+        for mid in order:
+            item = {"member_id": mid, "definition": _definition(info, mid, user)}
+            proposal = {"members": result["members"] + [item], "truncated": False}
+            if len(quote_tool_output(proposal)) > LIMITS.context_max_tokens * LIMITS.chars_per_token:
+                result["truncated"] = True
+                break
+            result["members"].append(item)
+        return result
+
+    def set_area_order(order):
+        area_order[:] = order
+
+    get_area_members.set_order = set_area_order
+
     def spec(name, description, props):
         return ToolSpec(name=name, description=description, handler=handlers[name],
                         input_schema={"type": "object", "properties": props,
                                       "required": list(props), "additionalProperties": False})
 
     handlers = {"get_metric": get_metric, "get_dimension_values": get_dimension_values,
-                "search_catalog": search_catalog}
+                "search_catalog": search_catalog, "get_area_members": get_area_members}
     s = {"type": "string"}
+    area_spec = ToolSpec("get_area_members",
+                 "Once per question, fetch definitions from one or two allowed areas in the context directory. "
+                 "Use when needed names are missing. truncated=true means some definitions did not fit.",
+                 {"type": "object", "properties": {"areas": {"type": "array", "items": {"type": "string"},
+                                                             "minItems": 1, "maxItems": 2}},
+                  "required": ["areas"], "additionalProperties": False}, get_area_members)
     return [
         spec("get_metric", "Read the description, unit, additivity and allowed dimensions of one "
              "member (measure or dimension) that the user may see. Returns "
@@ -147,4 +184,5 @@ def make_tools(connect_fn: Callable[[], psycopg.Connection], ctx: LoadedContext,
              "into the exact stored value.", {"dimension_id": s, "search_term": s}),
         spec("search_catalog", "Search the members (measures, dimensions, views) the user may "
              "see by free text. Returns member id, kind and view.", {"text": s}),
+        area_spec,
     ]

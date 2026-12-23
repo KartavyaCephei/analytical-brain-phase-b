@@ -1,0 +1,3285 @@
+[
+ {
+  "id": "sales_order.gross_amount",
+  "kind": "measure",
+  "label": "Gross Order Amount",
+  "synonyms": [
+   "order value",
+   "gross bookings"
+  ],
+  "description": "Sum of order line values before discounts and tax."
+ },
+ {
+  "id": "sales_order.net_amount",
+  "kind": "measure",
+  "label": "Net Order Amount",
+  "synonyms": [],
+  "description": "Order value after line and header discounts, excluding tax."
+ },
+ {
+  "id": "sales_order.discount_amount",
+  "kind": "measure",
+  "label": "Discount Amount",
+  "synonyms": [
+   "markdown",
+   "price reduction"
+  ],
+  "description": "Total monetary discount granted on order lines."
+ },
+ {
+  "id": "sales_order.tax_amount",
+  "kind": "measure",
+  "label": "Order Tax Amount",
+  "synonyms": [],
+  "description": "Sales tax calculated on order lines."
+ },
+ {
+  "id": "sales_order.order_count",
+  "kind": "measure",
+  "label": "Number of Orders",
+  "synonyms": [
+   "order volume"
+  ],
+  "description": "Count of order headers."
+ },
+ {
+  "id": "sales_order.avg_order_value",
+  "kind": "measure",
+  "label": "Average Order Value",
+  "synonyms": [
+   "AOV",
+   "basket size"
+  ],
+  "description": "Net order amount divided by number of orders."
+ },
+ {
+  "id": "sales_order.quantity_ordered",
+  "kind": "measure",
+  "label": "Quantity Ordered",
+  "synonyms": [
+   "units ordered"
+  ],
+  "description": "Sum of units on order lines."
+ },
+ {
+  "id": "sales_order.cancelled_amount",
+  "kind": "measure",
+  "label": "Cancelled Order Amount",
+  "synonyms": [],
+  "description": "Net value of order lines cancelled before shipment."
+ },
+ {
+  "id": "sales_order.customer_count",
+  "kind": "measure",
+  "label": "Ordering Customers",
+  "synonyms": [
+   "active buyers"
+  ],
+  "description": "Distinct count of customers with at least one order."
+ },
+ {
+  "id": "sales_order.channel",
+  "kind": "dimension",
+  "label": "Sales Channel",
+  "synonyms": [
+   "route to market"
+  ],
+  "description": "Channel through which the order was captured."
+ },
+ {
+  "id": "sales_order.salesperson",
+  "kind": "dimension",
+  "label": "Sales Representative",
+  "synonyms": [
+   "account manager",
+   "rep"
+  ],
+  "description": "Employee credited with the order."
+ },
+ {
+  "id": "sales_order.order_status",
+  "kind": "dimension",
+  "label": "Order Status",
+  "synonyms": [],
+  "description": "Lifecycle state of the order header."
+ },
+ {
+  "id": "sales_order.product_category",
+  "kind": "dimension",
+  "label": "Product Category",
+  "synonyms": [
+   "merchandise group"
+  ],
+  "description": "Level one of the sellable product hierarchy."
+ },
+ {
+  "id": "sales_order.product_name",
+  "kind": "dimension",
+  "label": "Product Name",
+  "synonyms": [
+   "item",
+   "SKU name"
+  ],
+  "description": ""
+ },
+ {
+  "id": "sales_order.order_date",
+  "kind": "time_dimension",
+  "label": "Order Date",
+  "synonyms": [
+   "booked on"
+  ],
+  "description": "Date the order was entered."
+ },
+ {
+  "id": "sales_order.requested_delivery_date",
+  "kind": "time_dimension",
+  "label": "Requested Delivery Date",
+  "synonyms": [],
+  "description": "Date the customer asked to receive the goods."
+ },
+ {
+  "id": "customer.name",
+  "kind": "dimension",
+  "label": "Customer Name",
+  "synonyms": [
+   "client",
+   "account"
+  ],
+  "description": "Legal trading name of the buying organisation."
+ },
+ {
+  "id": "customer.city",
+  "kind": "dimension",
+  "label": "Customer City",
+  "synonyms": [],
+  "description": "City of the customer's primary address."
+ },
+ {
+  "id": "customer.country",
+  "kind": "dimension",
+  "label": "Customer Country",
+  "synonyms": [
+   "market"
+  ],
+  "description": "Country of the customer's primary address."
+ },
+ {
+  "id": "customer.segment",
+  "kind": "dimension",
+  "label": "Customer Segment",
+  "synonyms": [
+   "tier"
+  ],
+  "description": "Commercial classification assigned to the account."
+ },
+ {
+  "id": "customer.industry",
+  "kind": "dimension",
+  "label": "Customer Industry",
+  "synonyms": [
+   "vertical"
+  ],
+  "description": "Industry code description of the account."
+ },
+ {
+  "id": "sales_invoice.invoiced_amount",
+  "kind": "measure",
+  "label": "Gross Invoiced Amount",
+  "synonyms": [
+   "billings"
+  ],
+  "description": "Total value of issued sales invoices before credit notes."
+ },
+ {
+  "id": "sales_invoice.credited_amount",
+  "kind": "measure",
+  "label": "Refunded Amount",
+  "synonyms": [
+   "credit notes",
+   "refunds"
+  ],
+  "description": "Value of credit notes raised against sales invoices."
+ },
+ {
+  "id": "sales_invoice.net_invoiced_amount",
+  "kind": "measure",
+  "label": "Net Invoiced Amount",
+  "synonyms": [
+   "net revenue"
+  ],
+  "description": "Invoiced amount minus credit notes."
+ },
+ {
+  "id": "sales_invoice.gross_margin",
+  "kind": "measure",
+  "label": "Gross Margin",
+  "synonyms": [
+   "gross profit"
+  ],
+  "description": "Net invoiced amount less standard cost of goods sold."
+ },
+ {
+  "id": "sales_invoice.margin_pct",
+  "kind": "measure",
+  "label": "Gross Margin Percentage",
+  "synonyms": [
+   "margin rate"
+  ],
+  "description": "Gross margin as a share of net invoiced amount."
+ },
+ {
+  "id": "sales_invoice.invoice_count",
+  "kind": "measure",
+  "label": "Number of Sales Invoices",
+  "synonyms": [],
+  "description": "Count of posted outbound invoices."
+ },
+ {
+  "id": "sales_invoice.invoice_date",
+  "kind": "time_dimension",
+  "label": "Invoice Date",
+  "synonyms": [
+   "billing date"
+  ],
+  "description": "Posting date of the sales invoice."
+ },
+ {
+  "id": "shipment.shipped_quantity",
+  "kind": "measure",
+  "label": "Shipped Quantity",
+  "synonyms": [
+   "units dispatched"
+  ],
+  "description": "Units confirmed as despatched from a warehouse."
+ },
+ {
+  "id": "shipment.freight_cost",
+  "kind": "measure",
+  "label": "Outbound Freight Cost",
+  "synonyms": [
+   "shipping charges"
+  ],
+  "description": "Carrier charges for delivering customer shipments."
+ },
+ {
+  "id": "shipment.on_time_rate",
+  "kind": "measure",
+  "label": "On-Time Delivery Rate",
+  "synonyms": [
+   "OTD",
+   "punctuality"
+  ],
+  "description": "Share of shipments delivered on or before the promised date."
+ },
+ {
+  "id": "shipment.shipment_count",
+  "kind": "measure",
+  "label": "Number of Shipments",
+  "synonyms": [],
+  "description": "Count of despatch documents."
+ },
+ {
+  "id": "shipment.carrier",
+  "kind": "dimension",
+  "label": "Carrier",
+  "synonyms": [
+   "haulier",
+   "courier"
+  ],
+  "description": "Third party transporting the shipment."
+ },
+ {
+  "id": "shipment.ship_method",
+  "kind": "dimension",
+  "label": "Shipping Method",
+  "synonyms": [
+   "service level"
+  ],
+  "description": "Road, air, sea or express service selected."
+ },
+ {
+  "id": "shipment.destination_country",
+  "kind": "dimension",
+  "label": "Destination Country",
+  "synonyms": [],
+  "description": "Country of the delivery address, which may differ from the customer's."
+ },
+ {
+  "id": "shipment.ship_date",
+  "kind": "time_dimension",
+  "label": "Ship Date",
+  "synonyms": [
+   "dispatch date"
+  ],
+  "description": "Date goods left the warehouse."
+ },
+ {
+  "id": "shipment.delivery_date",
+  "kind": "time_dimension",
+  "label": "Delivery Date",
+  "synonyms": [],
+  "description": "Date of confirmed proof of delivery."
+ },
+ {
+  "id": "purchase_order.ordered_amount",
+  "kind": "measure",
+  "label": "Purchase Order Value",
+  "synonyms": [
+   "committed spend"
+  ],
+  "description": "Value of purchase order lines at agreed price."
+ },
+ {
+  "id": "purchase_order.received_amount",
+  "kind": "measure",
+  "label": "Goods Received Value",
+  "synonyms": [],
+  "description": "Value of goods receipted against purchase orders."
+ },
+ {
+  "id": "purchase_order.open_amount",
+  "kind": "measure",
+  "label": "Open Commitment",
+  "synonyms": [
+   "outstanding PO value"
+  ],
+  "description": "Ordered value not yet received."
+ },
+ {
+  "id": "purchase_order.po_count",
+  "kind": "measure",
+  "label": "Number of Purchase Orders",
+  "synonyms": [],
+  "description": "Count of purchase order headers."
+ },
+ {
+  "id": "purchase_order.ordered_quantity",
+  "kind": "measure",
+  "label": "Purchased Quantity",
+  "synonyms": [],
+  "description": "Units ordered from suppliers."
+ },
+ {
+  "id": "purchase_order.rejected_quantity",
+  "kind": "measure",
+  "label": "Quantity Rejected at Receipt",
+  "synonyms": [],
+  "description": "Units refused during goods receipt."
+ },
+ {
+  "id": "purchase_order.avg_unit_price",
+  "kind": "measure",
+  "label": "Average Purchase Unit Price",
+  "synonyms": [
+   "buy price"
+  ],
+  "description": "Weighted mean unit price on purchase order lines."
+ },
+ {
+  "id": "purchase_order.price_variance",
+  "kind": "measure",
+  "label": "Purchase Price Variance",
+  "synonyms": [
+   "PPV"
+  ],
+  "description": "Difference between actual and standard purchase price, times quantity."
+ },
+ {
+  "id": "purchase_order.buyer",
+  "kind": "dimension",
+  "label": "Buyer",
+  "synonyms": [
+   "purchasing officer"
+  ],
+  "description": "Employee who raised the purchase order."
+ },
+ {
+  "id": "purchase_order.spend_category",
+  "kind": "dimension",
+  "label": "Spend Category",
+  "synonyms": [
+   "commodity"
+  ],
+  "description": "Procurement taxonomy node of the purchased line."
+ },
+ {
+  "id": "purchase_order.approval_status",
+  "kind": "dimension",
+  "label": "Purchase Approval Status",
+  "synonyms": [],
+  "description": "Release state in the authorisation workflow."
+ },
+ {
+  "id": "purchase_order.order_date",
+  "kind": "time_dimension",
+  "label": "Purchase Order Date",
+  "synonyms": [],
+  "description": "Date the order was issued to the supplier."
+ },
+ {
+  "id": "purchase_order.promised_date",
+  "kind": "time_dimension",
+  "label": "Supplier Promised Date",
+  "synonyms": [
+   "due in"
+  ],
+  "description": "Delivery date confirmed by the supplier."
+ },
+ {
+  "id": "purchase_order.receipt_date",
+  "kind": "time_dimension",
+  "label": "Goods Receipt Date",
+  "synonyms": [],
+  "description": "Posting date of the goods receipt."
+ },
+ {
+  "id": "supplier.name",
+  "kind": "dimension",
+  "label": "Supplier Name",
+  "synonyms": [
+   "vendor"
+  ],
+  "description": "Registered name of the supplying organisation."
+ },
+ {
+  "id": "supplier.city",
+  "kind": "dimension",
+  "label": "Supplier City",
+  "synonyms": [],
+  "description": "City of the supplier's remittance address."
+ },
+ {
+  "id": "supplier.country",
+  "kind": "dimension",
+  "label": "Supplier Country",
+  "synonyms": [
+   "source country"
+  ],
+  "description": "Country of supplier registration."
+ },
+ {
+  "id": "supplier.rating",
+  "kind": "dimension",
+  "label": "Supplier Rating",
+  "synonyms": [
+   "vendor grade"
+  ],
+  "description": "Annual performance grade, A to D."
+ },
+ {
+  "id": "supplier.payment_terms",
+  "kind": "dimension",
+  "label": "Supplier Payment Terms",
+  "synonyms": [],
+  "description": "Contractual settlement period agreed with the supplier."
+ },
+ {
+  "id": "supplier.preferred_flag",
+  "kind": "dimension",
+  "label": "Preferred Supplier Flag",
+  "synonyms": [],
+  "description": "Indicates a framework agreement is in place."
+ },
+ {
+  "id": "supplier.supplier_count",
+  "kind": "measure",
+  "label": "Number of Active Suppliers",
+  "synonyms": [
+   "vendor base"
+  ],
+  "description": "Distinct suppliers with at least one order in the period."
+ },
+ {
+  "id": "supplier.lead_time_days",
+  "kind": "measure",
+  "label": "Average Supplier Lead Time",
+  "synonyms": [
+   "replenishment time"
+  ],
+  "description": "Mean days from purchase order issue to goods receipt."
+ },
+ {
+  "id": "supplier.on_time_pct",
+  "kind": "measure",
+  "label": "Supplier On-Time Percentage",
+  "synonyms": [
+   "vendor punctuality"
+  ],
+  "description": "Share of receipts arriving by the promised date."
+ },
+ {
+  "id": "supplier_invoice.billed_amount",
+  "kind": "measure",
+  "label": "Supplier Invoiced Amount",
+  "synonyms": [
+   "payables billed"
+  ],
+  "description": "Value of inbound invoices registered."
+ },
+ {
+  "id": "supplier_invoice.paid_amount",
+  "kind": "measure",
+  "label": "Amount Paid to Suppliers",
+  "synonyms": [
+   "disbursements"
+  ],
+  "description": "Total value of outgoing payments matched to supplier invoices."
+ },
+ {
+  "id": "supplier_invoice.unpaid_amount",
+  "kind": "measure",
+  "label": "Outstanding Payables",
+  "synonyms": [
+   "accounts payable"
+  ],
+  "description": "Registered supplier invoices not yet settled."
+ },
+ {
+  "id": "supplier_invoice.invoice_status",
+  "kind": "dimension",
+  "label": "Payable Invoice Status",
+  "synonyms": [
+   "match status"
+  ],
+  "description": "Three-way match and approval state."
+ },
+ {
+  "id": "supplier_invoice.payment_date",
+  "kind": "time_dimension",
+  "label": "Supplier Payment Date",
+  "synonyms": [],
+  "description": "Value date of the outgoing payment."
+ },
+ {
+  "id": "inventory.on_hand_qty",
+  "kind": "measure",
+  "label": "Quantity On Hand",
+  "synonyms": [
+   "physical stock"
+  ],
+  "description": "Units physically present at the snapshot."
+ },
+ {
+  "id": "inventory.available_qty",
+  "kind": "measure",
+  "label": "Available Quantity",
+  "synonyms": [
+   "free stock"
+  ],
+  "description": "On-hand units minus reservations."
+ },
+ {
+  "id": "inventory.reserved_qty",
+  "kind": "measure",
+  "label": "Reserved Quantity",
+  "synonyms": [
+   "allocated units"
+  ],
+  "description": "Units committed to open orders."
+ },
+ {
+  "id": "inventory.in_transit_qty",
+  "kind": "measure",
+  "label": "In-Transit Quantity",
+  "synonyms": [],
+  "description": "Units moving between own sites."
+ },
+ {
+  "id": "inventory.stock_value",
+  "kind": "measure",
+  "label": "Inventory Value",
+  "synonyms": [
+   "stock worth"
+  ],
+  "description": "On-hand quantity valued at moving average cost."
+ },
+ {
+  "id": "inventory.obsolete_value",
+  "kind": "measure",
+  "label": "Obsolete Stock Value",
+  "synonyms": [
+   "dead stock"
+  ],
+  "description": "Value of items with no movement in twelve months."
+ },
+ {
+  "id": "inventory.writeoff_value",
+  "kind": "measure",
+  "label": "Stock Write-Off Value",
+  "synonyms": [
+   "shrinkage"
+  ],
+  "description": "Value removed from stock as lost or damaged."
+ },
+ {
+  "id": "inventory.turnover_ratio",
+  "kind": "measure",
+  "label": "Inventory Turnover",
+  "synonyms": [
+   "stock turns"
+  ],
+  "description": "Cost of goods issued divided by mean inventory value."
+ },
+ {
+  "id": "inventory.days_of_supply",
+  "kind": "measure",
+  "label": "Days of Supply",
+  "synonyms": [
+   "cover"
+  ],
+  "description": "Available stock divided by average daily consumption."
+ },
+ {
+  "id": "inventory.stockout_count",
+  "kind": "measure",
+  "label": "Stock-Out Occurrences",
+  "synonyms": [],
+  "description": "Number of times available quantity fell to zero."
+ },
+ {
+  "id": "inventory.reorder_point",
+  "kind": "measure",
+  "label": "Reorder Point",
+  "synonyms": [
+   "min level"
+  ],
+  "description": "Threshold quantity that triggers replenishment."
+ },
+ {
+  "id": "inventory.safety_stock_qty",
+  "kind": "measure",
+  "label": "Safety Stock Quantity",
+  "synonyms": [
+   "buffer"
+  ],
+  "description": "Minimum quantity held against demand uncertainty."
+ },
+ {
+  "id": "inventory.count_variance_qty",
+  "kind": "measure",
+  "label": "Cycle Count Variance",
+  "synonyms": [],
+  "description": "Counted quantity minus system quantity."
+ },
+ {
+  "id": "inventory.warehouse",
+  "kind": "dimension",
+  "label": "Warehouse",
+  "synonyms": [
+   "depot",
+   "storage site"
+  ],
+  "description": "Storage facility holding the item."
+ },
+ {
+  "id": "inventory.bin_location",
+  "kind": "dimension",
+  "label": "Bin Location",
+  "synonyms": [],
+  "description": "Aisle, rack and shelf code."
+ },
+ {
+  "id": "inventory.item_code",
+  "kind": "dimension",
+  "label": "Stock Item Code",
+  "synonyms": [
+   "part number"
+  ],
+  "description": "Internal identifier of the stocked article."
+ },
+ {
+  "id": "inventory.item_class",
+  "kind": "dimension",
+  "label": "ABC Class",
+  "synonyms": [
+   "velocity class"
+  ],
+  "description": "Value-velocity classification of the stock item."
+ },
+ {
+  "id": "inventory.material_type",
+  "kind": "dimension",
+  "label": "Material Type",
+  "synonyms": [],
+  "description": "Raw, semi-finished, finished or consumable."
+ },
+ {
+  "id": "inventory.movement_type",
+  "kind": "dimension",
+  "label": "Stock Movement Type",
+  "synonyms": [
+   "transaction code"
+  ],
+  "description": "Issue, receipt, transfer or adjustment."
+ },
+ {
+  "id": "inventory.batch_number",
+  "kind": "dimension",
+  "label": "Batch Number",
+  "synonyms": [
+   "lot"
+  ],
+  "description": ""
+ },
+ {
+  "id": "inventory.snapshot_date",
+  "kind": "time_dimension",
+  "label": "Inventory Snapshot Date",
+  "synonyms": [
+   "as-of date"
+  ],
+  "description": "Day on which the balance was captured."
+ },
+ {
+  "id": "inventory.expiry_date",
+  "kind": "time_dimension",
+  "label": "Batch Expiry Date",
+  "synonyms": [
+   "best before"
+  ],
+  "description": "Date after which the lot may not be issued."
+ },
+ {
+  "id": "inventory.last_movement_date",
+  "kind": "time_dimension",
+  "label": "Last Movement Date",
+  "synonyms": [],
+  "description": "Most recent goods movement posted for the item."
+ },
+ {
+  "id": "employee.headcount",
+  "kind": "measure",
+  "label": "Headcount",
+  "synonyms": [
+   "number of staff"
+  ],
+  "description": "Distinct employees in active status at period end."
+ },
+ {
+  "id": "employee.fte",
+  "kind": "measure",
+  "label": "Full-Time Equivalent",
+  "synonyms": [
+   "FTE"
+  ],
+  "description": "Contracted hours divided by standard hours."
+ },
+ {
+  "id": "employee.joiners",
+  "kind": "measure",
+  "label": "New Joiners",
+  "synonyms": [
+   "hires"
+  ],
+  "description": "Employees whose employment started in the period."
+ },
+ {
+  "id": "employee.leavers",
+  "kind": "measure",
+  "label": "Leavers",
+  "synonyms": [
+   "exits",
+   "terminations"
+  ],
+  "description": "Employees whose employment ended in the period."
+ },
+ {
+  "id": "employee.attrition_rate",
+  "kind": "measure",
+  "label": "Attrition Rate",
+  "synonyms": [
+   "staff turnover"
+  ],
+  "description": "Leavers divided by average headcount."
+ },
+ {
+  "id": "employee.avg_tenure",
+  "kind": "measure",
+  "label": "Average Tenure",
+  "synonyms": [
+   "length of service"
+  ],
+  "description": "Mean years since hire date for active employees."
+ },
+ {
+  "id": "employee.avg_age",
+  "kind": "measure",
+  "label": "Average Employee Age",
+  "synonyms": [],
+  "description": "Mean age in years of active staff."
+ },
+ {
+  "id": "employee.absence_days",
+  "kind": "measure",
+  "label": "Absence Days",
+  "synonyms": [
+   "time off sick"
+  ],
+  "description": "Working days lost to sickness and unplanned absence."
+ },
+ {
+  "id": "employee.leave_balance",
+  "kind": "measure",
+  "label": "Remaining Leave Balance",
+  "synonyms": [
+   "unused holiday"
+  ],
+  "description": "Accrued annual leave days not yet taken."
+ },
+ {
+  "id": "employee.leave_taken",
+  "kind": "measure",
+  "label": "Annual Leave Days Taken",
+  "synonyms": [],
+  "description": "Approved holiday days consumed."
+ },
+ {
+  "id": "employee.department",
+  "kind": "dimension",
+  "label": "Department",
+  "synonyms": [
+   "team",
+   "function"
+  ],
+  "description": "Organisational unit of the employee's primary assignment."
+ },
+ {
+  "id": "employee.job_title",
+  "kind": "dimension",
+  "label": "Job Title",
+  "synonyms": [
+   "position"
+  ],
+  "description": "Title held in the primary assignment."
+ },
+ {
+  "id": "employee.grade",
+  "kind": "dimension",
+  "label": "Pay Grade",
+  "synonyms": [
+   "band"
+  ],
+  "description": "Level in the reward structure."
+ },
+ {
+  "id": "employee.manager_name",
+  "kind": "dimension",
+  "label": "Line Manager",
+  "synonyms": [
+   "supervisor"
+  ],
+  "description": "Person the employee reports to."
+ },
+ {
+  "id": "employee.gender",
+  "kind": "dimension",
+  "label": "Gender",
+  "synonyms": [],
+  "description": "Gender as self-declared in the personnel record."
+ },
+ {
+  "id": "employee.home_city",
+  "kind": "dimension",
+  "label": "Employee Home City",
+  "synonyms": [],
+  "description": "City of the employee's residential address."
+ },
+ {
+  "id": "employee.office_location",
+  "kind": "dimension",
+  "label": "Work Site",
+  "synonyms": [
+   "base office"
+  ],
+  "description": "Company site to which the employee is assigned."
+ },
+ {
+  "id": "employee.contract_type",
+  "kind": "dimension",
+  "label": "Contract Type",
+  "synonyms": [
+   "employment basis"
+  ],
+  "description": "Permanent, fixed-term, contractor or intern."
+ },
+ {
+  "id": "employee.exit_reason",
+  "kind": "dimension",
+  "label": "Leaving Reason",
+  "synonyms": [],
+  "description": "Coded reason captured at offboarding."
+ },
+ {
+  "id": "employee.hire_date",
+  "kind": "time_dimension",
+  "label": "Hire Date",
+  "synonyms": [
+   "start date"
+  ],
+  "description": "Date employment began."
+ },
+ {
+  "id": "employee.termination_date",
+  "kind": "time_dimension",
+  "label": "Termination Date",
+  "synonyms": [],
+  "description": "Last day of employment."
+ },
+ {
+  "id": "recruitment.open_positions",
+  "kind": "measure",
+  "label": "Open Vacancies",
+  "synonyms": [
+   "unfilled roles"
+  ],
+  "description": "Approved requisitions not yet filled."
+ },
+ {
+  "id": "recruitment.applications",
+  "kind": "measure",
+  "label": "Applications Received",
+  "synonyms": [
+   "applicants"
+  ],
+  "description": "Count of submitted candidate applications."
+ },
+ {
+  "id": "recruitment.offer_acceptance_rate",
+  "kind": "measure",
+  "label": "Offer Acceptance Rate",
+  "synonyms": [],
+  "description": "Accepted offers as a share of offers extended."
+ },
+ {
+  "id": "recruitment.time_to_hire",
+  "kind": "measure",
+  "label": "Time to Hire",
+  "synonyms": [
+   "days to fill"
+  ],
+  "description": "Mean days from requisition approval to accepted offer."
+ },
+ {
+  "id": "recruitment.source",
+  "kind": "dimension",
+  "label": "Recruitment Source",
+  "synonyms": [
+   "hiring channel"
+  ],
+  "description": "Where the candidate originated."
+ },
+ {
+  "id": "recruitment.stage",
+  "kind": "dimension",
+  "label": "Candidate Stage",
+  "synonyms": [],
+  "description": "Current step of the applicant in the selection process."
+ },
+ {
+  "id": "recruitment.application_date",
+  "kind": "time_dimension",
+  "label": "Application Date",
+  "synonyms": [],
+  "description": "Day the application was submitted."
+ },
+ {
+  "id": "payslip.gross_pay",
+  "kind": "measure",
+  "label": "Gross Pay",
+  "synonyms": [
+   "gross salary"
+  ],
+  "description": "Total earnings before any deductions."
+ },
+ {
+  "id": "payslip.net_pay",
+  "kind": "measure",
+  "label": "Net Pay",
+  "synonyms": [
+   "take-home"
+  ],
+  "description": "Amount transferred to the employee after deductions."
+ },
+ {
+  "id": "payslip.base_salary",
+  "kind": "measure",
+  "label": "Base Salary",
+  "synonyms": [
+   "basic pay"
+  ],
+  "description": "Contractual fixed pay component."
+ },
+ {
+  "id": "payslip.overtime_pay",
+  "kind": "measure",
+  "label": "Overtime Pay",
+  "synonyms": [],
+  "description": "Premium payments for hours beyond contract."
+ },
+ {
+  "id": "payslip.overtime_hours",
+  "kind": "measure",
+  "label": "Overtime Hours",
+  "synonyms": [
+   "extra hours"
+  ],
+  "description": "Paid hours beyond contracted time."
+ },
+ {
+  "id": "payslip.bonus_amount",
+  "kind": "measure",
+  "label": "Bonus Paid",
+  "synonyms": [
+   "incentive payments"
+  ],
+  "description": "Discretionary and performance bonuses on payslips."
+ },
+ {
+  "id": "payslip.commission_amount",
+  "kind": "measure",
+  "label": "Commission Paid",
+  "synonyms": [],
+  "description": "Variable pay calculated on sales attainment."
+ },
+ {
+  "id": "payslip.allowance_amount",
+  "kind": "measure",
+  "label": "Allowances",
+  "synonyms": [
+   "stipends"
+  ],
+  "description": "Recurring non-salary cash supplements."
+ },
+ {
+  "id": "payslip.tax_withheld",
+  "kind": "measure",
+  "label": "Income Tax Withheld",
+  "synonyms": [
+   "PAYE"
+  ],
+  "description": "Income tax deducted at source on the payslip."
+ },
+ {
+  "id": "payslip.pension_employee",
+  "kind": "measure",
+  "label": "Employee Pension Contribution",
+  "synonyms": [],
+  "description": "Pension amount deducted from the employee's pay."
+ },
+ {
+  "id": "payslip.pension_employer",
+  "kind": "measure",
+  "label": "Employer Pension Contribution",
+  "synonyms": [],
+  "description": "Company-funded pension cost."
+ },
+ {
+  "id": "payslip.total_employment_cost",
+  "kind": "measure",
+  "label": "Total Employment Cost",
+  "synonyms": [
+   "loaded labour cost"
+  ],
+  "description": "Gross pay plus employer taxes and pension."
+ },
+ {
+  "id": "payslip.avg_salary",
+  "kind": "measure",
+  "label": "Average Base Salary",
+  "synonyms": [
+   "mean wage"
+  ],
+  "description": "Mean contractual fixed pay per employee."
+ },
+ {
+  "id": "payslip.cost_center",
+  "kind": "dimension",
+  "label": "Payroll Cost Centre",
+  "synonyms": [],
+  "description": "Accounting unit charged with the pay cost."
+ },
+ {
+  "id": "payslip.pay_component",
+  "kind": "dimension",
+  "label": "Pay Element",
+  "synonyms": [
+   "wage type"
+  ],
+  "description": "Earning or deduction code on the payslip line."
+ },
+ {
+  "id": "payslip.pay_frequency",
+  "kind": "dimension",
+  "label": "Pay Frequency",
+  "synonyms": [],
+  "description": "Weekly, fortnightly or monthly."
+ },
+ {
+  "id": "payslip.payment_method",
+  "kind": "dimension",
+  "label": "Salary Payment Method",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "payslip.legal_entity",
+  "kind": "dimension",
+  "label": "Employing Entity",
+  "synonyms": [
+   "company code"
+  ],
+  "description": "Group company that holds the employment contract."
+ },
+ {
+  "id": "payslip.pay_date",
+  "kind": "time_dimension",
+  "label": "Pay Date",
+  "synonyms": [
+   "payday"
+  ],
+  "description": ""
+ },
+ {
+  "id": "payslip.pay_period",
+  "kind": "time_dimension",
+  "label": "Payroll Period",
+  "synonyms": [
+   "pay month"
+  ],
+  "description": "Period the earnings relate to."
+ },
+ {
+  "id": "ledger.revenue",
+  "kind": "measure",
+  "label": "Ledger Revenue",
+  "synonyms": [
+   "turnover",
+   "top line"
+  ],
+  "description": "Credit balance of income accounts in the general ledger."
+ },
+ {
+  "id": "ledger.operating_expense",
+  "kind": "measure",
+  "label": "Operating Expense",
+  "synonyms": [
+   "opex",
+   "overheads"
+  ],
+  "description": "Actual posted expense on operating accounts."
+ },
+ {
+  "id": "ledger.capital_expenditure",
+  "kind": "measure",
+  "label": "Capital Expenditure",
+  "synonyms": [
+   "capex"
+  ],
+  "description": "Additions to fixed assets."
+ },
+ {
+  "id": "ledger.depreciation",
+  "kind": "measure",
+  "label": "Depreciation Charge",
+  "synonyms": [],
+  "description": "Periodic write-down of fixed assets."
+ },
+ {
+  "id": "ledger.ebitda",
+  "kind": "measure",
+  "label": "EBITDA",
+  "synonyms": [
+   "operating earnings"
+  ],
+  "description": "Earnings before interest, tax, depreciation and amortisation."
+ },
+ {
+  "id": "ledger.net_profit",
+  "kind": "measure",
+  "label": "Net Profit",
+  "synonyms": [
+   "bottom line"
+  ],
+  "description": "Result after all expenses, interest and tax."
+ },
+ {
+  "id": "ledger.cash_balance",
+  "kind": "measure",
+  "label": "Cash Balance",
+  "synonyms": [
+   "money in bank"
+  ],
+  "description": "Closing balance of bank and cash accounts."
+ },
+ {
+  "id": "ledger.account_name",
+  "kind": "dimension",
+  "label": "GL Account",
+  "synonyms": [
+   "nominal account"
+  ],
+  "description": "Chart of accounts line."
+ },
+ {
+  "id": "ledger.cost_center",
+  "kind": "dimension",
+  "label": "Ledger Cost Centre",
+  "synonyms": [],
+  "description": "Responsibility unit on the journal line."
+ },
+ {
+  "id": "ledger.legal_entity",
+  "kind": "dimension",
+  "label": "Ledger Company",
+  "synonyms": [
+   "subsidiary"
+  ],
+  "description": "Group company whose books hold the posting."
+ },
+ {
+  "id": "ledger.currency",
+  "kind": "dimension",
+  "label": "Transaction Currency",
+  "synonyms": [],
+  "description": "Currency in which the journal line was entered."
+ },
+ {
+  "id": "ledger.posting_date",
+  "kind": "time_dimension",
+  "label": "Posting Date",
+  "synonyms": [
+   "accounting date"
+  ],
+  "description": "Date the journal entry hit the books."
+ },
+ {
+  "id": "ledger.fiscal_period",
+  "kind": "time_dimension",
+  "label": "Fiscal Period",
+  "synonyms": [
+   "accounting month"
+  ],
+  "description": "Accounting month of the posting."
+ },
+ {
+  "id": "budget.budget_amount",
+  "kind": "measure",
+  "label": "Budgeted Expense",
+  "synonyms": [
+   "plan figure"
+  ],
+  "description": "Approved annual operating budget."
+ },
+ {
+  "id": "budget.forecast_amount",
+  "kind": "measure",
+  "label": "Forecast Expense",
+  "synonyms": [
+   "latest estimate"
+  ],
+  "description": "Most recent re-projection of full-year spend."
+ },
+ {
+  "id": "budget.variance_amount",
+  "kind": "measure",
+  "label": "Budget Variance",
+  "synonyms": [
+   "over or under"
+  ],
+  "description": "Actual expense minus budgeted expense."
+ },
+ {
+  "id": "budget.revenue_target",
+  "kind": "measure",
+  "label": "Budgeted Revenue",
+  "synonyms": [
+   "sales target"
+  ],
+  "description": "Income planned in the approved budget."
+ },
+ {
+  "id": "budget.version",
+  "kind": "dimension",
+  "label": "Budget Version",
+  "synonyms": [
+   "scenario"
+  ],
+  "description": "Original, revised or reforecast scenario."
+ },
+ {
+  "id": "budget.owner",
+  "kind": "dimension",
+  "label": "Budget Holder",
+  "synonyms": [],
+  "description": "Manager accountable for the budget line."
+ },
+ {
+  "id": "receivable.outstanding_amount",
+  "kind": "measure",
+  "label": "Outstanding Receivables",
+  "synonyms": [
+   "accounts receivable"
+  ],
+  "description": "Customer invoices issued and not yet settled."
+ },
+ {
+  "id": "receivable.overdue_amount",
+  "kind": "measure",
+  "label": "Overdue Receivables",
+  "synonyms": [
+   "past due debt"
+  ],
+  "description": "Portion of receivables beyond the due date."
+ },
+ {
+  "id": "receivable.collected_amount",
+  "kind": "measure",
+  "label": "Cash Collected",
+  "synonyms": [
+   "receipts"
+  ],
+  "description": "Customer payments received and allocated."
+ },
+ {
+  "id": "receivable.dso",
+  "kind": "measure",
+  "label": "Days Sales Outstanding",
+  "synonyms": [
+   "DSO"
+  ],
+  "description": "Average days taken to collect customer invoices."
+ },
+ {
+  "id": "receivable.bad_debt_amount",
+  "kind": "measure",
+  "label": "Bad Debt Written Off",
+  "synonyms": [],
+  "description": "Receivables judged irrecoverable."
+ },
+ {
+  "id": "receivable.aging_bucket",
+  "kind": "dimension",
+  "label": "Ageing Band",
+  "synonyms": [],
+  "description": "Days-overdue grouping of open items."
+ },
+ {
+  "id": "receivable.due_date",
+  "kind": "time_dimension",
+  "label": "Receivable Due Date",
+  "synonyms": [],
+  "description": "Contractual date by which the customer must pay."
+ },
+ {
+  "id": "ticket.ticket_count",
+  "kind": "measure",
+  "label": "Tickets Raised",
+  "synonyms": [
+   "case volume"
+  ],
+  "description": "Count of support cases created."
+ },
+ {
+  "id": "ticket.open_count",
+  "kind": "measure",
+  "label": "Open Ticket Backlog",
+  "synonyms": [
+   "unresolved cases"
+  ],
+  "description": "Cases not in a closed state at period end."
+ },
+ {
+  "id": "ticket.resolved_count",
+  "kind": "measure",
+  "label": "Tickets Resolved",
+  "synonyms": [],
+  "description": "Cases moved to resolved in the period."
+ },
+ {
+  "id": "ticket.reopened_count",
+  "kind": "measure",
+  "label": "Reopened Tickets",
+  "synonyms": [
+   "bounce-backs"
+  ],
+  "description": "Cases returned to open after being resolved."
+ },
+ {
+  "id": "ticket.first_response_hours",
+  "kind": "measure",
+  "label": "Average First Response Time",
+  "synonyms": [
+   "initial reply time"
+  ],
+  "description": "Mean hours from creation to first agent reply."
+ },
+ {
+  "id": "ticket.resolution_hours",
+  "kind": "measure",
+  "label": "Average Resolution Time",
+  "synonyms": [
+   "time to fix"
+  ],
+  "description": "Mean hours from creation to resolution."
+ },
+ {
+  "id": "ticket.sla_breach_count",
+  "kind": "measure",
+  "label": "SLA Breaches",
+  "synonyms": [
+   "missed service levels"
+  ],
+  "description": "Cases exceeding the contractual response or resolution target."
+ },
+ {
+  "id": "ticket.sla_compliance_rate",
+  "kind": "measure",
+  "label": "SLA Compliance Rate",
+  "synonyms": [],
+  "description": "Share of cases meeting their service target."
+ },
+ {
+  "id": "ticket.csat_score",
+  "kind": "measure",
+  "label": "Customer Satisfaction Score",
+  "synonyms": [
+   "CSAT"
+  ],
+  "description": "Mean post-resolution survey rating."
+ },
+ {
+  "id": "ticket.escalation_count",
+  "kind": "measure",
+  "label": "Escalated Tickets",
+  "synonyms": [],
+  "description": "Cases handed to second or third line."
+ },
+ {
+  "id": "ticket.contacting_customers",
+  "kind": "measure",
+  "label": "Customers Raising Tickets",
+  "synonyms": [],
+  "description": "Distinct count of customers who opened a case."
+ },
+ {
+  "id": "ticket.priority",
+  "kind": "dimension",
+  "label": "Ticket Priority",
+  "synonyms": [
+   "urgency"
+  ],
+  "description": "Urgency assigned at triage."
+ },
+ {
+  "id": "ticket.category",
+  "kind": "dimension",
+  "label": "Issue Category",
+  "synonyms": [
+   "problem type"
+  ],
+  "description": "Classification chosen at triage."
+ },
+ {
+  "id": "ticket.contact_channel",
+  "kind": "dimension",
+  "label": "Contact Channel",
+  "synonyms": [],
+  "description": "Phone, email, chat or portal."
+ },
+ {
+  "id": "ticket.assigned_agent",
+  "kind": "dimension",
+  "label": "Support Agent",
+  "synonyms": [
+   "handler"
+  ],
+  "description": "Person currently handling the case."
+ },
+ {
+  "id": "ticket.support_team",
+  "kind": "dimension",
+  "label": "Support Queue",
+  "synonyms": [
+   "help desk group"
+  ],
+  "description": ""
+ },
+ {
+  "id": "ticket.status",
+  "kind": "dimension",
+  "label": "Ticket Status",
+  "synonyms": [],
+  "description": "Current workflow state of the case."
+ },
+ {
+  "id": "ticket.product_affected",
+  "kind": "dimension",
+  "label": "Affected Product",
+  "synonyms": [],
+  "description": "Product the case was logged against."
+ },
+ {
+  "id": "ticket.root_cause",
+  "kind": "dimension",
+  "label": "Ticket Root Cause",
+  "synonyms": [],
+  "description": "Cause code set at closure."
+ },
+ {
+  "id": "ticket.created_date",
+  "kind": "time_dimension",
+  "label": "Ticket Opened Date",
+  "synonyms": [
+   "logged on"
+  ],
+  "description": "Day the case was opened."
+ },
+ {
+  "id": "ticket.resolved_date",
+  "kind": "time_dimension",
+  "label": "Ticket Resolved Date",
+  "synonyms": [],
+  "description": "Day the case was marked resolved."
+ },
+ {
+  "id": "campaign.planned_budget",
+  "kind": "measure",
+  "label": "Planned Campaign Budget",
+  "synonyms": [
+   "allocated marketing funds"
+  ],
+  "description": "Amount authorised for the campaign."
+ },
+ {
+  "id": "campaign.actual_spend",
+  "kind": "measure",
+  "label": "Actual Campaign Spend",
+  "synonyms": [
+   "ad spend"
+  ],
+  "description": "Costs booked against the campaign."
+ },
+ {
+  "id": "campaign.remaining_budget",
+  "kind": "measure",
+  "label": "Remaining Campaign Budget",
+  "synonyms": [
+   "unspent funds"
+  ],
+  "description": "Planned budget minus actual spend."
+ },
+ {
+  "id": "campaign.impressions",
+  "kind": "measure",
+  "label": "Ad Impressions",
+  "synonyms": [
+   "views served"
+  ],
+  "description": "Number of times an advert was displayed."
+ },
+ {
+  "id": "campaign.clicks",
+  "kind": "measure",
+  "label": "Ad Clicks",
+  "synonyms": [],
+  "description": "Recorded click events."
+ },
+ {
+  "id": "campaign.click_through_rate",
+  "kind": "measure",
+  "label": "Click-Through Rate",
+  "synonyms": [
+   "CTR"
+  ],
+  "description": "Clicks divided by impressions."
+ },
+ {
+  "id": "campaign.leads_generated",
+  "kind": "measure",
+  "label": "Leads Generated",
+  "synonyms": [
+   "enquiries"
+  ],
+  "description": "New prospect records attributed to the campaign."
+ },
+ {
+  "id": "campaign.qualified_leads",
+  "kind": "measure",
+  "label": "Qualified Leads",
+  "synonyms": [
+   "MQLs"
+  ],
+  "description": "Leads that passed scoring threshold."
+ },
+ {
+  "id": "campaign.conversion_rate",
+  "kind": "measure",
+  "label": "Lead Conversion Rate",
+  "synonyms": [],
+  "description": "Share of leads that became paying customers."
+ },
+ {
+  "id": "campaign.cost_per_lead",
+  "kind": "measure",
+  "label": "Cost per Lead",
+  "synonyms": [
+   "CPL"
+  ],
+  "description": "Actual spend divided by leads generated."
+ },
+ {
+  "id": "campaign.attributed_revenue",
+  "kind": "measure",
+  "label": "Campaign Attributed Revenue",
+  "synonyms": [
+   "sourced pipeline won"
+  ],
+  "description": "Won order value credited to the campaign."
+ },
+ {
+  "id": "campaign.unsubscribe_count",
+  "kind": "measure",
+  "label": "Unsubscribes",
+  "synonyms": [
+   "opt-outs"
+  ],
+  "description": "Recipients who withdrew marketing consent."
+ },
+ {
+  "id": "campaign.name",
+  "kind": "dimension",
+  "label": "Campaign Name",
+  "synonyms": [],
+  "description": "Internal title of the marketing campaign."
+ },
+ {
+  "id": "campaign.channel",
+  "kind": "dimension",
+  "label": "Marketing Channel",
+  "synonyms": [
+   "media type"
+  ],
+  "description": "Medium used by the campaign."
+ },
+ {
+  "id": "campaign.objective",
+  "kind": "dimension",
+  "label": "Campaign Objective",
+  "synonyms": [
+   "goal"
+  ],
+  "description": ""
+ },
+ {
+  "id": "campaign.target_audience",
+  "kind": "dimension",
+  "label": "Target Audience",
+  "synonyms": [],
+  "description": "Persona or list the campaign addresses."
+ },
+ {
+  "id": "campaign.region",
+  "kind": "dimension",
+  "label": "Campaign Region",
+  "synonyms": [],
+  "description": "Geographic area targeted."
+ },
+ {
+  "id": "campaign.owner",
+  "kind": "dimension",
+  "label": "Campaign Manager",
+  "synonyms": [],
+  "description": "Employee accountable for the campaign."
+ },
+ {
+  "id": "campaign.lead_status",
+  "kind": "dimension",
+  "label": "Lead Status",
+  "synonyms": [],
+  "description": "Qualification state of the prospect."
+ },
+ {
+  "id": "campaign.start_date",
+  "kind": "time_dimension",
+  "label": "Campaign Start Date",
+  "synonyms": [
+   "launch date"
+  ],
+  "description": "Day the campaign went live."
+ },
+ {
+  "id": "campaign.end_date",
+  "kind": "time_dimension",
+  "label": "Campaign End Date",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "project.planned_cost",
+  "kind": "measure",
+  "label": "Planned Project Cost",
+  "synonyms": [
+   "baseline cost"
+  ],
+  "description": "Cost in the approved project baseline."
+ },
+ {
+  "id": "project.actual_cost",
+  "kind": "measure",
+  "label": "Actual Project Cost",
+  "synonyms": [],
+  "description": "Cost incurred to date across labour, materials and subcontract."
+ },
+ {
+  "id": "project.remaining_budget",
+  "kind": "measure",
+  "label": "Remaining Project Budget",
+  "synonyms": [
+   "headroom"
+  ],
+  "description": "Baseline cost less actual cost."
+ },
+ {
+  "id": "project.contract_value",
+  "kind": "measure",
+  "label": "Project Contract Value",
+  "synonyms": [],
+  "description": "Agreed price payable by the client."
+ },
+ {
+  "id": "project.billed_amount",
+  "kind": "measure",
+  "label": "Project Billed Amount",
+  "synonyms": [
+   "progress billing"
+  ],
+  "description": "Value invoiced to the client on the project to date."
+ },
+ {
+  "id": "project.percent_complete",
+  "kind": "measure",
+  "label": "Percent Complete",
+  "synonyms": [
+   "progress"
+  ],
+  "description": "Earned value over baseline."
+ },
+ {
+  "id": "project.project_count",
+  "kind": "measure",
+  "label": "Number of Projects",
+  "synonyms": [],
+  "description": "Count of project records."
+ },
+ {
+  "id": "project.overdue_milestones",
+  "kind": "measure",
+  "label": "Overdue Milestones",
+  "synonyms": [
+   "slipped deliverables"
+  ],
+  "description": "Milestones past baseline date and not achieved."
+ },
+ {
+  "id": "project.open_risks",
+  "kind": "measure",
+  "label": "Open Project Risks",
+  "synonyms": [],
+  "description": "Risk register entries not yet closed."
+ },
+ {
+  "id": "project.name",
+  "kind": "dimension",
+  "label": "Project Name",
+  "synonyms": [
+   "engagement"
+  ],
+  "description": "Short title of the project."
+ },
+ {
+  "id": "project.manager",
+  "kind": "dimension",
+  "label": "Project Manager",
+  "synonyms": [
+   "PM"
+  ],
+  "description": "Person responsible for delivery."
+ },
+ {
+  "id": "project.phase",
+  "kind": "dimension",
+  "label": "Project Phase",
+  "synonyms": [
+   "stage gate"
+  ],
+  "description": "Current stage in the delivery lifecycle."
+ },
+ {
+  "id": "project.health_status",
+  "kind": "dimension",
+  "label": "Project Health",
+  "synonyms": [
+   "RAG status"
+  ],
+  "description": "Red, amber or green assessment from the latest report."
+ },
+ {
+  "id": "project.project_type",
+  "kind": "dimension",
+  "label": "Project Type",
+  "synonyms": [],
+  "description": "Internal, fixed price or time and materials."
+ },
+ {
+  "id": "project.sponsor",
+  "kind": "dimension",
+  "label": "Project Sponsor",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "project.start_date",
+  "kind": "time_dimension",
+  "label": "Project Start Date",
+  "synonyms": [
+   "kick-off"
+  ],
+  "description": ""
+ },
+ {
+  "id": "project.planned_end_date",
+  "kind": "time_dimension",
+  "label": "Planned Completion Date",
+  "synonyms": [
+   "deadline"
+  ],
+  "description": "Baseline finish date."
+ },
+ {
+  "id": "project.actual_end_date",
+  "kind": "time_dimension",
+  "label": "Actual Completion Date",
+  "synonyms": [],
+  "description": "Day the project was closed."
+ },
+ {
+  "id": "timesheet.hours_logged",
+  "kind": "measure",
+  "label": "Hours Logged",
+  "synonyms": [
+   "booked time"
+  ],
+  "description": "Hours recorded on timesheets."
+ },
+ {
+  "id": "timesheet.billable_hours",
+  "kind": "measure",
+  "label": "Billable Hours",
+  "synonyms": [],
+  "description": "Hours chargeable to a client."
+ },
+ {
+  "id": "timesheet.planned_hours",
+  "kind": "measure",
+  "label": "Planned Effort Hours",
+  "synonyms": [
+   "estimated effort"
+  ],
+  "description": "Hours estimated in the work plan."
+ },
+ {
+  "id": "timesheet.utilisation_rate",
+  "kind": "measure",
+  "label": "Utilisation Rate",
+  "synonyms": [],
+  "description": "Billable hours over available hours."
+ },
+ {
+  "id": "timesheet.task_name",
+  "kind": "dimension",
+  "label": "Task",
+  "synonyms": [
+   "activity"
+  ],
+  "description": "Work breakdown element the time is booked to."
+ },
+ {
+  "id": "timesheet.work_role",
+  "kind": "dimension",
+  "label": "Project Role",
+  "synonyms": [],
+  "description": "Role the person performed on the assignment."
+ },
+ {
+  "id": "timesheet.approval_state",
+  "kind": "dimension",
+  "label": "Timesheet Approval State",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "timesheet.work_date",
+  "kind": "time_dimension",
+  "label": "Work Date",
+  "synonyms": [],
+  "description": "Calendar day on which effort was spent."
+ },
+ {
+  "id": "work_order.wo_count",
+  "kind": "measure",
+  "label": "Work Orders Raised",
+  "synonyms": [
+   "job tickets"
+  ],
+  "description": "Count of maintenance work orders."
+ },
+ {
+  "id": "work_order.backlog_count",
+  "kind": "measure",
+  "label": "Maintenance Backlog",
+  "synonyms": [
+   "pending jobs"
+  ],
+  "description": "Work orders released but not completed."
+ },
+ {
+  "id": "work_order.labour_cost",
+  "kind": "measure",
+  "label": "Maintenance Labour Cost",
+  "synonyms": [],
+  "description": "Internal technician time charged to work orders."
+ },
+ {
+  "id": "work_order.parts_cost",
+  "kind": "measure",
+  "label": "Spare Parts Cost",
+  "synonyms": [
+   "materials used"
+  ],
+  "description": "Stores issued to work orders."
+ },
+ {
+  "id": "work_order.contractor_cost",
+  "kind": "measure",
+  "label": "Maintenance Contractor Cost",
+  "synonyms": [
+   "outside service charges"
+  ],
+  "description": "External service charges booked to work orders."
+ },
+ {
+  "id": "work_order.total_cost",
+  "kind": "measure",
+  "label": "Total Maintenance Cost",
+  "synonyms": [],
+  "description": "Labour, parts and contractor cost combined."
+ },
+ {
+  "id": "work_order.downtime_hours",
+  "kind": "measure",
+  "label": "Equipment Downtime Hours",
+  "synonyms": [
+   "outage time"
+  ],
+  "description": "Hours an asset was unavailable for production."
+ },
+ {
+  "id": "work_order.mtbf",
+  "kind": "measure",
+  "label": "Mean Time Between Failures",
+  "synonyms": [
+   "MTBF"
+  ],
+  "description": "Mean operating hours between successive failures."
+ },
+ {
+  "id": "work_order.mttr",
+  "kind": "measure",
+  "label": "Mean Time To Repair",
+  "synonyms": [
+   "MTTR"
+  ],
+  "description": "Mean elapsed hours from failure to restoration."
+ },
+ {
+  "id": "work_order.breakdown_count",
+  "kind": "measure",
+  "label": "Breakdowns",
+  "synonyms": [
+   "unplanned failures"
+  ],
+  "description": "Corrective work orders triggered by failure."
+ },
+ {
+  "id": "work_order.pm_compliance",
+  "kind": "measure",
+  "label": "Preventive Maintenance Compliance",
+  "synonyms": [
+   "PM adherence"
+  ],
+  "description": "Planned services completed within tolerance."
+ },
+ {
+  "id": "work_order.asset_name",
+  "kind": "dimension",
+  "label": "Equipment Name",
+  "synonyms": [
+   "machine",
+   "asset"
+  ],
+  "description": "Name of the maintained machine or asset."
+ },
+ {
+  "id": "work_order.asset_category",
+  "kind": "dimension",
+  "label": "Equipment Category",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "work_order.maintenance_type",
+  "kind": "dimension",
+  "label": "Maintenance Type",
+  "synonyms": [],
+  "description": "Preventive, corrective or predictive."
+ },
+ {
+  "id": "work_order.technician",
+  "kind": "dimension",
+  "label": "Assigned Technician",
+  "synonyms": [
+   "fitter"
+  ],
+  "description": "Person assigned to carry out the job."
+ },
+ {
+  "id": "work_order.failure_code",
+  "kind": "dimension",
+  "label": "Failure Code",
+  "synonyms": [
+   "fault type"
+  ],
+  "description": "Coded mode of the equipment failure."
+ },
+ {
+  "id": "work_order.plant",
+  "kind": "dimension",
+  "label": "Plant",
+  "synonyms": [
+   "factory"
+  ],
+  "description": "Production site where the asset is installed."
+ },
+ {
+  "id": "work_order.wo_priority",
+  "kind": "dimension",
+  "label": "Work Order Priority",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "work_order.scheduled_date",
+  "kind": "time_dimension",
+  "label": "Scheduled Maintenance Date",
+  "synonyms": [],
+  "description": "Day the job is planned to be carried out."
+ },
+ {
+  "id": "work_order.completion_date",
+  "kind": "time_dimension",
+  "label": "Work Completion Date",
+  "synonyms": [],
+  "description": "Date the technician closed the job."
+ },
+ {
+  "id": "vehicle_trip.distance_km",
+  "kind": "measure",
+  "label": "Distance Driven",
+  "synonyms": [
+   "mileage"
+  ],
+  "description": "Kilometres travelled per trip log."
+ },
+ {
+  "id": "vehicle_trip.fuel_litres",
+  "kind": "measure",
+  "label": "Fuel Consumed",
+  "synonyms": [],
+  "description": "Litres drawn according to fuel card records."
+ },
+ {
+  "id": "vehicle_trip.fuel_cost",
+  "kind": "measure",
+  "label": "Fuel Cost",
+  "synonyms": [],
+  "description": "Amount charged to fuel cards."
+ },
+ {
+  "id": "vehicle_trip.fuel_efficiency",
+  "kind": "measure",
+  "label": "Fuel Economy",
+  "synonyms": [
+   "litres per 100 km"
+  ],
+  "description": "Litres of fuel used per 100 kilometres."
+ },
+ {
+  "id": "vehicle_trip.trip_count",
+  "kind": "measure",
+  "label": "Number of Trips",
+  "synonyms": [
+   "journeys"
+  ],
+  "description": "Count of logged journeys."
+ },
+ {
+  "id": "vehicle_trip.idle_hours",
+  "kind": "measure",
+  "label": "Engine Idle Hours",
+  "synonyms": [],
+  "description": "Time with ignition on and no movement."
+ },
+ {
+  "id": "vehicle_trip.speeding_events",
+  "kind": "measure",
+  "label": "Speeding Events",
+  "synonyms": [],
+  "description": "Telematics alerts for exceeding the limit."
+ },
+ {
+  "id": "vehicle.vehicle_count",
+  "kind": "measure",
+  "label": "Fleet Size",
+  "synonyms": [
+   "number of vehicles"
+  ],
+  "description": "Count of vehicles in service."
+ },
+ {
+  "id": "vehicle.lease_cost",
+  "kind": "measure",
+  "label": "Vehicle Lease Cost",
+  "synonyms": [],
+  "description": "Periodic rental payable to the lessor."
+ },
+ {
+  "id": "vehicle.repair_cost",
+  "kind": "measure",
+  "label": "Vehicle Repair Cost",
+  "synonyms": [
+   "garage bills"
+  ],
+  "description": "Servicing and repair charges for road vehicles."
+ },
+ {
+  "id": "vehicle.accident_count",
+  "kind": "measure",
+  "label": "Road Accidents",
+  "synonyms": [
+   "collisions"
+  ],
+  "description": "Reported incidents involving company vehicles."
+ },
+ {
+  "id": "vehicle.fine_amount",
+  "kind": "measure",
+  "label": "Traffic Fines",
+  "synonyms": [
+   "penalties"
+  ],
+  "description": "Penalties issued against company vehicles."
+ },
+ {
+  "id": "vehicle.co2_emissions",
+  "kind": "measure",
+  "label": "Fleet CO2 Emissions",
+  "synonyms": [
+   "carbon footprint"
+  ],
+  "description": "Tonnes of carbon dioxide from vehicle fuel."
+ },
+ {
+  "id": "vehicle.registration",
+  "kind": "dimension",
+  "label": "Vehicle Registration",
+  "synonyms": [
+   "number plate"
+  ],
+  "description": ""
+ },
+ {
+  "id": "vehicle.vehicle_type",
+  "kind": "dimension",
+  "label": "Vehicle Type",
+  "synonyms": [],
+  "description": "Van, truck, car or forklift."
+ },
+ {
+  "id": "vehicle.make_model",
+  "kind": "dimension",
+  "label": "Make and Model",
+  "synonyms": [],
+  "description": "Manufacturer and model of the vehicle."
+ },
+ {
+  "id": "vehicle.fuel_type",
+  "kind": "dimension",
+  "label": "Fuel Type",
+  "synonyms": [
+   "powertrain"
+  ],
+  "description": "Diesel, petrol, hybrid or electric."
+ },
+ {
+  "id": "vehicle.home_depot",
+  "kind": "dimension",
+  "label": "Vehicle Home Depot",
+  "synonyms": [],
+  "description": "Base where the vehicle is normally parked."
+ },
+ {
+  "id": "vehicle.ownership",
+  "kind": "dimension",
+  "label": "Ownership Type",
+  "synonyms": [],
+  "description": "Owned, leased or hired."
+ },
+ {
+  "id": "vehicle_trip.driver_name",
+  "kind": "dimension",
+  "label": "Driver",
+  "synonyms": [
+   "chauffeur"
+  ],
+  "description": "Person who drove the trip."
+ },
+ {
+  "id": "vehicle_trip.trip_purpose",
+  "kind": "dimension",
+  "label": "Trip Purpose",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "vehicle_trip.trip_date",
+  "kind": "time_dimension",
+  "label": "Trip Date",
+  "synonyms": [],
+  "description": "Day the journey was made."
+ },
+ {
+  "id": "vehicle.registration_expiry_date",
+  "kind": "time_dimension",
+  "label": "Road Tax Expiry Date",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "vehicle.next_service_date",
+  "kind": "time_dimension",
+  "label": "Next Service Due Date",
+  "synonyms": [],
+  "description": "Day the vehicle must next be serviced."
+ },
+ {
+  "id": "inspection.inspection_count",
+  "kind": "measure",
+  "label": "Inspections Performed",
+  "synonyms": [
+   "checks done"
+  ],
+  "description": "Count of quality inspection lots."
+ },
+ {
+  "id": "inspection.units_inspected",
+  "kind": "measure",
+  "label": "Units Inspected",
+  "synonyms": [
+   "sample size"
+  ],
+  "description": "Number of units examined."
+ },
+ {
+  "id": "inspection.defect_count",
+  "kind": "measure",
+  "label": "Defects Found",
+  "synonyms": [
+   "nonconformities"
+  ],
+  "description": "Individual defects recorded at inspection."
+ },
+ {
+  "id": "inspection.defect_rate",
+  "kind": "measure",
+  "label": "Defect Rate",
+  "synonyms": [],
+  "description": "Defective units as a share of units inspected."
+ },
+ {
+  "id": "inspection.first_pass_yield",
+  "kind": "measure",
+  "label": "First Pass Yield",
+  "synonyms": [
+   "FPY"
+  ],
+  "description": "Units passing without rework over units started."
+ },
+ {
+  "id": "inspection.scrap_qty",
+  "kind": "measure",
+  "label": "Scrapped Quantity",
+  "synonyms": [
+   "discarded units"
+  ],
+  "description": "Units destroyed as unrecoverable."
+ },
+ {
+  "id": "inspection.scrap_cost",
+  "kind": "measure",
+  "label": "Scrap Cost",
+  "synonyms": [],
+  "description": "Value of material destroyed after inspection."
+ },
+ {
+  "id": "inspection.rework_qty",
+  "kind": "measure",
+  "label": "Rework Quantity",
+  "synonyms": [],
+  "description": "Units sent back for correction."
+ },
+ {
+  "id": "inspection.rework_hours",
+  "kind": "measure",
+  "label": "Rework Labour Hours",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "inspection.inspection_type",
+  "kind": "dimension",
+  "label": "Inspection Type",
+  "synonyms": [],
+  "description": "Incoming, in-process or final."
+ },
+ {
+  "id": "inspection.defect_type",
+  "kind": "dimension",
+  "label": "Defect Type",
+  "synonyms": [
+   "flaw category"
+  ],
+  "description": ""
+ },
+ {
+  "id": "inspection.severity",
+  "kind": "dimension",
+  "label": "Defect Severity",
+  "synonyms": [],
+  "description": "Critical, major or minor."
+ },
+ {
+  "id": "inspection.inspector",
+  "kind": "dimension",
+  "label": "Inspector",
+  "synonyms": [
+   "quality checker"
+  ],
+  "description": "Person who carried out the inspection."
+ },
+ {
+  "id": "inspection.production_line",
+  "kind": "dimension",
+  "label": "Production Line",
+  "synonyms": [],
+  "description": "Line that manufactured the inspected lot."
+ },
+ {
+  "id": "inspection.disposition",
+  "kind": "dimension",
+  "label": "Lot Disposition",
+  "synonyms": [
+   "usage decision"
+  ],
+  "description": "Accept, rework, scrap or return to vendor."
+ },
+ {
+  "id": "inspection.inspection_date",
+  "kind": "time_dimension",
+  "label": "Inspection Date",
+  "synonyms": [],
+  "description": "Day the inspection lot was assessed."
+ },
+ {
+  "id": "complaint.complaint_count",
+  "kind": "measure",
+  "label": "Quality Complaints",
+  "synonyms": [
+   "product claims"
+  ],
+  "description": "Formal customer complaints about product quality."
+ },
+ {
+  "id": "complaint.warranty_cost",
+  "kind": "measure",
+  "label": "Warranty Claim Cost",
+  "synonyms": [],
+  "description": "Cost of repairs or replacements honoured under warranty."
+ },
+ {
+  "id": "complaint.days_to_close",
+  "kind": "measure",
+  "label": "Average Complaint Closure Days",
+  "synonyms": [],
+  "description": "Mean days from receipt of a complaint to closure."
+ },
+ {
+  "id": "complaint.capa_open",
+  "kind": "measure",
+  "label": "Open Corrective Actions",
+  "synonyms": [
+   "open CAPAs"
+  ],
+  "description": "Corrective and preventive actions not yet closed."
+ },
+ {
+  "id": "complaint.complaint_reason",
+  "kind": "dimension",
+  "label": "Complaint Reason",
+  "synonyms": [],
+  "description": "Category assigned to the customer's complaint."
+ },
+ {
+  "id": "complaint.received_date",
+  "kind": "time_dimension",
+  "label": "Complaint Received Date",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "building.floor_area",
+  "kind": "measure",
+  "label": "Floor Area",
+  "synonyms": [
+   "square metres"
+  ],
+  "description": "Net internal area."
+ },
+ {
+  "id": "building.desk_capacity",
+  "kind": "measure",
+  "label": "Desk Capacity",
+  "synonyms": [
+   "seats"
+  ],
+  "description": "Number of usable workstations."
+ },
+ {
+  "id": "building.occupancy_rate",
+  "kind": "measure",
+  "label": "Space Occupancy Rate",
+  "synonyms": [
+   "desk usage"
+  ],
+  "description": "Badge-ins divided by desk capacity."
+ },
+ {
+  "id": "building.visitor_count",
+  "kind": "measure",
+  "label": "Visitors",
+  "synonyms": [
+   "guests"
+  ],
+  "description": "Guests signed in at reception."
+ },
+ {
+  "id": "building.rent_cost",
+  "kind": "measure",
+  "label": "Rent",
+  "synonyms": [
+   "lease payments"
+  ],
+  "description": "Periodic property rental charges."
+ },
+ {
+  "id": "building.electricity_kwh",
+  "kind": "measure",
+  "label": "Electricity Consumption",
+  "synonyms": [
+   "power use"
+  ],
+  "description": "Metered kilowatt hours."
+ },
+ {
+  "id": "building.electricity_cost",
+  "kind": "measure",
+  "label": "Electricity Cost",
+  "synonyms": [],
+  "description": "Amount charged for metered power."
+ },
+ {
+  "id": "building.water_m3",
+  "kind": "measure",
+  "label": "Water Consumption",
+  "synonyms": [],
+  "description": "Metered cubic metres."
+ },
+ {
+  "id": "building.cleaning_cost",
+  "kind": "measure",
+  "label": "Cleaning Cost",
+  "synonyms": [
+   "janitorial charges"
+  ],
+  "description": "Charges for cleaning the premises."
+ },
+ {
+  "id": "building.security_cost",
+  "kind": "measure",
+  "label": "Security Service Cost",
+  "synonyms": [
+   "guarding"
+  ],
+  "description": "Charges for guarding and access control."
+ },
+ {
+  "id": "building.waste_tonnes",
+  "kind": "measure",
+  "label": "Waste Generated",
+  "synonyms": [
+   "refuse"
+  ],
+  "description": "Total weight of waste collected from the premises."
+ },
+ {
+  "id": "building.recycling_rate",
+  "kind": "measure",
+  "label": "Recycling Rate",
+  "synonyms": [],
+  "description": "Share of waste diverted from landfill."
+ },
+ {
+  "id": "building.safety_incidents",
+  "kind": "measure",
+  "label": "Workplace Safety Incidents",
+  "synonyms": [
+   "injuries"
+  ],
+  "description": "Reportable accidents on company premises."
+ },
+ {
+  "id": "building.name",
+  "kind": "dimension",
+  "label": "Building Name",
+  "synonyms": [
+   "premises"
+  ],
+  "description": ""
+ },
+ {
+  "id": "building.city",
+  "kind": "dimension",
+  "label": "Building City",
+  "synonyms": [],
+  "description": "City in which the building stands."
+ },
+ {
+  "id": "building.ownership_type",
+  "kind": "dimension",
+  "label": "Tenure",
+  "synonyms": [
+   "owned or rented"
+  ],
+  "description": "Freehold or leasehold."
+ },
+ {
+  "id": "building.floor",
+  "kind": "dimension",
+  "label": "Floor",
+  "synonyms": [
+   "level"
+  ],
+  "description": "Storey of the building."
+ },
+ {
+  "id": "building.space_type",
+  "kind": "dimension",
+  "label": "Space Type",
+  "synonyms": [
+   "room use"
+  ],
+  "description": "Office, meeting, storage or common area."
+ },
+ {
+  "id": "building.request_category",
+  "kind": "dimension",
+  "label": "Facility Request Category",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "building.utility_provider",
+  "kind": "dimension",
+  "label": "Utility Provider",
+  "synonyms": [],
+  "description": "Company supplying the metered service."
+ },
+ {
+  "id": "building.meter_reading_date",
+  "kind": "time_dimension",
+  "label": "Meter Reading Date",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "building.lease_end_date",
+  "kind": "time_dimension",
+  "label": "Lease Expiry Date",
+  "synonyms": [],
+  "description": "Date the property tenancy terminates."
+ },
+ {
+  "id": "enrolment.enrolment_count",
+  "kind": "measure",
+  "label": "Course Enrolments",
+  "synonyms": [
+   "sign-ups"
+  ],
+  "description": "Count of course bookings."
+ },
+ {
+  "id": "enrolment.completion_count",
+  "kind": "measure",
+  "label": "Course Completions",
+  "synonyms": [],
+  "description": "Enrolments finished successfully."
+ },
+ {
+  "id": "enrolment.completion_rate",
+  "kind": "measure",
+  "label": "Training Completion Rate",
+  "synonyms": [],
+  "description": "Completions as a share of enrolments."
+ },
+ {
+  "id": "enrolment.trained_employees",
+  "kind": "measure",
+  "label": "Employees Trained",
+  "synonyms": [
+   "unique learners"
+  ],
+  "description": "Distinct employees with at least one completion."
+ },
+ {
+  "id": "enrolment.training_hours",
+  "kind": "measure",
+  "label": "Training Hours",
+  "synonyms": [
+   "learning time"
+  ],
+  "description": "Total hours of instruction attended."
+ },
+ {
+  "id": "enrolment.training_cost",
+  "kind": "measure",
+  "label": "Training Cost",
+  "synonyms": [
+   "course fees"
+  ],
+  "description": "Fees and travel charged for courses."
+ },
+ {
+  "id": "enrolment.avg_score",
+  "kind": "measure",
+  "label": "Average Assessment Score",
+  "synonyms": [
+   "test marks"
+  ],
+  "description": "Mean mark achieved in course assessments."
+ },
+ {
+  "id": "enrolment.pass_rate",
+  "kind": "measure",
+  "label": "Assessment Pass Rate",
+  "synonyms": [],
+  "description": "Share of assessment attempts at or above the pass mark."
+ },
+ {
+  "id": "enrolment.no_show_count",
+  "kind": "measure",
+  "label": "Training No-Shows",
+  "synonyms": [
+   "absentees"
+  ],
+  "description": "Booked attendees who did not appear."
+ },
+ {
+  "id": "enrolment.feedback_rating",
+  "kind": "measure",
+  "label": "Course Feedback Rating",
+  "synonyms": [],
+  "description": "Mean end-of-course evaluation by attendees."
+ },
+ {
+  "id": "enrolment.course_name",
+  "kind": "dimension",
+  "label": "Course Name",
+  "synonyms": [
+   "class"
+  ],
+  "description": "Title of the training course."
+ },
+ {
+  "id": "enrolment.course_category",
+  "kind": "dimension",
+  "label": "Course Category",
+  "synonyms": [
+   "subject area"
+  ],
+  "description": ""
+ },
+ {
+  "id": "enrolment.delivery_mode",
+  "kind": "dimension",
+  "label": "Delivery Mode",
+  "synonyms": [
+   "format"
+  ],
+  "description": "Classroom, virtual or self-paced."
+ },
+ {
+  "id": "enrolment.trainer",
+  "kind": "dimension",
+  "label": "Instructor",
+  "synonyms": [
+   "facilitator"
+  ],
+  "description": "Person who delivered the session."
+ },
+ {
+  "id": "enrolment.training_provider",
+  "kind": "dimension",
+  "label": "Training Provider",
+  "synonyms": [],
+  "description": "External or internal organisation delivering the course."
+ },
+ {
+  "id": "enrolment.mandatory_flag",
+  "kind": "dimension",
+  "label": "Mandatory Training Flag",
+  "synonyms": [
+   "compulsory"
+  ],
+  "description": ""
+ },
+ {
+  "id": "enrolment.enrolment_status",
+  "kind": "dimension",
+  "label": "Enrolment Status",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "enrolment.completion_date",
+  "kind": "time_dimension",
+  "label": "Course Completion Date",
+  "synonyms": [],
+  "description": "Day the learner finished the course."
+ },
+ {
+  "id": "enrolment.certificate_expiry_date",
+  "kind": "time_dimension",
+  "label": "Certification Expiry Date",
+  "synonyms": [
+   "renewal due"
+  ],
+  "description": "Date the qualification lapses."
+ },
+ {
+  "id": "sales_order.payment_method",
+  "kind": "dimension",
+  "label": "Customer Payment Method",
+  "synonyms": [
+   "tender type"
+  ],
+  "description": "How the buyer chose to pay for the order."
+ },
+ {
+  "id": "sales_order.cancel_reason",
+  "kind": "dimension",
+  "label": "Order Cancellation Reason",
+  "synonyms": [],
+  "description": "Reason code recorded when an order line is cancelled."
+ },
+ {
+  "id": "sales_order.currency",
+  "kind": "dimension",
+  "label": "Order Currency",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "sales_order.priority",
+  "kind": "dimension",
+  "label": "Order Priority",
+  "synonyms": [
+   "rush flag"
+  ],
+  "description": ""
+ },
+ {
+  "id": "sales_order.territory",
+  "kind": "dimension",
+  "label": "Sales Territory",
+  "synonyms": [
+   "patch"
+  ],
+  "description": "Geographic responsibility area of the selling rep."
+ },
+ {
+  "id": "customer.account_status",
+  "kind": "dimension",
+  "label": "Customer Account Status",
+  "synonyms": [],
+  "description": "Active, on hold or closed."
+ },
+ {
+  "id": "customer.since_date",
+  "kind": "time_dimension",
+  "label": "Customer Since Date",
+  "synonyms": [
+   "onboarded on"
+  ],
+  "description": "Date the account was first opened."
+ },
+ {
+  "id": "shipment.origin_warehouse",
+  "kind": "dimension",
+  "label": "Shipping Origin Warehouse",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "shipment.delivery_status",
+  "kind": "dimension",
+  "label": "Delivery Status",
+  "synonyms": [
+   "tracking state"
+  ],
+  "description": "Current tracking state of the shipment."
+ },
+ {
+  "id": "shipment.weight_kg",
+  "kind": "measure",
+  "label": "Shipment Weight",
+  "synonyms": [
+   "tonnage"
+  ],
+  "description": "Total despatched weight in kilograms."
+ },
+ {
+  "id": "supplier.category",
+  "kind": "dimension",
+  "label": "Supplier Type",
+  "synonyms": [
+   "vendor class"
+  ],
+  "description": ""
+ },
+ {
+  "id": "purchase_order.delivery_site",
+  "kind": "dimension",
+  "label": "Purchase Delivery Site",
+  "synonyms": [],
+  "description": "Receiving location named on the order."
+ },
+ {
+  "id": "purchase_order.requisitioner",
+  "kind": "dimension",
+  "label": "Requisitioner",
+  "synonyms": [
+   "requester"
+  ],
+  "description": "Employee who asked for the purchase."
+ },
+ {
+  "id": "purchase_order.incoterms",
+  "kind": "dimension",
+  "label": "Incoterms",
+  "synonyms": [
+   "delivery terms"
+  ],
+  "description": "Trade term governing transfer of risk and freight."
+ },
+ {
+  "id": "purchase_order.currency",
+  "kind": "dimension",
+  "label": "Purchase Currency",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "supplier_invoice.hold_reason",
+  "kind": "dimension",
+  "label": "Invoice Hold Reason",
+  "synonyms": [
+   "block code"
+  ],
+  "description": ""
+ },
+ {
+  "id": "inventory.stock_status",
+  "kind": "dimension",
+  "label": "Stock Status",
+  "synonyms": [],
+  "description": "Unrestricted, blocked or under quality hold."
+ },
+ {
+  "id": "inventory.unit_of_measure",
+  "kind": "dimension",
+  "label": "Unit of Measure",
+  "synonyms": [
+   "UoM"
+  ],
+  "description": ""
+ },
+ {
+  "id": "inventory.product_family",
+  "kind": "dimension",
+  "label": "Stock Item Family",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "inventory.owner_company",
+  "kind": "dimension",
+  "label": "Stock Owning Company",
+  "synonyms": [],
+  "description": "Group company holding title to the goods."
+ },
+ {
+  "id": "inventory.storage_condition",
+  "kind": "dimension",
+  "label": "Storage Condition",
+  "synonyms": [],
+  "description": "Ambient, chilled or hazardous."
+ },
+ {
+  "id": "employee.nationality",
+  "kind": "dimension",
+  "label": "Nationality",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "employee.age_band",
+  "kind": "dimension",
+  "label": "Age Band",
+  "synonyms": [
+   "age group"
+  ],
+  "description": ""
+ },
+ {
+  "id": "employee.work_pattern",
+  "kind": "dimension",
+  "label": "Working Pattern",
+  "synonyms": [
+   "shift type"
+  ],
+  "description": "Full-time, part-time or shift rota."
+ },
+ {
+  "id": "recruitment.vacancy_title",
+  "kind": "dimension",
+  "label": "Vacancy Title",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "recruitment.hiring_manager",
+  "kind": "dimension",
+  "label": "Hiring Manager",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "recruitment.rejection_reason",
+  "kind": "dimension",
+  "label": "Candidate Rejection Reason",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "payslip.tax_code",
+  "kind": "dimension",
+  "label": "Tax Code",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "payslip.run_type",
+  "kind": "dimension",
+  "label": "Pay Run Type",
+  "synonyms": [],
+  "description": "Regular, off-cycle or correction run."
+ },
+ {
+  "id": "payslip.bank_name",
+  "kind": "dimension",
+  "label": "Employee Bank",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "ledger.journal_source",
+  "kind": "dimension",
+  "label": "Journal Source",
+  "synonyms": [],
+  "description": "Subledger or manual origin of the entry."
+ },
+ {
+  "id": "ledger.account_type",
+  "kind": "dimension",
+  "label": "Account Type",
+  "synonyms": [
+   "account class"
+  ],
+  "description": "Asset, liability, equity, income or expense."
+ },
+ {
+  "id": "budget.department",
+  "kind": "dimension",
+  "label": "Budget Department",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "receivable.collector",
+  "kind": "dimension",
+  "label": "Credit Controller",
+  "synonyms": [],
+  "description": "Person chasing the open item."
+ },
+ {
+  "id": "receivable.dispute_reason",
+  "kind": "dimension",
+  "label": "Dispute Reason",
+  "synonyms": [],
+  "description": "Reason the customer gave for withholding payment."
+ },
+ {
+  "id": "ticket.customer_tier",
+  "kind": "dimension",
+  "label": "Support Contract Level",
+  "synonyms": [
+   "service plan"
+  ],
+  "description": "Entitlement held by the reporting customer."
+ },
+ {
+  "id": "ticket.resolution_code",
+  "kind": "dimension",
+  "label": "Resolution Code",
+  "synonyms": [
+   "fix type"
+  ],
+  "description": ""
+ },
+ {
+  "id": "campaign.lead_source",
+  "kind": "dimension",
+  "label": "Lead Source",
+  "synonyms": [],
+  "description": "Touchpoint that first captured the prospect."
+ },
+ {
+  "id": "campaign.agency",
+  "kind": "dimension",
+  "label": "Marketing Agency",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "campaign.product_promoted",
+  "kind": "dimension",
+  "label": "Promoted Product",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "project.client_name",
+  "kind": "dimension",
+  "label": "Project Client",
+  "synonyms": [],
+  "description": "Organisation the project is delivered for."
+ },
+ {
+  "id": "project.business_unit",
+  "kind": "dimension",
+  "label": "Project Business Unit",
+  "synonyms": [
+   "division"
+  ],
+  "description": ""
+ },
+ {
+  "id": "timesheet.employee_name",
+  "kind": "dimension",
+  "label": "Timesheet Employee",
+  "synonyms": [],
+  "description": "Person who submitted the hours."
+ },
+ {
+  "id": "project.risk_category",
+  "kind": "dimension",
+  "label": "Risk Category",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "work_order.wo_status",
+  "kind": "dimension",
+  "label": "Work Order Status",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "work_order.asset_age_band",
+  "kind": "dimension",
+  "label": "Equipment Age Band",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "work_order.shift",
+  "kind": "dimension",
+  "label": "Shift of Failure",
+  "synonyms": [],
+  "description": "Production shift during which the fault occurred."
+ },
+ {
+  "id": "work_order.contractor_name",
+  "kind": "dimension",
+  "label": "Maintenance Contractor",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "vehicle.assigned_department",
+  "kind": "dimension",
+  "label": "Vehicle Department",
+  "synonyms": [
+   "fleet pool"
+  ],
+  "description": ""
+ },
+ {
+  "id": "vehicle.emission_class",
+  "kind": "dimension",
+  "label": "Emission Standard",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "vehicle_trip.route",
+  "kind": "dimension",
+  "label": "Route",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "inspection.material_inspected",
+  "kind": "dimension",
+  "label": "Inspected Material",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "inspection.shift",
+  "kind": "dimension",
+  "label": "Inspection Shift",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "complaint.product_name",
+  "kind": "dimension",
+  "label": "Complained Product",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "complaint.customer_name",
+  "kind": "dimension",
+  "label": "Complaining Customer",
+  "synonyms": [
+   "claimant"
+  ],
+  "description": "Organisation or person who lodged the complaint."
+ },
+ {
+  "id": "complaint.status",
+  "kind": "dimension",
+  "label": "Complaint Status",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "building.zone",
+  "kind": "dimension",
+  "label": "Building Zone",
+  "synonyms": [
+   "wing"
+  ],
+  "description": ""
+ },
+ {
+  "id": "building.cleaning_contractor",
+  "kind": "dimension",
+  "label": "Cleaning Contractor",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "building.incident_type",
+  "kind": "dimension",
+  "label": "Safety Incident Type",
+  "synonyms": [
+   "accident category"
+  ],
+  "description": ""
+ },
+ {
+  "id": "enrolment.department",
+  "kind": "dimension",
+  "label": "Learner Department",
+  "synonyms": [],
+  "description": ""
+ },
+ {
+  "id": "enrolment.location",
+  "kind": "dimension",
+  "label": "Training Venue",
+  "synonyms": [
+   "classroom site"
+  ],
+  "description": ""
+ },
+ {
+  "id": "enrolment.certification_name",
+  "kind": "dimension",
+  "label": "Certification Name",
+  "synonyms": [
+   "accreditation"
+  ],
+  "description": ""
+ },
+ {
+  "id": "employee.promotion_date",
+  "kind": "time_dimension",
+  "label": "Last Promotion Date",
+  "synonyms": [],
+  "description": "Effective date of the most recent grade move."
+ }
+]

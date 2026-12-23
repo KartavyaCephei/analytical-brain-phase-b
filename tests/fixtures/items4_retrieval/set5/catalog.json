@@ -1,0 +1,3014 @@
+[
+ {
+  "id": "primary.gross_sales_value",
+  "kind": "measure",
+  "label": "Primary gross sales value",
+  "synonyms": [],
+  "description": "Value of goods billed to distributors before discounts and returns",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.net_sales_value",
+  "kind": "measure",
+  "label": "Primary net sales value",
+  "synonyms": [
+   "primary net revenue",
+   "sell-in value"
+  ],
+  "description": "Distributor invoices after discounts, schemes and returns are deducted",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.sales_quantity",
+  "kind": "measure",
+  "label": "Primary sales quantity",
+  "synonyms": [
+   "sell-in volume",
+   "cases billed"
+  ],
+  "description": "Cases billed by the company to distributors",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.order_value",
+  "kind": "measure",
+  "label": "Distributor order value",
+  "synonyms": [
+   "sell-in order book"
+  ],
+  "description": "Value of orders booked by distributors, whether or not invoiced",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.order_quantity",
+  "kind": "measure",
+  "label": "Distributor order quantity",
+  "synonyms": [],
+  "description": "Cases ordered by distributors, whether or not shipped",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.order_count",
+  "kind": "measure",
+  "label": "Distributor order count",
+  "synonyms": [
+   "number of distributor orders"
+  ],
+  "description": "Number of purchase orders received from distributors",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.billed_distributors",
+  "kind": "measure",
+  "label": "Billed distributors",
+  "synonyms": [
+   "active distributors"
+  ],
+  "description": "Distinct distributors invoiced at least once in the period",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.returns_value",
+  "kind": "measure",
+  "label": "Distributor returns value",
+  "synonyms": [
+   "sell-in returns"
+  ],
+  "description": "Value of goods distributors sent back to the company",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.target_value",
+  "kind": "measure",
+  "label": "Primary sales target value",
+  "synonyms": [
+   "sell-in target"
+  ],
+  "description": "Planned value of billing to distributors",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.target_achievement_pct",
+  "kind": "measure",
+  "label": "Primary target achievement %",
+  "synonyms": [],
+  "description": "Distributor billing as a share of its planned value",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary.gross_margin",
+  "kind": "measure",
+  "label": "Primary gross margin",
+  "synonyms": [],
+  "description": "Distributor net revenue minus standard cost of goods",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "secondary.sales_value",
+  "kind": "measure",
+  "label": "Secondary sales value",
+  "synonyms": [
+   "sell-out to shops",
+   "offtake by retailers"
+  ],
+  "description": "Value of goods distributors billed to shops",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.sales_quantity",
+  "kind": "measure",
+  "label": "Secondary sales quantity",
+  "synonyms": [],
+  "description": "Cases distributors delivered and billed to shops",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.order_value",
+  "kind": "measure",
+  "label": "Shop order value",
+  "synonyms": [
+   "retailer order value"
+  ],
+  "description": "Value of orders captured from shops by distributor salesmen",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.order_count",
+  "kind": "measure",
+  "label": "Shop order count",
+  "synonyms": [
+   "number of shop orders"
+  ],
+  "description": "Number of orders captured from shops",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.billed_shops",
+  "kind": "measure",
+  "label": "Billed shops",
+  "synonyms": [
+   "productive outlets",
+   "shop coverage"
+  ],
+  "description": "Distinct shops billed at least once in the period",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.returns_value",
+  "kind": "measure",
+  "label": "Shop returns value",
+  "synonyms": [
+   "retailer returns"
+  ],
+  "description": "Value of goods shops returned to distributors",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.target_value",
+  "kind": "measure",
+  "label": "Secondary sales target value",
+  "synonyms": [
+   "sell-out target"
+  ],
+  "description": "Planned value of distributor billing to shops",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "secondary.target_achievement_pct",
+  "kind": "measure",
+  "label": "Secondary target achievement %",
+  "synonyms": [],
+  "description": "Shop billing as a share of its planned value",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "tertiary.sales_value",
+  "kind": "measure",
+  "label": "Tertiary sales value",
+  "synonyms": [
+   "shopper offtake",
+   "consumer sales value"
+  ],
+  "description": "Value of goods consumers bought at shops, from till data",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "tertiary.sales_quantity",
+  "kind": "measure",
+  "label": "Tertiary sales quantity",
+  "synonyms": [
+   "consumer offtake units"
+  ],
+  "description": "Units consumers bought at shops, from till data",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "tertiary.returns_quantity",
+  "kind": "measure",
+  "label": "Consumer returns to shops",
+  "synonyms": [
+   "shopper returns"
+  ],
+  "description": "Units consumers took back to shops",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "tertiary.average_selling_price",
+  "kind": "measure",
+  "label": "Shelf selling price",
+  "synonyms": [
+   "average shelf price"
+  ],
+  "description": "Average price per unit consumers actually paid in shops",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "tertiary.stock_out_shops_pct",
+  "kind": "measure",
+  "label": "Shops out of stock %",
+  "synonyms": [
+   "shelf availability gap"
+  ],
+  "description": "Share of reporting shops with an empty shelf for a product",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "b2b.booked_value",
+  "kind": "measure",
+  "label": "B2B booked order value",
+  "synonyms": [
+   "B2B bookings"
+  ],
+  "description": "Value of business customer orders accepted, not yet necessarily invoiced",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.invoiced_value",
+  "kind": "measure",
+  "label": "B2B invoiced sales",
+  "synonyms": [
+   "B2B billing"
+  ],
+  "description": "Value invoiced to business customers",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.collected_value",
+  "kind": "measure",
+  "label": "B2B money received",
+  "synonyms": [],
+  "description": "Payments actually received from business customers",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.contract_value",
+  "kind": "measure",
+  "label": "B2B contracted value",
+  "synonyms": [
+   "total contract value"
+  ],
+  "description": "Committed value of signed business contracts",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.order_count",
+  "kind": "measure",
+  "label": "B2B order count",
+  "synonyms": [
+   "business order volume"
+  ],
+  "description": "Number of orders placed by business customers",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.active_customers",
+  "kind": "measure",
+  "label": "Active B2B customers",
+  "synonyms": [
+   "buying accounts"
+  ],
+  "description": "Distinct business customers invoiced in the period",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.new_customers",
+  "kind": "measure",
+  "label": "New B2B accounts",
+  "synonyms": [],
+  "description": "Business customers that signed their first contract",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.pipeline_value",
+  "kind": "measure",
+  "label": "Open opportunity value",
+  "synonyms": [
+   "sales pipeline",
+   "funnel value"
+  ],
+  "description": "Expected value of business deals not yet won or lost",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.win_rate_pct",
+  "kind": "measure",
+  "label": "Deal win rate",
+  "synonyms": [],
+  "description": "Won business opportunities as a share of closed ones",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.target_value",
+  "kind": "measure",
+  "label": "B2B sales target",
+  "synonyms": [
+   "business sales goal"
+  ],
+  "description": "Planned invoiced value for business customers",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b.gross_margin",
+  "kind": "measure",
+  "label": "B2B gross margin",
+  "synonyms": [
+   "contract business margin"
+  ],
+  "description": "Business customer invoiced value minus cost of goods",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "online.gross_order_value",
+  "kind": "measure",
+  "label": "Online gross order value",
+  "synonyms": [
+   "webshop GMV"
+  ],
+  "description": "Value of all web shop orders including cancelled ones",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.net_revenue",
+  "kind": "measure",
+  "label": "Online net revenue",
+  "synonyms": [],
+  "description": "Web shop revenue after cancellations, refunds, discounts and tax",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.order_count",
+  "kind": "measure",
+  "label": "Online order count",
+  "synonyms": [
+   "webshop orders"
+  ],
+  "description": "Number of orders placed in the web shop",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.units_sold",
+  "kind": "measure",
+  "label": "Online units sold",
+  "synonyms": [],
+  "description": "Units in web shop orders that were delivered",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.average_order_value",
+  "kind": "measure",
+  "label": "Average online basket",
+  "synonyms": [
+   "AOV"
+  ],
+  "description": "Average value of one web shop order",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.buyers",
+  "kind": "measure",
+  "label": "Online shoppers who bought",
+  "synonyms": [],
+  "description": "Distinct consumers with at least one web shop order",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.new_buyers",
+  "kind": "measure",
+  "label": "First-time online buyers",
+  "synonyms": [],
+  "description": "Consumers placing their first web shop order",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.repeat_rate_pct",
+  "kind": "measure",
+  "label": "Online repeat purchase rate",
+  "synonyms": [
+   "reorder rate"
+  ],
+  "description": "Share of web shoppers who ordered more than once",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.refund_value",
+  "kind": "measure",
+  "label": "Online refunds paid",
+  "synonyms": [],
+  "description": "Money paid back to web shoppers",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.cancelled_orders",
+  "kind": "measure",
+  "label": "Cancelled online orders",
+  "synonyms": [],
+  "description": "Web shop orders cancelled before shipping",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.discount_value",
+  "kind": "measure",
+  "label": "Online coupon discount",
+  "synonyms": [
+   "voucher cost"
+  ],
+  "description": "Value of coupons and markdowns given in the web shop",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "online.margin",
+  "kind": "measure",
+  "label": "Online contribution margin",
+  "synonyms": [],
+  "description": "Web revenue less goods, shipping and payment fees",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "promo.planned_budget",
+  "kind": "measure",
+  "label": "Promotion budget",
+  "synonyms": [
+   "scheme budget"
+  ],
+  "description": "Money approved for distributor and shop promotions",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.actual_spend",
+  "kind": "measure",
+  "label": "Promotion actual spend",
+  "synonyms": [
+   "trade spend"
+  ],
+  "description": "Money actually used on distributor and shop promotions",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.claims_submitted",
+  "kind": "measure",
+  "label": "Scheme claims raised",
+  "synonyms": [],
+  "description": "Value of promotion claims filed by distributors",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.claims_paid",
+  "kind": "measure",
+  "label": "Scheme claims settled",
+  "synonyms": [
+   "reimbursed claims"
+  ],
+  "description": "Value of distributor promotion claims already paid out",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.claims_pending",
+  "kind": "measure",
+  "label": "Scheme claims pending",
+  "synonyms": [
+   "unsettled claims"
+  ],
+  "description": "Value of distributor claims awaiting approval or payment",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.uplift_quantity",
+  "kind": "measure",
+  "label": "Promotion volume uplift",
+  "synonyms": [
+   "incremental cases"
+  ],
+  "description": "Extra cases sold to shops over the expected baseline",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "promo.roi",
+  "kind": "measure",
+  "label": "Promotion return on spend",
+  "synonyms": [
+   "scheme ROI"
+  ],
+  "description": "Extra margin earned per unit of promotion money",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "inventory.company_stock_quantity",
+  "kind": "measure",
+  "label": "Company warehouse stock quantity",
+  "synonyms": [],
+  "description": "Finished cases held in the company's own warehouses",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.company_stock_value",
+  "kind": "measure",
+  "label": "Company warehouse stock value",
+  "synonyms": [
+   "finished goods inventory value"
+  ],
+  "description": "Finished goods in company warehouses valued at cost",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.distributor_stock_quantity",
+  "kind": "measure",
+  "label": "Distributor stock quantity",
+  "synonyms": [
+   "pipeline cases at distributors"
+  ],
+  "description": "Cases held by distributors, from their closing statements",
+  "areas": [
+   "inventory",
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "inventory.distributor_stock_value",
+  "kind": "measure",
+  "label": "Distributor stock value",
+  "synonyms": [
+   "stockist inventory value"
+  ],
+  "description": "Value of goods lying with distributors at purchase price",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.shop_stock_quantity",
+  "kind": "measure",
+  "label": "Shop shelf stock quantity",
+  "synonyms": [
+   "on-shelf units"
+  ],
+  "description": "Units on shelves and backrooms of reporting shops",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.in_transit_quantity",
+  "kind": "measure",
+  "label": "Stock in transit",
+  "synonyms": [
+   "goods on the road"
+  ],
+  "description": "Cases dispatched but not yet received at destination",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.days_of_cover_company",
+  "kind": "measure",
+  "label": "Company days of cover",
+  "synonyms": [
+   "stock days at depot"
+  ],
+  "description": "Days the company warehouse stock will last at current rate",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.days_of_cover_distributor",
+  "kind": "measure",
+  "label": "Distributor days of cover",
+  "synonyms": [],
+  "description": "Days distributor stock will last at current shop billing",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.expired_value",
+  "kind": "measure",
+  "label": "Expired stock value",
+  "synonyms": [],
+  "description": "Cost of goods that passed their use-by date",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.near_expiry_quantity",
+  "kind": "measure",
+  "label": "Near-expiry quantity",
+  "synonyms": [
+   "short-dated cases"
+  ],
+  "description": "Cases in warehouses with little shelf life remaining",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "production.output_quantity",
+  "kind": "measure",
+  "label": "Production output quantity",
+  "synonyms": [
+   "cases produced"
+  ],
+  "description": "Good finished cases made by the plants",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.planned_quantity",
+  "kind": "measure",
+  "label": "Planned production quantity",
+  "synonyms": [
+   "production schedule"
+  ],
+  "description": "Cases the plants were scheduled to make",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.plan_adherence_pct",
+  "kind": "measure",
+  "label": "Production plan adherence",
+  "synonyms": [
+   "schedule compliance"
+  ],
+  "description": "Made quantity as a share of scheduled quantity",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.rejected_quantity",
+  "kind": "measure",
+  "label": "Rejected production quantity",
+  "synonyms": [
+   "scrapped output"
+  ],
+  "description": "Cases failing quality check at the plant",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.material_cost",
+  "kind": "measure",
+  "label": "Production material cost",
+  "synonyms": [],
+  "description": "Cost of raw and packing material used in manufacturing",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.unit_cost",
+  "kind": "measure",
+  "label": "Manufacturing cost per case",
+  "synonyms": [],
+  "description": "Full plant cost divided by good cases made",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.capacity_utilisation_pct",
+  "kind": "measure",
+  "label": "Capacity utilisation",
+  "synonyms": [
+   "line loading"
+  ],
+  "description": "Share of available line capacity actually used",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.downtime_hours",
+  "kind": "measure",
+  "label": "Line downtime hours",
+  "synonyms": [],
+  "description": "Hours production lines stood idle unexpectedly",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "purchasing.po_value",
+  "kind": "measure",
+  "label": "Purchase order value",
+  "synonyms": [
+   "procurement commitments"
+  ],
+  "description": "Value of orders placed on suppliers",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.received_value",
+  "kind": "measure",
+  "label": "Goods received value",
+  "synonyms": [],
+  "description": "Value of supplier material actually received",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.supplier_invoice_value",
+  "kind": "measure",
+  "label": "Supplier invoiced value",
+  "synonyms": [],
+  "description": "Value billed to the company by suppliers",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.paid_value",
+  "kind": "measure",
+  "label": "Supplier payments made",
+  "synonyms": [
+   "vendor payments"
+  ],
+  "description": "Money actually paid out to suppliers",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.active_suppliers",
+  "kind": "measure",
+  "label": "Active suppliers",
+  "synonyms": [
+   "vendors used"
+  ],
+  "description": "Distinct suppliers that received an order in the period",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.lead_time_days",
+  "kind": "measure",
+  "label": "Supplier lead time",
+  "synonyms": [
+   "replenishment time"
+  ],
+  "description": "Average days from placing an order to receiving material",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.on_time_receipt_pct",
+  "kind": "measure",
+  "label": "Supplier on-time receipt %",
+  "synonyms": [],
+  "description": "Share of supplier deliveries arriving by the promised date",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "logistics.freight_cost",
+  "kind": "measure",
+  "label": "Outbound freight cost",
+  "synonyms": [
+   "transport spend"
+  ],
+  "description": "Cost of moving finished goods to customers and distributors",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "logistics.inbound_freight_cost",
+  "kind": "measure",
+  "label": "Inbound freight cost",
+  "synonyms": [],
+  "description": "Cost of bringing materials from suppliers to plants",
+  "areas": [
+   "logistics",
+   "purchasing"
+  ]
+ },
+ {
+  "id": "logistics.warehousing_cost",
+  "kind": "measure",
+  "label": "Warehousing cost",
+  "synonyms": [
+   "storage expense"
+  ],
+  "description": "Rent, handling and labour cost of running warehouses",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "logistics.lastmile_cost",
+  "kind": "measure",
+  "label": "Parcel delivery cost",
+  "synonyms": [
+   "courier spend"
+  ],
+  "description": "Courier charges for sending web orders to homes",
+  "areas": [
+   "logistics",
+   "online_store"
+  ]
+ },
+ {
+  "id": "logistics.shipped_quantity",
+  "kind": "measure",
+  "label": "Dispatched quantity",
+  "synonyms": [
+   "cases shipped"
+  ],
+  "description": "Cases that left company warehouses",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "logistics.otif_pct",
+  "kind": "measure",
+  "label": "On-time in-full %",
+  "synonyms": [
+   "OTIF"
+  ],
+  "description": "Share of distributor and business orders delivered complete and punctually",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "logistics.on_time_pct",
+  "kind": "measure",
+  "label": "On-time delivery %",
+  "synonyms": [
+   "delivery punctuality"
+  ],
+  "description": "Share of consignments arriving by the promised date",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "logistics.delivery_days",
+  "kind": "measure",
+  "label": "Average delivery days",
+  "synonyms": [],
+  "description": "Days from dispatch to receipt by the customer",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "ledger.revenue",
+  "kind": "measure",
+  "label": "Booked revenue",
+  "synonyms": [
+   "turnover",
+   "top line"
+  ],
+  "description": "Revenue posted to the general ledger for the accounting period",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.cogs",
+  "kind": "measure",
+  "label": "Cost of goods sold",
+  "synonyms": [
+   "COGS"
+  ],
+  "description": "Accounting cost of the goods that were sold",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.gross_margin",
+  "kind": "measure",
+  "label": "Accounting gross margin",
+  "synonyms": [
+   "book margin"
+  ],
+  "description": "Posted revenue minus posted cost of goods",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.operating_expense",
+  "kind": "measure",
+  "label": "Operating expenses",
+  "synonyms": [
+   "opex",
+   "overheads"
+  ],
+  "description": "Selling, general and admin expenses posted in accounts",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.operating_profit",
+  "kind": "measure",
+  "label": "Operating profit",
+  "synonyms": [
+   "EBIT"
+  ],
+  "description": "Profit after cost of goods and operating expenses",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.net_profit",
+  "kind": "measure",
+  "label": "Net profit",
+  "synonyms": [
+   "bottom line"
+  ],
+  "description": "Profit after interest and all other charges",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.budget_amount",
+  "kind": "measure",
+  "label": "Financial budget amount",
+  "synonyms": [],
+  "description": "Approved yearly plan for each ledger account",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.budget_variance",
+  "kind": "measure",
+  "label": "Budget variance",
+  "synonyms": [
+   "over or under spend"
+  ],
+  "description": "Posted amount minus approved plan for an account",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "receivables.outstanding",
+  "kind": "measure",
+  "label": "Outstanding receivables",
+  "synonyms": [
+   "money owed to us",
+   "debtors"
+  ],
+  "description": "Unpaid invoice amount from distributors and business customers",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "receivables.overdue",
+  "kind": "measure",
+  "label": "Overdue receivables",
+  "synonyms": [
+   "late dues"
+  ],
+  "description": "Unpaid amount past its due date",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "receivables.over_90_days",
+  "kind": "measure",
+  "label": "Receivables older than 90 days",
+  "synonyms": [
+   "very old dues"
+  ],
+  "description": "Unpaid amount more than ninety days past due",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "receivables.collections",
+  "kind": "measure",
+  "label": "Cash collected from customers",
+  "synonyms": [],
+  "description": "Money received against distributor and business invoices",
+  "areas": [
+   "receivables",
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "receivables.dso",
+  "kind": "measure",
+  "label": "Days sales outstanding",
+  "synonyms": [
+   "DSO",
+   "collection period"
+  ],
+  "description": "Average days taken to turn invoices into money",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "receivables.bad_debt",
+  "kind": "measure",
+  "label": "Bad debt written off",
+  "synonyms": [],
+  "description": "Unpaid amounts given up as unrecoverable",
+  "areas": [
+   "receivables",
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "hr.headcount",
+  "kind": "measure",
+  "label": "Employee headcount",
+  "synonyms": [
+   "number of staff"
+  ],
+  "description": "People on the company payroll at period end",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.fte",
+  "kind": "measure",
+  "label": "Full-time equivalents",
+  "synonyms": [
+   "FTE"
+  ],
+  "description": "Payroll workforce adjusted for part-time working",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.contract_workers",
+  "kind": "measure",
+  "label": "Contract worker count",
+  "synonyms": [
+   "temps"
+  ],
+  "description": "Agency and temporary workers not on the payroll",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.joiners",
+  "kind": "measure",
+  "label": "New joiners",
+  "synonyms": [
+   "hires"
+  ],
+  "description": "Employees who started in the period",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.leavers",
+  "kind": "measure",
+  "label": "Leavers",
+  "synonyms": [
+   "exits"
+  ],
+  "description": "Employees who left in the period",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.attrition_pct",
+  "kind": "measure",
+  "label": "Attrition rate",
+  "synonyms": [
+   "staff turnover"
+  ],
+  "description": "Leavers as a share of average workforce",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.salary_cost",
+  "kind": "measure",
+  "label": "Salary cost",
+  "synonyms": [
+   "payroll expense"
+  ],
+  "description": "Gross pay, bonus and benefits of employees",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.overtime_hours",
+  "kind": "measure",
+  "label": "Overtime hours",
+  "synonyms": [],
+  "description": "Extra hours worked beyond the standard shift",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.absence_days",
+  "kind": "measure",
+  "label": "Absence days",
+  "synonyms": [
+   "absenteeism"
+  ],
+  "description": "Working days employees were not present",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "hr.open_positions",
+  "kind": "measure",
+  "label": "Open positions",
+  "synonyms": [
+   "vacancies"
+  ],
+  "description": "Approved jobs not yet filled",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "marketing.budget",
+  "kind": "measure",
+  "label": "Marketing budget",
+  "synonyms": [],
+  "description": "Money planned for advertising and brand activity",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "marketing.spend",
+  "kind": "measure",
+  "label": "Marketing actual spend",
+  "synonyms": [
+   "advertising spend"
+  ],
+  "description": "Money spent on media, digital ads and events",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "marketing.impressions",
+  "kind": "measure",
+  "label": "Ad impressions",
+  "synonyms": [],
+  "description": "Number of times adverts were shown",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "marketing.leads",
+  "kind": "measure",
+  "label": "Leads generated",
+  "synonyms": [],
+  "description": "Business enquiries produced by campaigns",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "marketing.acquisition_cost",
+  "kind": "measure",
+  "label": "Cost per new online buyer",
+  "synonyms": [
+   "CAC"
+  ],
+  "description": "Advertising money divided by first-time web buyers won",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "service.ticket_count",
+  "kind": "measure",
+  "label": "Service tickets",
+  "synonyms": [
+   "support cases"
+  ],
+  "description": "Number of all contacts logged by customer service",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "service.complaint_count",
+  "kind": "measure",
+  "label": "Complaints",
+  "synonyms": [
+   "grievances"
+  ],
+  "description": "Contacts classed as a complaint about product or service",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "service.open_tickets",
+  "kind": "measure",
+  "label": "Open tickets",
+  "synonyms": [
+   "backlog"
+  ],
+  "description": "Service cases not yet closed",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "service.resolution_hours",
+  "kind": "measure",
+  "label": "Resolution time",
+  "synonyms": [
+   "turnaround time"
+  ],
+  "description": "Average hours until a case is closed",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "service.satisfaction_score",
+  "kind": "measure",
+  "label": "Service satisfaction score",
+  "synonyms": [
+   "CSAT"
+  ],
+  "description": "Average rating customers give after a case closes",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "service.compensation_value",
+  "kind": "measure",
+  "label": "Goodwill compensation paid",
+  "synonyms": [],
+  "description": "Money or vouchers given to settle complaints",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "product.name",
+  "kind": "dimension",
+  "label": "Product name",
+  "synonyms": [
+   "SKU",
+   "item"
+  ],
+  "description": "Name of an individual sellable product",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "b2b_sales",
+   "online_store",
+   "trade_promotions",
+   "inventory",
+   "production",
+   "logistics"
+  ]
+ },
+ {
+  "id": "product.category",
+  "kind": "dimension",
+  "label": "Product category",
+  "synonyms": [
+   "product family"
+  ],
+  "description": "Broad family a product belongs to",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "online_store",
+   "trade_promotions",
+   "inventory",
+   "production",
+   "marketing"
+  ]
+ },
+ {
+  "id": "product.brand",
+  "kind": "dimension",
+  "label": "Brand",
+  "synonyms": [],
+  "description": "Brand under which a product is sold",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "online_store",
+   "trade_promotions",
+   "marketing",
+   "inventory"
+  ]
+ },
+ {
+  "id": "product.pack_size",
+  "kind": "dimension",
+  "label": "Pack size",
+  "synonyms": [],
+  "description": "Weight or volume of one unit",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales",
+   "inventory",
+   "production"
+  ]
+ },
+ {
+  "id": "product.launch_date",
+  "kind": "time_dimension",
+  "label": "Product launch date",
+  "synonyms": [],
+  "description": "Date a product was first offered for sale",
+  "areas": [
+   "primary_sales",
+   "online_store",
+   "marketing"
+  ]
+ },
+ {
+  "id": "distributor.name",
+  "kind": "dimension",
+  "label": "Distributor name",
+  "synonyms": [
+   "stockist"
+  ],
+  "description": "Company that buys from us and supplies shops",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "trade_promotions",
+   "inventory",
+   "receivables",
+   "logistics"
+  ]
+ },
+ {
+  "id": "distributor.tier",
+  "kind": "dimension",
+  "label": "Distributor tier",
+  "synonyms": [
+   "stockist grade"
+  ],
+  "description": "Grade given to a distributor by size and performance",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "trade_promotions",
+   "receivables"
+  ]
+ },
+ {
+  "id": "distributor.city",
+  "kind": "dimension",
+  "label": "Distributor city",
+  "synonyms": [],
+  "description": "City where the distributor is based",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "logistics",
+   "receivables"
+  ]
+ },
+ {
+  "id": "distributor.onboarded_date",
+  "kind": "time_dimension",
+  "label": "Distributor start date",
+  "synonyms": [
+   "appointment date"
+  ],
+  "description": "Date the distributor was appointed",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "distributor.status",
+  "kind": "dimension",
+  "label": "Distributor status",
+  "synonyms": [],
+  "description": "Whether a distributor is active, suspended or closed",
+  "areas": [
+   "primary_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "geography.sales_region",
+  "kind": "dimension",
+  "label": "Sales region",
+  "synonyms": [
+   "territory zone"
+  ],
+  "description": "Region as organised for the sales force",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "b2b_sales",
+   "trade_promotions",
+   "inventory"
+  ]
+ },
+ {
+  "id": "geography.delivery_region",
+  "kind": "dimension",
+  "label": "Delivery region",
+  "synonyms": [],
+  "description": "Region of the address goods are shipped to",
+  "areas": [
+   "logistics",
+   "online_store",
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "geography.billing_state",
+  "kind": "dimension",
+  "label": "Billing state",
+  "synonyms": [],
+  "description": "State on the invoiced party's tax address",
+  "areas": [
+   "primary_sales",
+   "b2b_sales",
+   "receivables",
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "geography.sales_area",
+  "kind": "dimension",
+  "label": "Sales area",
+  "synonyms": [
+   "area"
+  ],
+  "description": "Smaller unit of a sales region",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "shop.name",
+  "kind": "dimension",
+  "label": "Shop name",
+  "synonyms": [
+   "outlet",
+   "retailer"
+  ],
+  "description": "Retail outlet that sells to consumers",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales",
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "shop.channel_type",
+  "kind": "dimension",
+  "label": "Shop type",
+  "synonyms": [
+   "outlet format"
+  ],
+  "description": "Kind of outlet such as grocery or supermarket",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales",
+   "trade_promotions",
+   "inventory"
+  ]
+ },
+ {
+  "id": "shop.city",
+  "kind": "dimension",
+  "label": "Shop city",
+  "synonyms": [
+   "outlet town"
+  ],
+  "description": "City where the shop is located",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "shop.class",
+  "kind": "dimension",
+  "label": "Shop class",
+  "synonyms": [
+   "outlet grade"
+  ],
+  "description": "Grade of a shop by monthly buying",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales",
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "salesforce.salesman",
+  "kind": "dimension",
+  "label": "Distributor salesman",
+  "synonyms": [
+   "field rep"
+  ],
+  "description": "Person taking orders from shops",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "salesforce.area_manager",
+  "kind": "dimension",
+  "label": "Area sales manager",
+  "synonyms": [],
+  "description": "Company manager responsible for distributors in an area",
+  "areas": [
+   "primary_sales",
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "salesforce.route",
+  "kind": "dimension",
+  "label": "Sales route",
+  "synonyms": [
+   "beat"
+  ],
+  "description": "Fixed round of shops visited by a salesman",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "salesforce.account_manager",
+  "kind": "dimension",
+  "label": "Account manager",
+  "synonyms": [],
+  "description": "Person who owns a business customer relationship",
+  "areas": [
+   "b2b_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "account.name",
+  "kind": "dimension",
+  "label": "Business customer name",
+  "synonyms": [
+   "client account"
+  ],
+  "description": "Company buying from us under business terms",
+  "areas": [
+   "b2b_sales",
+   "receivables",
+   "logistics",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "account.industry",
+  "kind": "dimension",
+  "label": "Customer industry",
+  "synonyms": [
+   "sector"
+  ],
+  "description": "Line of business of a business customer",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "account.size_band",
+  "kind": "dimension",
+  "label": "Customer size band",
+  "synonyms": [
+   "segment"
+  ],
+  "description": "Small, mid or large business customer",
+  "areas": [
+   "b2b_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "account.city",
+  "kind": "dimension",
+  "label": "Business customer city",
+  "synonyms": [],
+  "description": "City of the business customer's head office",
+  "areas": [
+   "b2b_sales",
+   "logistics"
+  ]
+ },
+ {
+  "id": "account.signup_date",
+  "kind": "time_dimension",
+  "label": "Account opened date",
+  "synonyms": [],
+  "description": "Date the business customer was first registered",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "contract.number",
+  "kind": "dimension",
+  "label": "Contract number",
+  "synonyms": [
+   "agreement reference"
+  ],
+  "description": "Reference of a signed business agreement",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "contract.start_date",
+  "kind": "time_dimension",
+  "label": "Contract start date",
+  "synonyms": [],
+  "description": "Date a business agreement takes effect",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "contract.end_date",
+  "kind": "time_dimension",
+  "label": "Contract end date",
+  "synonyms": [
+   "expiry of agreement"
+  ],
+  "description": "Date a business agreement runs out",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "contract.payment_terms",
+  "kind": "dimension",
+  "label": "Payment terms",
+  "synonyms": [
+   "credit days"
+  ],
+  "description": "Days allowed to pay an invoice",
+  "areas": [
+   "b2b_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "opportunity.stage",
+  "kind": "dimension",
+  "label": "Opportunity stage",
+  "synonyms": [
+   "deal step"
+  ],
+  "description": "How far a possible business deal has progressed",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "opportunity.lost_reason",
+  "kind": "dimension",
+  "label": "Lost deal reason",
+  "synonyms": [],
+  "description": "Why a business deal was not won",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "consumer.city",
+  "kind": "dimension",
+  "label": "Consumer city",
+  "synonyms": [],
+  "description": "City of the web shop buyer",
+  "areas": [
+   "online_store",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "consumer.signup_date",
+  "kind": "time_dimension",
+  "label": "Consumer registration date",
+  "synonyms": [],
+  "description": "Date a consumer created a web account",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "consumer.age_band",
+  "kind": "dimension",
+  "label": "Consumer age band",
+  "synonyms": [],
+  "description": "Age group of the web shop buyer",
+  "areas": [
+   "online_store",
+   "marketing"
+  ]
+ },
+ {
+  "id": "consumer.loyalty_level",
+  "kind": "dimension",
+  "label": "Loyalty level",
+  "synonyms": [],
+  "description": "Membership grade of a web shopper",
+  "areas": [
+   "online_store",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "web_order.order_date",
+  "kind": "time_dimension",
+  "label": "Online order date",
+  "synonyms": [],
+  "description": "Date a web shop order was placed",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "web_order.delivery_date",
+  "kind": "time_dimension",
+  "label": "Online delivery date",
+  "synonyms": [],
+  "description": "Date a web order reached the buyer",
+  "areas": [
+   "online_store",
+   "logistics"
+  ]
+ },
+ {
+  "id": "web_order.status",
+  "kind": "dimension",
+  "label": "Online order status",
+  "synonyms": [
+   "order tracking state"
+  ],
+  "description": "Whether a web order is placed, shipped, delivered or cancelled",
+  "areas": [
+   "online_store",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "web_order.payment_method",
+  "kind": "dimension",
+  "label": "Payment method",
+  "synonyms": [
+   "tender type"
+  ],
+  "description": "How the web shopper paid",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "web_order.coupon_code",
+  "kind": "dimension",
+  "label": "Coupon code",
+  "synonyms": [
+   "voucher"
+  ],
+  "description": "Code used for a web shop discount",
+  "areas": [
+   "online_store",
+   "marketing"
+  ]
+ },
+ {
+  "id": "web_order.device",
+  "kind": "dimension",
+  "label": "Ordering device",
+  "synonyms": [],
+  "description": "Phone, computer or app used to order",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "primary_order.order_date",
+  "kind": "time_dimension",
+  "label": "Distributor order date",
+  "synonyms": [],
+  "description": "Date a distributor placed an order",
+  "areas": [
+   "primary_sales"
+  ]
+ },
+ {
+  "id": "primary_order.status",
+  "kind": "dimension",
+  "label": "Distributor order status",
+  "synonyms": [],
+  "description": "Open, partly shipped, closed or cancelled",
+  "areas": [
+   "primary_sales",
+   "logistics"
+  ]
+ },
+ {
+  "id": "primary_invoice.invoice_date",
+  "kind": "time_dimension",
+  "label": "Distributor invoice date",
+  "synonyms": [
+   "billing date"
+  ],
+  "description": "Date the distributor was billed",
+  "areas": [
+   "primary_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "secondary_bill.bill_date",
+  "kind": "time_dimension",
+  "label": "Shop bill date",
+  "synonyms": [],
+  "description": "Date the distributor billed the shop",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "tertiary_till.sale_date",
+  "kind": "time_dimension",
+  "label": "Consumer purchase date",
+  "synonyms": [],
+  "description": "Date a consumer bought the item at a shop",
+  "areas": [
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "b2b_order.order_date",
+  "kind": "time_dimension",
+  "label": "B2B order date",
+  "synonyms": [],
+  "description": "Date a business customer placed an order",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "b2b_invoice.invoice_date",
+  "kind": "time_dimension",
+  "label": "B2B invoice date",
+  "synonyms": [],
+  "description": "Date a business customer was billed",
+  "areas": [
+   "b2b_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "returns.reason",
+  "kind": "dimension",
+  "label": "Return reason",
+  "synonyms": [
+   "why returned"
+  ],
+  "description": "Why goods were sent back",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "online_store",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "returns.date",
+  "kind": "time_dimension",
+  "label": "Return date",
+  "synonyms": [],
+  "description": "Date returned goods were received",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "online_store"
+  ]
+ },
+ {
+  "id": "returns.condition",
+  "kind": "dimension",
+  "label": "Returned goods condition",
+  "synonyms": [],
+  "description": "Whether returned items are saleable or damaged",
+  "areas": [
+   "inventory",
+   "logistics"
+  ]
+ },
+ {
+  "id": "scheme.name",
+  "kind": "dimension",
+  "label": "Scheme name",
+  "synonyms": [
+   "promotion name"
+  ],
+  "description": "Title of a trade promotion",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "scheme.type",
+  "kind": "dimension",
+  "label": "Scheme type",
+  "synonyms": [],
+  "description": "Discount, free goods or display payment",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "scheme.start_date",
+  "kind": "time_dimension",
+  "label": "Scheme start date",
+  "synonyms": [],
+  "description": "Date a trade promotion scheme begins",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "scheme.end_date",
+  "kind": "time_dimension",
+  "label": "Scheme end date",
+  "synonyms": [],
+  "description": "Date a trade promotion scheme finishes",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "scheme.claim_status",
+  "kind": "dimension",
+  "label": "Claim status",
+  "synonyms": [],
+  "description": "Submitted, approved, rejected or paid",
+  "areas": [
+   "trade_promotions",
+   "receivables"
+  ]
+ },
+ {
+  "id": "warehouse.name",
+  "kind": "dimension",
+  "label": "Warehouse name",
+  "synonyms": [
+   "depot"
+  ],
+  "description": "Name of a company storage site",
+  "areas": [
+   "inventory",
+   "logistics",
+   "production"
+  ]
+ },
+ {
+  "id": "warehouse.city",
+  "kind": "dimension",
+  "label": "Warehouse city",
+  "synonyms": [],
+  "description": "City where a company storage site is",
+  "areas": [
+   "inventory",
+   "logistics"
+  ]
+ },
+ {
+  "id": "inventory.batch_expiry_date",
+  "kind": "time_dimension",
+  "label": "Batch expiry date",
+  "synonyms": [
+   "use-by date"
+  ],
+  "description": "Date a stock batch stops being saleable",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "inventory.snapshot_date",
+  "kind": "time_dimension",
+  "label": "Stock count date",
+  "synonyms": [],
+  "description": "Date the stock position was recorded",
+  "areas": [
+   "inventory"
+  ]
+ },
+ {
+  "id": "plant.name",
+  "kind": "dimension",
+  "label": "Plant name",
+  "synonyms": [
+   "factory"
+  ],
+  "description": "Name of a company manufacturing site",
+  "areas": [
+   "production",
+   "purchasing"
+  ]
+ },
+ {
+  "id": "plant.line",
+  "kind": "dimension",
+  "label": "Production line",
+  "synonyms": [],
+  "description": "Individual line inside a plant",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.production_date",
+  "kind": "time_dimension",
+  "label": "Production date",
+  "synonyms": [
+   "manufacture date"
+  ],
+  "description": "Date a batch was made",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.reject_reason",
+  "kind": "dimension",
+  "label": "Rejection reason",
+  "synonyms": [],
+  "description": "Why output failed quality check",
+  "areas": [
+   "production"
+  ]
+ },
+ {
+  "id": "production.shift",
+  "kind": "dimension",
+  "label": "Shift",
+  "synonyms": [],
+  "description": "Morning, evening or night working period",
+  "areas": [
+   "production",
+   "hr"
+  ]
+ },
+ {
+  "id": "supplier.name",
+  "kind": "dimension",
+  "label": "Supplier name",
+  "synonyms": [
+   "vendor"
+  ],
+  "description": "Company we buy materials from",
+  "areas": [
+   "purchasing",
+   "production"
+  ]
+ },
+ {
+  "id": "supplier.country",
+  "kind": "dimension",
+  "label": "Supplier country",
+  "synonyms": [],
+  "description": "Country where the supplier is based",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "material.name",
+  "kind": "dimension",
+  "label": "Material name",
+  "synonyms": [],
+  "description": "Raw or packing material bought",
+  "areas": [
+   "purchasing",
+   "production"
+  ]
+ },
+ {
+  "id": "material.type",
+  "kind": "dimension",
+  "label": "Material type",
+  "synonyms": [],
+  "description": "Whether material is raw, packaging or consumable",
+  "areas": [
+   "purchasing",
+   "production"
+  ]
+ },
+ {
+  "id": "po.order_date",
+  "kind": "time_dimension",
+  "label": "Purchase order date",
+  "synonyms": [],
+  "description": "Date an order was placed on a supplier",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "po.status",
+  "kind": "dimension",
+  "label": "Purchase order status",
+  "synonyms": [],
+  "description": "Open, received, closed or cancelled",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "shipment.carrier",
+  "kind": "dimension",
+  "label": "Carrier",
+  "synonyms": [
+   "transporter"
+  ],
+  "description": "Firm that moves the goods",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "shipment.mode",
+  "kind": "dimension",
+  "label": "Transport mode",
+  "synonyms": [
+   "shipping method"
+  ],
+  "description": "Road, rail, sea or air",
+  "areas": [
+   "logistics",
+   "purchasing"
+  ]
+ },
+ {
+  "id": "shipment.dispatch_date",
+  "kind": "time_dimension",
+  "label": "Dispatch date",
+  "synonyms": [],
+  "description": "Date goods left the warehouse",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "shipment.delay_reason",
+  "kind": "dimension",
+  "label": "Delay reason",
+  "synonyms": [],
+  "description": "Why a consignment arrived late",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "ledger.account",
+  "kind": "dimension",
+  "label": "Ledger account",
+  "synonyms": [
+   "GL code"
+  ],
+  "description": "Accounting head where an amount is posted",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.cost_centre",
+  "kind": "dimension",
+  "label": "Cost centre",
+  "synonyms": [],
+  "description": "Unit that is charged with an expense",
+  "areas": [
+   "finance_ledger",
+   "hr",
+   "marketing"
+  ]
+ },
+ {
+  "id": "ledger.posting_date",
+  "kind": "time_dimension",
+  "label": "Posting date",
+  "synonyms": [],
+  "description": "Date an entry was recorded in the accounts",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "invoice.due_date",
+  "kind": "time_dimension",
+  "label": "Payment due date",
+  "synonyms": [],
+  "description": "Date by which an invoice must be paid",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "invoice.ageing_bucket",
+  "kind": "dimension",
+  "label": "Ageing bucket",
+  "synonyms": [],
+  "description": "Band showing how long an invoice is unpaid",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "employee.department",
+  "kind": "dimension",
+  "label": "Department",
+  "synonyms": [
+   "function"
+  ],
+  "description": "Team an employee belongs to",
+  "areas": [
+   "hr",
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "employee.location",
+  "kind": "dimension",
+  "label": "Work location",
+  "synonyms": [
+   "office"
+  ],
+  "description": "Office, plant or field base of an employee",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.grade",
+  "kind": "dimension",
+  "label": "Job grade",
+  "synonyms": [
+   "level band"
+  ],
+  "description": "Seniority level of an employee",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.gender",
+  "kind": "dimension",
+  "label": "Gender",
+  "synonyms": [],
+  "description": "Gender recorded for an employee",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.join_date",
+  "kind": "time_dimension",
+  "label": "Joining date",
+  "synonyms": [],
+  "description": "Date an employee started with the company",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.exit_date",
+  "kind": "time_dimension",
+  "label": "Exit date",
+  "synonyms": [],
+  "description": "Date an employee left the company",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.exit_type",
+  "kind": "dimension",
+  "label": "Exit type",
+  "synonyms": [],
+  "description": "Whether the person resigned, was dismissed or retired",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "campaign.name",
+  "kind": "dimension",
+  "label": "Campaign name",
+  "synonyms": [],
+  "description": "Title of a marketing campaign",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "campaign.media_channel",
+  "kind": "dimension",
+  "label": "Media channel",
+  "synonyms": [],
+  "description": "Television, search, social, print or events",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "campaign.start_date",
+  "kind": "time_dimension",
+  "label": "Campaign start date",
+  "synonyms": [],
+  "description": "Date a marketing campaign begins",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "ticket.category",
+  "kind": "dimension",
+  "label": "Ticket category",
+  "synonyms": [
+   "issue type"
+  ],
+  "description": "Subject of a service case",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.contact_channel",
+  "kind": "dimension",
+  "label": "Contact channel",
+  "synonyms": [],
+  "description": "Phone, email or chat used to reach service",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.priority",
+  "kind": "dimension",
+  "label": "Ticket priority",
+  "synonyms": [
+   "severity"
+  ],
+  "description": "Urgency level of a case",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.created_date",
+  "kind": "time_dimension",
+  "label": "Ticket opened date",
+  "synonyms": [],
+  "description": "Date a service case was logged",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.agent",
+  "kind": "dimension",
+  "label": "Service agent",
+  "synonyms": [],
+  "description": "Person who is handling the service case",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.requester_type",
+  "kind": "dimension",
+  "label": "Requester type",
+  "synonyms": [],
+  "description": "Consumer, shop, distributor or business customer",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "product.variant",
+  "kind": "dimension",
+  "label": "Product variant",
+  "synonyms": [
+   "flavour",
+   "fragrance"
+  ],
+  "description": "Flavour or scent version of a product",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "online_store",
+   "production"
+  ]
+ },
+ {
+  "id": "product.status",
+  "kind": "dimension",
+  "label": "Product status",
+  "synonyms": [],
+  "description": "Whether a product is new, active or discontinued",
+  "areas": [
+   "primary_sales",
+   "online_store",
+   "inventory",
+   "production"
+  ]
+ },
+ {
+  "id": "distributor.state",
+  "kind": "dimension",
+  "label": "Distributor state",
+  "synonyms": [],
+  "description": "State where the distributor is based",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "inventory",
+   "receivables"
+  ]
+ },
+ {
+  "id": "distributor.sales_region",
+  "kind": "dimension",
+  "label": "Distributor home region",
+  "synonyms": [],
+  "description": "Sales region a distributor is assigned to",
+  "areas": [
+   "primary_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "shop.state",
+  "kind": "dimension",
+  "label": "Shop state",
+  "synonyms": [],
+  "description": "State where the shop is located",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "shop.onboarded_date",
+  "kind": "time_dimension",
+  "label": "Shop first listed date",
+  "synonyms": [
+   "outlet opening date"
+  ],
+  "description": "Date a shop was added to our coverage",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "shop.sales_region",
+  "kind": "dimension",
+  "label": "Shop region",
+  "synonyms": [],
+  "description": "Sales region the shop falls in",
+  "areas": [
+   "secondary_sales",
+   "tertiary_sales"
+  ]
+ },
+ {
+  "id": "salesforce.regional_manager",
+  "kind": "dimension",
+  "label": "Regional sales manager",
+  "synonyms": [
+   "RSM"
+  ],
+  "description": "Company manager in charge of a whole region",
+  "areas": [
+   "primary_sales",
+   "secondary_sales",
+   "tertiary_sales",
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "primary_order.requested_date",
+  "kind": "time_dimension",
+  "label": "Distributor requested delivery date",
+  "synonyms": [],
+  "description": "Date a distributor wants the goods to arrive",
+  "areas": [
+   "primary_sales",
+   "logistics"
+  ]
+ },
+ {
+  "id": "secondary_bill.payment_mode",
+  "kind": "dimension",
+  "label": "Shop payment mode",
+  "synonyms": [],
+  "description": "Cash or credit on a shop bill",
+  "areas": [
+   "secondary_sales"
+  ]
+ },
+ {
+  "id": "tertiary_till.promo_flag",
+  "kind": "dimension",
+  "label": "Sold on promotion flag",
+  "synonyms": [],
+  "description": "Whether a consumer bought the item on offer",
+  "areas": [
+   "tertiary_sales",
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "b2b_order.status",
+  "kind": "dimension",
+  "label": "B2B order status",
+  "synonyms": [],
+  "description": "Confirmed, shipped, invoiced or cancelled",
+  "areas": [
+   "b2b_sales",
+   "logistics"
+  ]
+ },
+ {
+  "id": "b2b_invoice.status",
+  "kind": "dimension",
+  "label": "B2B invoice status",
+  "synonyms": [],
+  "description": "Paid, part paid or open",
+  "areas": [
+   "b2b_sales",
+   "receivables"
+  ]
+ },
+ {
+  "id": "contract.status",
+  "kind": "dimension",
+  "label": "Contract status",
+  "synonyms": [],
+  "description": "Draft, live, expired or terminated",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "opportunity.created_date",
+  "kind": "time_dimension",
+  "label": "Opportunity created date",
+  "synonyms": [
+   "lead date"
+  ],
+  "description": "Date a possible business deal was first recorded",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "opportunity.expected_close_date",
+  "kind": "time_dimension",
+  "label": "Expected close date",
+  "synonyms": [],
+  "description": "Date a business deal is likely to be decided",
+  "areas": [
+   "b2b_sales"
+  ]
+ },
+ {
+  "id": "opportunity.source",
+  "kind": "dimension",
+  "label": "Lead source",
+  "synonyms": [],
+  "description": "How a business enquiry first reached us",
+  "areas": [
+   "b2b_sales",
+   "marketing"
+  ]
+ },
+ {
+  "id": "consumer.gender",
+  "kind": "dimension",
+  "label": "Consumer gender",
+  "synonyms": [],
+  "description": "Gender given by the web shop buyer",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "consumer.state",
+  "kind": "dimension",
+  "label": "Consumer state",
+  "synonyms": [],
+  "description": "State of the web shop buyer",
+  "areas": [
+   "online_store",
+   "logistics",
+   "customer_service"
+  ]
+ },
+ {
+  "id": "web_order.cancel_reason",
+  "kind": "dimension",
+  "label": "Cancellation reason",
+  "synonyms": [],
+  "description": "Why a web order was cancelled",
+  "areas": [
+   "online_store"
+  ]
+ },
+ {
+  "id": "promo.approval_date",
+  "kind": "time_dimension",
+  "label": "Scheme approval date",
+  "synonyms": [],
+  "description": "Date a promotion budget was signed off",
+  "areas": [
+   "trade_promotions"
+  ]
+ },
+ {
+  "id": "purchasing.invoice_date",
+  "kind": "time_dimension",
+  "label": "Supplier invoice date",
+  "synonyms": [
+   "vendor bill date"
+  ],
+  "description": "Date a supplier billed the company",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.receipt_date",
+  "kind": "time_dimension",
+  "label": "Goods receipt date",
+  "synonyms": [
+   "GRN date"
+  ],
+  "description": "Date supplier material arrived at our site",
+  "areas": [
+   "purchasing",
+   "inventory"
+  ]
+ },
+ {
+  "id": "purchasing.payment_date",
+  "kind": "time_dimension",
+  "label": "Supplier payment date",
+  "synonyms": [],
+  "description": "Date the company paid a supplier",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "purchasing.buyer",
+  "kind": "dimension",
+  "label": "Purchasing officer",
+  "synonyms": [],
+  "description": "Employee who placed the supplier order",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "supplier.payment_terms",
+  "kind": "dimension",
+  "label": "Supplier payment terms",
+  "synonyms": [],
+  "description": "Days the company has to pay a supplier",
+  "areas": [
+   "purchasing"
+  ]
+ },
+ {
+  "id": "logistics.delivery_date",
+  "kind": "time_dimension",
+  "label": "Shipment delivery date",
+  "synonyms": [
+   "received date"
+  ],
+  "description": "Date a consignment reached its destination",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "shipment.vehicle_type",
+  "kind": "dimension",
+  "label": "Vehicle type",
+  "synonyms": [],
+  "description": "Size and kind of truck used",
+  "areas": [
+   "logistics"
+  ]
+ },
+ {
+  "id": "shipment.origin_warehouse",
+  "kind": "dimension",
+  "label": "Dispatching warehouse",
+  "synonyms": [],
+  "description": "Warehouse a consignment left from",
+  "areas": [
+   "logistics",
+   "inventory"
+  ]
+ },
+ {
+  "id": "ledger.account_group",
+  "kind": "dimension",
+  "label": "Account group",
+  "synonyms": [],
+  "description": "Higher level heading of ledger accounts",
+  "areas": [
+   "finance_ledger"
+  ]
+ },
+ {
+  "id": "ledger.fiscal_period",
+  "kind": "time_dimension",
+  "label": "Accounting period",
+  "synonyms": [
+   "fiscal month"
+  ],
+  "description": "Month of the company financial year",
+  "areas": [
+   "finance_ledger",
+   "hr",
+   "marketing"
+  ]
+ },
+ {
+  "id": "ledger.business_unit",
+  "kind": "dimension",
+  "label": "Business unit",
+  "synonyms": [
+   "division"
+  ],
+  "description": "Division of the company an entry belongs to",
+  "areas": [
+   "finance_ledger",
+   "hr"
+  ]
+ },
+ {
+  "id": "receipt.date",
+  "kind": "time_dimension",
+  "label": "Customer payment date",
+  "synonyms": [
+   "money received date"
+  ],
+  "description": "Date money was received from a customer",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "receipt.method",
+  "kind": "dimension",
+  "label": "Customer payment method",
+  "synonyms": [],
+  "description": "Cheque, bank transfer or online transfer",
+  "areas": [
+   "receivables"
+  ]
+ },
+ {
+  "id": "employee.manager",
+  "kind": "dimension",
+  "label": "Reporting manager",
+  "synonyms": [
+   "line manager"
+  ],
+  "description": "Person an employee reports to",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "employee.employment_type",
+  "kind": "dimension",
+  "label": "Employment type",
+  "synonyms": [],
+  "description": "Permanent, probation or fixed term",
+  "areas": [
+   "hr"
+  ]
+ },
+ {
+  "id": "campaign.end_date",
+  "kind": "time_dimension",
+  "label": "Campaign end date",
+  "synonyms": [],
+  "description": "Date a marketing campaign finishes",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "campaign.objective",
+  "kind": "dimension",
+  "label": "Campaign objective",
+  "synonyms": [],
+  "description": "Awareness, leads or web sales",
+  "areas": [
+   "marketing"
+  ]
+ },
+ {
+  "id": "ticket.closed_date",
+  "kind": "time_dimension",
+  "label": "Ticket closed date",
+  "synonyms": [],
+  "description": "Date a service case was resolved",
+  "areas": [
+   "customer_service"
+  ]
+ },
+ {
+  "id": "ticket.status",
+  "kind": "dimension",
+  "label": "Ticket status",
+  "synonyms": [],
+  "description": "Whether a service case is open, waiting or closed",
+  "areas": [
+   "customer_service"
+  ]
+ }
+]

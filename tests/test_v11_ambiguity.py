@@ -216,13 +216,15 @@ def test_a_found_dimension_brings_the_measures_of_its_views(monkeypatch):
     monkeypatch.setattr(b3_retrieve, "LIMITS", dataclasses.replace(LIMITS, small_catalog_max_members=0))
     monkeypatch.setattr(cards, "vector_search", lambda *a: [("wards.specialty", 0.9)])
     monkeypatch.setattr(cards, "fts_search", lambda *a: [])
+    monkeypatch.setattr(cards, "short_name_search", lambda *a: [])
+    monkeypatch.setattr(cards, "fuzzy_search", lambda *a: [])
     monkeypatch.setattr(cards, "exact_search", lambda *a: [])
     monkeypatch.setattr(s2, "scan", lambda *a: [])
     monkeypatch.setattr(s3, "search", lambda *a: [])
 
     def measures(who):
         pack = b3_retrieve.retrieve(None, who.tenant_id, 1, doc, who, b2_normalize.normalize("by specialty"),
-                                    lambda texts: [[0.0]])
+                                    lambda texts: [[0.0] for _ in texts])
         return {m.member_id for m in pack.members if m.kind == "measure"}
 
     both = {m for v in h.views(doc) for m in v["measures"]}

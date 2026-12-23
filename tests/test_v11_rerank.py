@@ -230,10 +230,11 @@ def searched(mode: str, vec=(), fts=(), exact=(), content=None):
     """B3 with fixed search results (no database)."""
     from phase_b.index import cards, s2, s3
     old = config.CATALOG_MODE, cards.vector_search, cards.fts_search, cards.exact_search, s2.scan, s3.search, \
-        cards.content_hit
+        cards.content_hit, cards.short_name_search, cards.fuzzy_search
     try:
         config.CATALOG_MODE = mode
         cards.vector_search = lambda *a: list(vec)
+        cards.short_name_search = cards.fuzzy_search = lambda *a: []
         cards.fts_search = lambda *a: [(m, 1.0) for m in fts]
         cards.exact_search = lambda *a: list(exact)
         s2.scan = s3.search = lambda *a: []
@@ -241,13 +242,13 @@ def searched(mode: str, vec=(), fts=(), exact=(), content=None):
         yield
     finally:
         (config.CATALOG_MODE, cards.vector_search, cards.fts_search, cards.exact_search, s2.scan, s3.search,
-         cards.content_hit) = old
+         cards.content_hit, cards.short_name_search, cards.fuzzy_search) = old
 
 
 def _retrieve(**kw) -> ContextPack:
     ctx = _ctx()
     return b3_retrieve.retrieve(None, "co_shop", 1, ctx.manifest, ctx.user,
-                                Normalized(text="money back", code_tokens=[], script_ok=True), lambda t: [[0.0]], **kw)
+                                Normalized(text="money back", code_tokens=[], script_ok=True), lambda t: [[0.0] for _ in t], **kw)
 
 
 HITS = dict(vec=[("products.category_code", 0.9), ("orders.sales_channel", 0.8), (REFUNDS, 0.75)])
@@ -272,8 +273,8 @@ def test_always_search_chooses_the_members_and_adds_by_the_rules():
         pack = _retrieve(choose=choose)
     hits = [m for m in pack.members if "vector" in m.sources]
     assert [m.member_id for m in hits] == [REFUNDS, "products.category_code"] and len(seen) == 1
-    assert not pack.whole_catalog and "orders.sales_channel" not in _ids(pack)
-    added = {m.member_id for m in pack.members if m.sources in (["hop"], ["dimension"])}
+    assert not pack.whole_catalog and "orders.sales_channel" in _ids(pack)  # selected-area expansion
+    added = {m.member_id for m in pack.members if m.sources in (["hop"], ["dimension"], ["area"])}
     assert "orders.placed_on" in added and VALUE in added           # default time dimension, measures of the view
 
 
@@ -319,7 +320,7 @@ def test_the_turn_reranks_inside_the_search_in_always_search():
 
     class T:
         ctx = SimpleNamespace(**vars(_ctx()), tenant_id="co_shop", model_version=1)
-        deps = SimpleNamespace(embed_fn=lambda t: [[0.0]], store_connect=None, llm=None, rerank_fn=Scorer())
+        deps = SimpleNamespace(embed_fn=lambda t: [[0.0] for _ in t], store_connect=None, llm=None, rerank_fn=Scorer())
         live = None
 
         async def db(self, fn):

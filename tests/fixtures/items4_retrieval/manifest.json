@@ -1,0 +1,68 @@
+{
+  "set1": {
+    "catalog.json": {
+      "source": "set1\\catalog.json",
+      "sha256": "1a0fbe11d32d0077fea503c17e3ef161e8d9d6f0a852b11962ff6309069d6f7b"
+    },
+    "questions.json": {
+      "source": "set1\\questions.json",
+      "sha256": "8c4f67acfa0d2aa3d05ac3f61707da43c38438a5898fa1ec723f63df999b648a"
+    },
+    "questions": 250
+  },
+  "set2": {
+    "catalog.json": {
+      "source": "set2\\catalog.json",
+      "sha256": "1a0fbe11d32d0077fea503c17e3ef161e8d9d6f0a852b11962ff6309069d6f7b"
+    },
+    "questions.json": {
+      "source": "set2\\questions.json",
+      "sha256": "57d28d8ce23878d7f8c20f77a31ac48a5ba6652e6dc542db90b481f0bd774f8b"
+    },
+    "questions": 200
+  },
+  "set3": {
+    "catalog.json": {
+      "source": "set3\\catalog.json",
+      "sha256": "2fb281dd20b2f58740dd13fb2e60d668bc3db9fcd7b5bcc15b95aa152e09dfc5"
+    },
+    "questions.json": {
+      "source": "set3\\questions.json",
+      "sha256": "8fab9f32dbf707a7d1d32840641ddeb65607e03be91a5f536c191fca51f74b66"
+    },
+    "questions": 200
+  },
+  "set4": {
+    "catalog.json": {
+      "source": "set4\\catalog.json",
+      "sha256": "34f47f2e136db6d62176e18526064b12cf76409067054dc6ccae645f8e16dc48"
+    },
+    "questions.json": {
+      "source": "set4\\questions.json",
+      "sha256": "beb0fe55d2aae6538cfe2a626ac60f36675db59275d445f36fa54be751eebfc9"
+    },
+    "questions": 150
+  },
+  "set5": {
+    "catalog.json": {
+      "source": "set5\\catalog.json",
+      "sha256": "26477ecba6a64c540c02877050c19a655e695bdcc92e594033f66c25a7c2fcdb"
+    },
+    "questions.json": {
+      "source": "set5\\questions.json",
+      "sha256": "747a2cf921676013baeeca288ce2ab1bda52a5e142295e44d8c9d4cfc25d2f6c"
+    },
+    "questions": 170
+  },
+  "set6": {
+    "catalog.json": {
+      "source": "set6\\catalog.json",
+      "sha256": "2fb281dd20b2f58740dd13fb2e60d668bc3db9fcd7b5bcc15b95aa152e09dfc5"
+    },
+    "questions.json": {
+      "source": "set6\\questions.json",
+      "sha256": "d4dd047206fe7bf24a1c34a1940ecdaa38120ad4b626770bef7a86358010c6e9"
+    },
+    "questions": 120
+  }
+}

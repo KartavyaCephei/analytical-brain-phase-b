@@ -19,6 +19,7 @@ DEV_DB = "phase_b_dev"
 
 EMBEDDING_MODEL = "bge-small"
 EMBEDDING_DIM = 384
+EMBEDDING_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 # Local re-ranker of the retrieval hits (flow/b3_rerank.py). Platform settings, not per tenant. The model runs on this
 # machine from the local model cache; it is never downloaded while the service runs.
@@ -176,6 +177,15 @@ class Limits:
     # catalog_mode "always_search": members taken from the search before the adding rules (views are not counted,
     # exact name matches are always taken); provisional, owner to confirm
     search_chosen_max_members: int = 15
+    search_list_size: int = 60
+    search_area_count: int = 3
+    search_breadth_areas: int = 10
+    search_breadth_measures: int = 3
+    search_short_words: int = 4
+    search_fuzzy_similarity: float = 0.45
+    search_fuzzy_bonus: float = 0.05
+    search_fuzzy_evidence_words: int = 2  # one fuzzy word alone cannot override the cosine gate
+    search_area_request_max: int = 2
     # spec 4.5 loader checks (Step 1)
     loader_sample_rows: int = 1000      # rows per sampled check when loader_sampling is true
     # spec 16 amendment 9: the S1 loader's own per-statement cap (full-table checks);

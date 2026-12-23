@@ -1,0 +1,2262 @@
+[
+ {
+  "question": "What is our total gross order amount?",
+  "needed": [
+   "sales_order.gross_amount"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Which sales representative gives away the biggest discount amount?",
+  "needed": [
+   "sales_order.discount_amount",
+   "sales_order.salesperson"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the average order value for each customer segment and sales channel?",
+  "needed": [
+   "sales_order.avg_order_value",
+   "customer.segment",
+   "sales_order.channel"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Number of orders by order status",
+  "needed": [
+   "sales_order.order_count",
+   "sales_order.order_status"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "List the refunded amount per customer name.",
+  "needed": [
+   "sales_invoice.credited_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our overall gross margin?",
+  "needed": [
+   "sales_invoice.gross_margin"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our current on-time delivery rate?",
+  "needed": [
+   "shipment.on_time_rate"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Outbound freight cost by destination country",
+  "needed": [
+   "shipment.freight_cost",
+   "shipment.destination_country"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our total open commitment with suppliers?",
+  "needed": [
+   "purchase_order.open_amount"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Purchase price variance broken down by spend category and supplier name",
+  "needed": [
+   "purchase_order.price_variance",
+   "purchase_order.spend_category",
+   "supplier.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Average supplier lead time by supplier country and supplier type",
+  "needed": [
+   "supplier.lead_time_days",
+   "supplier.country",
+   "supplier.category"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How much is in outstanding payables right now?",
+  "needed": [
+   "supplier_invoice.unpaid_amount"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the total inventory value?",
+  "needed": [
+   "inventory.stock_value"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Obsolete stock value split by ABC class and warehouse",
+  "needed": [
+   "inventory.obsolete_value",
+   "inventory.item_class",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Which stock item codes have the most stock-out occurrences?",
+  "needed": [
+   "inventory.stockout_count",
+   "inventory.item_code"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Headcount by department",
+  "needed": [
+   "employee.headcount",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the attrition rate in each pay grade?",
+  "needed": [
+   "employee.attrition_rate",
+   "employee.grade"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Count of leavers by leaving reason and department",
+  "needed": [
+   "employee.leavers",
+   "employee.exit_reason",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Time to hire for every vacancy title and hiring manager",
+  "needed": [
+   "recruitment.time_to_hire",
+   "recruitment.vacancy_title",
+   "recruitment.hiring_manager"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many applications have we received?",
+  "needed": [
+   "recruitment.applications"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Overtime hours by payroll cost centre",
+  "needed": [
+   "payslip.overtime_hours",
+   "payslip.cost_center"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the total net pay?",
+  "needed": [
+   "payslip.net_pay"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Operating expense by ledger cost centre and GL account",
+  "needed": [
+   "ledger.operating_expense",
+   "ledger.cost_center",
+   "ledger.account_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our cash balance today?",
+  "needed": [
+   "ledger.cash_balance"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show budget variance by budget department and budget holder.",
+  "needed": [
+   "budget.variance_amount",
+   "budget.department",
+   "budget.owner"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Overdue receivables per ageing band for each customer name",
+  "needed": [
+   "receivable.overdue_amount",
+   "receivable.aging_bucket",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What are our days sales outstanding?",
+  "needed": [
+   "receivable.dso"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many tickets were raised?",
+  "needed": [
+   "ticket.ticket_count"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Average first response time for each ticket priority and support queue",
+  "needed": [
+   "ticket.first_response_hours",
+   "ticket.priority",
+   "ticket.support_team"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "SLA breaches by support queue",
+  "needed": [
+   "ticket.sla_breach_count",
+   "ticket.support_team"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Customer satisfaction score and tickets raised per support agent",
+  "needed": [
+   "ticket.csat_score",
+   "ticket.ticket_count",
+   "ticket.assigned_agent"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Actual campaign spend by marketing channel",
+  "needed": [
+   "campaign.actual_spend",
+   "campaign.channel"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Rank campaign names by click-through rate and show their ad clicks too.",
+  "needed": [
+   "campaign.click_through_rate",
+   "campaign.clicks",
+   "campaign.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many qualified leads do we have?",
+  "needed": [
+   "campaign.qualified_leads"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Actual project cost against planned project cost by project name",
+  "needed": [
+   "project.actual_cost",
+   "project.planned_cost",
+   "project.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many overdue milestones are there right now?",
+  "needed": [
+   "project.overdue_milestones"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Billable hours by project role and project name",
+  "needed": [
+   "timesheet.billable_hours",
+   "timesheet.work_role",
+   "project.name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our current utilisation rate?",
+  "needed": [
+   "timesheet.utilisation_rate"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Equipment downtime hours by equipment name",
+  "needed": [
+   "work_order.downtime_hours",
+   "work_order.asset_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Total spare parts cost, please.",
+  "needed": [
+   "work_order.parts_cost"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Mean time to repair and work orders raised by assigned technician",
+  "needed": [
+   "work_order.mttr",
+   "work_order.wo_count",
+   "work_order.technician"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Fuel cost by vehicle type and vehicle home depot",
+  "needed": [
+   "vehicle_trip.fuel_cost",
+   "vehicle.vehicle_type",
+   "vehicle.home_depot"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Fleet CO2 emissions split by fuel type and vehicle type",
+  "needed": [
+   "vehicle.co2_emissions",
+   "vehicle.fuel_type",
+   "vehicle.vehicle_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is our overall defect rate?",
+  "needed": [
+   "inspection.defect_rate"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Scrap cost by defect type",
+  "needed": [
+   "inspection.scrap_cost",
+   "inspection.defect_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Warranty claim cost per complained product",
+  "needed": [
+   "complaint.warranty_cost",
+   "complaint.product_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the space occupancy rate?",
+  "needed": [
+   "building.occupancy_rate"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Electricity consumption and electricity cost for each utility provider",
+  "needed": [
+   "building.electricity_kwh",
+   "building.electricity_cost",
+   "building.utility_provider"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Training completion rate by learner department",
+  "needed": [
+   "enrolment.completion_rate",
+   "enrolment.department"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Training cost by training provider and delivery mode",
+  "needed": [
+   "enrolment.training_cost",
+   "enrolment.training_provider",
+   "enrolment.delivery_mode"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "After knocking off the reductions and leaving out VAT, how much business did we book with buyers in each nation?",
+  "needed": [
+   "sales_order.net_amount",
+   "customer.country"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many different firms purchased anything from us in each of our reps' areas?",
+  "needed": [
+   "sales_order.customer_count",
+   "sales_order.territory"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What money did we lose from buyers pulling out before we sent the stuff, and why did they?",
+  "needed": [
+   "sales_order.cancelled_amount",
+   "sales_order.cancel_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which goods are people asking for the most pieces of?",
+  "needed": [
+   "sales_order.quantity_ordered",
+   "sales_order.product_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which buyers have we billed the most once you take away what we handed back?",
+  "needed": [
+   "customer.name",
+   "sales_invoice.net_invoiced_amount"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Out of every pound we bill, what slice do we keep after what the goods cost us, per line of business the buyer is in?",
+  "needed": [
+   "sales_invoice.margin_pct",
+   "customer.industry"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many pieces have left our sheds altogether?",
+  "needed": [
+   "shipment.shipped_quantity"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How heavy were the loads we sent by road compared with air or sea?",
+  "needed": [
+   "shipment.weight_kg",
+   "shipment.ship_method"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What is the worth of stuff that has actually turned up at each of our locations?",
+  "needed": [
+   "purchase_order.received_amount",
+   "purchase_order.delivery_site"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which firms send us the most pieces that we turn away at the door?",
+  "needed": [
+   "purchase_order.rejected_quantity",
+   "supplier.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "For each sort of item we source, what do we typically pay for a single one?",
+  "needed": [
+   "purchase_order.avg_unit_price",
+   "purchase_order.spend_category"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Do the firms we score A really turn up when they said they would, compared with the weaker scores?",
+  "needed": [
+   "supplier.on_time_pct",
+   "supplier.rating"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Where is most of our money going among the businesses that sell to us, counting only what has already left our account?",
+  "needed": [
+   "supplier.name",
+   "supplier_invoice.paid_amount"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Why are some bills from our sellers stuck, and how much is tied up for each cause?",
+  "needed": [
+   "supplier_invoice.hold_reason",
+   "supplier_invoice.unpaid_amount"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Counted in pieces, what can we still promise to somebody today?",
+  "needed": [
+   "inventory.available_qty"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much money have we binned from damaged or vanished goods, comparing chilled with the other kinds of keeping?",
+  "needed": [
+   "inventory.writeoff_value",
+   "inventory.storage_condition"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "For every range of goods, how long would what we have last us?",
+  "needed": [
+   "inventory.days_of_supply",
+   "inventory.product_family"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which consignments are going to go off soon, and how many pieces of each are sitting there?",
+  "needed": [
+   "inventory.expiry_date",
+   "inventory.batch_number",
+   "inventory.on_hand_qty"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people have newly come on board?",
+  "needed": [
+   "employee.joiners"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Under which bosses do folk phone in ill the most?",
+  "needed": [
+   "employee.absence_days",
+   "employee.manager_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many days off do we still owe our people?",
+  "needed": [
+   "employee.leave_balance"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Typically, how long have folk in each role stuck with us?",
+  "needed": [
+   "employee.avg_tenure",
+   "employee.job_title"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people do we have on the books at each of the places where they turn up each morning, comparing those here for good with temps and interns?",
+  "needed": [
+   "employee.headcount",
+   "employee.contract_type",
+   "employee.office_location"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who is still waiting to get seats filled in their crew, and how many?",
+  "needed": [
+   "recruitment.open_positions",
+   "recruitment.hiring_manager"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "When we ask someone to come aboard, how often do they say yes, depending on where we found them?",
+  "needed": [
+   "recruitment.offer_acceptance_rate",
+   "recruitment.source"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What are the usual grounds for turning people down, and how many who asked for a job does each cover?",
+  "needed": [
+   "recruitment.rejection_reason",
+   "recruitment.applications"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "All in, how much do our workers set back each of our group firms?",
+  "needed": [
+   "payslip.total_employment_cost",
+   "payslip.legal_entity"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are men and women getting the same extra rewards at year end?",
+  "needed": [
+   "payslip.bonus_amount",
+   "employee.gender"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much did the firm itself chip in towards retirement, split by the stretch of earnings it relates to?",
+  "needed": [
+   "payslip.pension_employer",
+   "payslip.pay_period"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much went to the government out of people's wages?",
+  "needed": [
+   "payslip.tax_withheld"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Before interest, taxes and wear on assets, how profitable is each arm of the group?",
+  "needed": [
+   "ledger.ebitda",
+   "ledger.legal_entity"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What have we splashed out on big long-lasting things like machines, listed by bookkeeping heading?",
+  "needed": [
+   "ledger.capital_expenditure",
+   "ledger.account_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Did the income in our books come up to what we had hoped for at the start of the year?",
+  "needed": [
+   "budget.revenue_target",
+   "ledger.revenue"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What does each area now reckon it will have spent by the end of the year?",
+  "needed": [
+   "budget.forecast_amount",
+   "budget.department"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which of our chasers has pulled in the most money, and how stale were those debts?",
+  "needed": [
+   "receivable.collected_amount",
+   "receivable.collector",
+   "receivable.aging_bucket"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who still owes us, and how much?",
+  "needed": [
+   "receivable.outstanding_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much have we given up ever getting back?",
+  "needed": [
+   "receivable.bad_debt_amount"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How big is the pile of unfinished requests for assistance?",
+  "needed": [
+   "ticket.open_count"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which of our goods have faults that resurface after we said they were sorted?",
+  "needed": [
+   "ticket.reopened_count",
+   "ticket.product_affected"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Does it take longer to sort someone out if they phone rather than write?",
+  "needed": [
+   "ticket.resolution_hours",
+   "ticket.contact_channel"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many separate buyers needed assistance, split by which cover package they pay for?",
+  "needed": [
+   "ticket.contacting_customers",
+   "ticket.customer_tier"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What underlying faults most often need passing up to a more expert person, and on which of our goods?",
+  "needed": [
+   "ticket.escalation_count",
+   "ticket.root_cause",
+   "ticket.product_affected"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much promo money does each marketer still have in the pot, drive by drive?",
+  "needed": [
+   "campaign.remaining_budget",
+   "campaign.owner",
+   "campaign.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which way of advertising gets us interested people most cheaply?",
+  "needed": [
+   "campaign.cost_per_lead",
+   "campaign.channel"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many recipients told us to stop bothering them?",
+  "needed": [
+   "campaign.unsubscribe_count"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Where do the prospects who end up actually buying first come across us?",
+  "needed": [
+   "campaign.conversion_rate",
+   "campaign.lead_source"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much cash did our promos actually bring in?",
+  "needed": [
+   "campaign.attributed_revenue"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Job by job, how much money is left on the ones flagged red versus the green ones?",
+  "needed": [
+   "project.remaining_budget",
+   "project.health_status",
+   "project.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How far along is the work we are doing for each outfit that hired us?",
+  "needed": [
+   "project.percent_complete",
+   "project.client_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "For every assignment we run for outsiders, what was agreed as the price and how much have we charged so far?",
+  "needed": [
+   "project.contract_value",
+   "project.billed_amount",
+   "project.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What kinds of worries are still hanging over our initiatives, and how many of each?",
+  "needed": [
+   "project.open_risks",
+   "project.risk_category"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much effort has been written down as worked?",
+  "needed": [
+   "timesheet.hours_logged"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "For each piece of work, how long did we think it would take and how much can we charge for?",
+  "needed": [
+   "timesheet.planned_hours",
+   "timesheet.billable_hours",
+   "timesheet.task_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What sorts of kit conk out the most?",
+  "needed": [
+   "work_order.breakdown_count",
+   "work_order.asset_category"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many repairs are still waiting to be done?",
+  "needed": [
+   "work_order.backlog_count"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we keeping up with routine servicing of the gear everywhere we manufacture?",
+  "needed": [
+   "work_order.pm_compliance",
+   "work_order.plant"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which external firms do we pay the most to fix our equipment at each manufacturing site?",
+  "needed": [
+   "work_order.contractor_cost",
+   "work_order.contractor_name",
+   "work_order.plant"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who has been on the road the furthest?",
+  "needed": [
+   "vehicle_trip.distance_km",
+   "vehicle_trip.driver_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "At which yard do motors sit running while parked the longest?",
+  "needed": [
+   "vehicle_trip.idle_hours",
+   "vehicle.home_depot"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How often do our cars and vans get pranged?",
+  "needed": [
+   "vehicle.accident_count"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What brand and type of motor sets us back most at the mechanic's, and how many of each do we run?",
+  "needed": [
+   "vehicle.repair_cost",
+   "vehicle.make_model",
+   "vehicle.vehicle_count"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which working period turns out the most goods right without a second go?",
+  "needed": [
+   "inspection.first_pass_yield",
+   "inspection.shift"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much time are we spending putting faulty stuff right, for each thing we looked at?",
+  "needed": [
+   "inspection.rework_hours",
+   "inspection.material_inspected"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who moans to us the most about how good our goods are, and about which ones?",
+  "needed": [
+   "complaint.complaint_count",
+   "complaint.customer_name",
+   "complaint.product_name"
+  ],
+  "also_ok": [
+   [
+    "complaint.complaint_count",
+    "customer.name",
+    "complaint.product_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How long does it take to settle a gripe, depending on what it was about?",
+  "needed": [
+   "complaint.days_to_close",
+   "complaint.complaint_reason"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What are we paying landlords?",
+  "needed": [
+   "building.rent_cost"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much rubbish does every one of our sites throw out, and what portion gets reused?",
+  "needed": [
+   "building.waste_tonnes",
+   "building.recycling_rate",
+   "building.name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How often do people get hurt on our grounds?",
+  "needed": [
+   "building.safety_incidents"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which lessons do people book and then fail to turn up to?",
+  "needed": [
+   "enrolment.no_show_count",
+   "enrolment.course_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Who do attendees think teaches best, and in which lesson?",
+  "needed": [
+   "enrolment.feedback_rating",
+   "enrolment.trainer",
+   "enrolment.course_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "We have the quarterly review on Friday and the director always asks the same thing, so could you pull net order amount for each sales representative before then?",
+  "needed": [
+   "sales_order.net_amount",
+   "sales_order.salesperson"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "I had a long call with a buyer who swears we never give them anything off; can you check how much discount each customer name has actually had so I can reply?",
+  "needed": [
+   "sales_order.discount_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "Accounts are closing the books and before anyone argues about it, I want billings before credit notes, month by month using the date the invoice was raised.",
+  "needed": [
+   "sales_invoice.invoiced_amount",
+   "sales_invoice.invoice_date"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "The warehouse team keep saying it is quiet, but I suspect not. How many shipments went out for orders that were entered in March?",
+  "needed": [
+   "shipment.shipment_count",
+   "sales_order.order_date"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "ahead of the audit, someone noticed that a few purchases seem to have gone through oddly, so give me purchase order value by where it sits in approval",
+  "needed": [
+   "purchase_order.ordered_amount",
+   "purchase_order.approval_status"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "We are thinking of trimming the list of firms we deal with since managing them all is a pain; how many active suppliers do we have?",
+  "needed": [
+   "supplier.supplier_count"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "The new site manager believes her depot moves goods faster than anyone else's; settle it with inventory turnover per warehouse, please.",
+  "needed": [
+   "inventory.turnover_ratio",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "There has been a lot of chatter in the canteen about people walking out, especially after the office move, so what is attrition like at each work site?",
+  "needed": [
+   "employee.attrition_rate",
+   "employee.office_location"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "Recruitment asked for extra budget yesterday and before I agree, which vacancy titles still have open vacancies and how many?",
+  "needed": [
+   "recruitment.open_positions",
+   "recruitment.vacancy_title"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "Payroll ran late again this month which is not your problem, but while I am here, what did overtime pay come to?",
+  "needed": [
+   "payslip.overtime_pay"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "The finance committee wants a side by side of the approved budgeted expense against posted operating expense for every budget department, nothing fancy.",
+  "needed": [
+   "budget.budget_amount",
+   "ledger.operating_expense",
+   "budget.department"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "A client threatened to leave over slow answers, not a huge account, but still; how is our SLA compliance rate looking?",
+  "needed": [
+   "ticket.sla_compliance_rate"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "Marketing swear they stayed within limits this year. Can you put planned budget next to actual spend for every campaign so we can see for ourselves?",
+  "needed": [
+   "campaign.planned_budget",
+   "campaign.actual_spend",
+   "campaign.name"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "Engineering argue we spend too much fixing things after they break instead of looking after them, so total maintenance cost by maintenance type would help.",
+  "needed": [
+   "work_order.total_cost",
+   "work_order.maintenance_type"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "For the insurer's questionnaire, which is due next week and is very long, I need how many distinct employees trained under each certification name.",
+  "needed": [
+   "enrolment.trained_employees",
+   "enrolment.certification_name"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "hw mny ordres per sales chanel",
+  "needed": [
+   "sales_order.order_count",
+   "sales_order.channel"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "gros margn by custmer segmnt??",
+  "needed": [
+   "sales_invoice.gross_margin",
+   "customer.segment"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "numbr of purchse orders rased",
+  "needed": [
+   "purchase_order.po_count"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "safty stock for each part numbr and warehose",
+  "needed": [
+   "inventory.safety_stock_qty",
+   "inventory.item_code",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "how meny leavrs pls",
+  "needed": [
+   "employee.leavers"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "avrage base salery per grade",
+  "needed": [
+   "payslip.avg_salary",
+   "employee.grade"
+  ],
+  "also_ok": [
+   [
+    "payslip.base_salary",
+    "employee.grade"
+   ]
+  ],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "net proffit by fiscal preiod",
+  "needed": [
+   "ledger.net_profit",
+   "ledger.fiscal_period"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "avg resoluton tim??",
+  "needed": [
+   "ticket.resolution_hours"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "how meny leeds generated",
+  "needed": [
+   "campaign.leads_generated"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "how meny projets in each phaze",
+  "needed": [
+   "project.project_count",
+   "project.phase"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "MTBF by equipmnt categry and plnt",
+  "needed": [
+   "work_order.mtbf",
+   "work_order.asset_category",
+   "work_order.plant"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "fuel consumd per numberplate",
+  "needed": [
+   "vehicle_trip.fuel_litres",
+   "vehicle.registration"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "defcts found by defekt type and severty",
+  "needed": [
+   "inspection.defect_count",
+   "inspection.defect_type",
+   "inspection.severity"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "totl watr consumtion",
+  "needed": [
+   "building.water_m3"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "overal assesment pas rate",
+  "needed": [
+   "enrolment.pass_rate"
+  ],
+  "also_ok": [],
+  "style": "vague_or_long"
+ },
+ {
+  "question": "cancled ordr amnt by custmer contry",
+  "needed": [
+   "sales_order.cancelled_amount",
+   "customer.country"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "ontimedelivry rte pr destnation cuntry",
+  "needed": [
+   "shipment.on_time_rate",
+   "shipment.destination_country"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "qtyrejectd at recipt by spnd catgory",
+  "needed": [
+   "purchase_order.rejected_quantity",
+   "purchase_order.spend_category"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "reservd qauntity fr eahc itm code",
+  "needed": [
+   "inventory.reserved_qty",
+   "inventory.item_code"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "absnce dayz by deprtmnt plz",
+  "needed": [
+   "employee.absence_days",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "commision paied too each slaes rep",
+  "needed": [
+   "payslip.commission_amount",
+   "sales_order.salesperson"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "ovrdue recievables custmer wsie",
+  "needed": [
+   "receivable.overdue_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "opne tiket baklog per suport agnet",
+  "needed": [
+   "ticket.open_count",
+   "ticket.assigned_agent"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "equipmnt downtim hrs by falure cod",
+  "needed": [
+   "work_order.downtime_hours",
+   "work_order.failure_code"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "trafic finse by drivr",
+  "needed": [
+   "vehicle.fine_amount",
+   "vehicle_trip.driver_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "What's the typical ticket size per route we sell through?",
+  "needed": [
+   "sales_order.avg_order_value",
+   "sales_order.channel"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "How bad is churn among our own folks?",
+  "needed": [
+   "employee.attrition_rate"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Who are we throwing the most PO dough at?",
+  "needed": [
+   "purchase_order.ordered_amount",
+   "supplier.name"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "How much cash is gathering dust in each shed, stuff nobody has touched in a year?",
+  "needed": [
+   "inventory.obsolete_value",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "How long are each tier's punters taking to cough up, in DSO terms?",
+  "needed": [
+   "receivable.dso",
+   "customer.segment"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Which help desk crew gets the best vibes back from happy or grumpy users?",
+  "needed": [
+   "ticket.csat_score",
+   "ticket.support_team"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Which channels actually get eyeballs to tap through, CTR-wise?",
+  "needed": [
+   "campaign.click_through_rate",
+   "campaign.channel"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Who's drowning in outstanding WOs on the tools side?",
+  "needed": [
+   "work_order.backlog_count",
+   "work_order.technician"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "What actually landed in everyone's bank for each month's work, going by the month it was earned?",
+  "needed": [
+   "payslip.net_pay",
+   "payslip.pay_period"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Who's on the bench and who's flat out, going by billable versus available time?",
+  "needed": [
+   "timesheet.utilisation_rate",
+   "timesheet.employee_name"
+  ],
+  "also_ok": [],
+  "style": "slang"
+ },
+ {
+  "question": "Show the chargebacks we issued as credit notes, split by which haulier carried the goods.",
+  "needed": [
+   "sales_invoice.credited_amount",
+   "shipment.carrier"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "What is the outstanding balance we owe to each client of ours that we buy from, the ones sending us bills?",
+  "needed": [
+   "supplier.name",
+   "supplier_invoice.unpaid_amount"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "Revenue booked on sales orders, after discounts and before tax, for each account manager.",
+  "needed": [
+   "sales_order.net_amount",
+   "sales_order.salesperson"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "Show sales totals on purchase orders raised by each purchasing officer.",
+  "needed": [
+   "purchase_order.ordered_amount",
+   "purchase_order.buyer"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "What is the total salary cost, including employer taxes and pension, per department?",
+  "needed": [
+   "payslip.total_employment_cost",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "What is the inventory value in units, not money, physically sitting in each warehouse?",
+  "needed": [
+   "inventory.on_hand_qty",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "How much lease cost are we paying on each building?",
+  "needed": [
+   "building.rent_cost",
+   "building.name"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "What is the FTE as a simple count of individual people at each work site?",
+  "needed": [
+   "employee.headcount",
+   "employee.office_location"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "How much wastage, in units destroyed at inspection, does each production line produce?",
+  "needed": [
+   "inspection.scrap_qty",
+   "inspection.production_line"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "How many customers did we capture as new enquiries in each campaign region, before any of them bought?",
+  "needed": [
+   "campaign.leads_generated",
+   "campaign.region"
+  ],
+  "also_ok": [],
+  "style": "wrong_word"
+ },
+ {
+  "question": "Order value per product category, and not the net one: I want it before discounts and tax.",
+  "needed": [
+   "sales_order.gross_amount",
+   "sales_order.product_category"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Invoiced by customer country, but don't show me the gross or the refunds on their own; the figure with refunds already taken off.",
+  "needed": [
+   "sales_invoice.net_invoiced_amount",
+   "customer.country"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Units per item code, not what is physically there, only what isn't already spoken for.",
+  "needed": [
+   "inventory.available_qty",
+   "inventory.item_code"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Pay by grade without overtime, bonus or allowances, just the contractual fixed part.",
+  "needed": [
+   "payslip.base_salary",
+   "employee.grade"
+  ],
+  "also_ok": [
+   [
+    "payslip.avg_salary",
+    "employee.grade"
+   ]
+  ],
+  "style": "negation"
+ },
+ {
+  "question": "By supplier country, not what we ordered and not what arrived, only the value still to come.",
+  "needed": [
+   "purchase_order.open_amount",
+   "supplier.country"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Never mind what was planned or spent; what is left, by campaign objective?",
+  "needed": [
+   "campaign.remaining_budget",
+   "campaign.objective"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Project cost by project type, excluding the baseline plan and excluding what we billed the client.",
+  "needed": [
+   "project.actual_cost",
+   "project.project_type"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Not the time to first reply. How long until the case is actually fixed, per queue?",
+  "needed": [
+   "ticket.resolution_hours",
+   "ticket.support_team"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "For each machine, parts and outside contractors only, leave our own technicians' labour out.",
+  "needed": [
+   "work_order.parts_cost",
+   "work_order.contractor_cost",
+   "work_order.asset_name"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Count the orders per customer segment; I do not want units or money.",
+  "needed": [
+   "sales_order.order_count",
+   "customer.segment"
+  ],
+  "also_ok": [],
+  "style": "negation"
+ },
+ {
+  "question": "Purchase order value by the city where the vendor is based.",
+  "needed": [
+   "supplier.city",
+   "purchase_order.ordered_amount"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "How many staff live in each city?",
+  "needed": [
+   "employee.home_city",
+   "employee.headcount"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Number of orders by the city the buyer is in.",
+  "needed": [
+   "customer.city",
+   "sales_order.order_count"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Units shipped, grouped by the month the customer actually received them.",
+  "needed": [
+   "shipment.delivery_date",
+   "shipment.shipped_quantity"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Open commitment by the month the vendor said it would arrive.",
+  "needed": [
+   "purchase_order.promised_date",
+   "purchase_order.open_amount"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Quantity ordered by the week the buyer wanted it to arrive.",
+  "needed": [
+   "sales_order.requested_delivery_date",
+   "sales_order.quantity_ordered"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Each month, how many different customers opened at least one case, not how many cases.",
+  "needed": [
+   "ticket.contacting_customers",
+   "ticket.created_date"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "How much pension was taken out of staff pay, per department?",
+  "needed": [
+   "payslip.pension_employee",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "The latest re-estimate of full-year spend, not the approved figure, per budget scenario.",
+  "needed": [
+   "budget.forecast_amount",
+   "budget.version"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Work orders counted by the month the job was actually closed, not the month it was planned for.",
+  "needed": [
+   "work_order.completion_date",
+   "work_order.wo_count"
+  ],
+  "also_ok": [],
+  "style": "near_twin"
+ },
+ {
+  "question": "Two things before lunch: net order amount by sales channel, and also headcount by department.",
+  "needed": [
+   "sales_order.net_amount",
+   "sales_order.channel",
+   "employee.headcount",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Per warehouse I need total inventory value and the obsolete part of it; separately, electricity cost for each building.",
+  "needed": [
+   "inventory.stock_value",
+   "inventory.obsolete_value",
+   "inventory.warehouse",
+   "building.electricity_cost",
+   "building.name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "For each project name give planned cost against actual cost; also, ad clicks per campaign name.",
+  "needed": [
+   "project.planned_cost",
+   "project.actual_cost",
+   "project.name",
+   "campaign.clicks",
+   "campaign.name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "impressions and leads per campaign name... oh and leavers by department too",
+  "needed": [
+   "campaign.impressions",
+   "campaign.leads_generated",
+   "campaign.name",
+   "employee.leavers",
+   "employee.department"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Garage bills per registration plate. Separate thing: overdue receivables by customer name.",
+  "needed": [
+   "vehicle.repair_cost",
+   "vehicle.registration",
+   "receivable.overdue_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "HR pack: joiners and leavers by department, and the number of vacancies still unfilled.",
+  "needed": [
+   "employee.joiners",
+   "employee.leavers",
+   "employee.department",
+   "recruitment.open_positions"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Case volume and satisfaction score for each support queue. Also, unrelated, how many quality complaints per complained product.",
+  "needed": [
+   "ticket.ticket_count",
+   "ticket.csat_score",
+   "ticket.support_team",
+   "complaint.complaint_count",
+   "complaint.product_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Punctuality for every vendor, and on another matter the number of stock-outs at each warehouse.",
+  "needed": [
+   "supplier.on_time_pct",
+   "supplier.name",
+   "inventory.stockout_count",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Ops meeting: breakdowns and downtime per plant, then scrap cost per production line.",
+  "needed": [
+   "work_order.breakdown_count",
+   "work_order.downtime_hours",
+   "work_order.plant",
+   "inspection.scrap_cost",
+   "inspection.production_line"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Can I have completions and fees for each course, and while you are at it, overtime hours by payroll cost centre?",
+  "needed": [
+   "enrolment.completion_count",
+   "enrolment.training_cost",
+   "enrolment.course_name",
+   "payslip.overtime_hours",
+   "payslip.cost_center"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Morning. Yesterday was chaos: the sales kickoff overran, the canteen ran out of coffee, someone from finance kept asking about depreciation, and the marketing people want new banners for the trade show. Anyway, in the middle of all that my manager grabbed me and said the thing she actually needs before Thursday is the total of traffic fines for each driver, because one or two names keep coming up. Also the printer on floor three is broken again, but that is not yours to fix.",
+  "needed": [
+   "vehicle.fine_amount",
+   "vehicle_trip.driver_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I know the recruitment team have been hogging you all week with their hiring numbers, and purchasing are still arguing about supplier ratings, so sorry to add to the queue. Our biggest customer phoned, rather upset, because twice in a row we told them we had nothing left. Before the account review with them, please work out how many times we ran out of stock at each warehouse. No need to include order values, delivery dates or anything about the lorries, I have those already.",
+  "needed": [
+   "inventory.stockout_count",
+   "inventory.warehouse"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "There is a board dinner next week and I have been asked to say a few words. The HR director will talk about training, facilities will talk about the new lease, and IT will apologise about the outage as usual. My slot is money coming in, and I do not want to talk about invoices raised or orders won, because those are promises. What I want is the cash that customers have really paid us, broken down by the country the customer is in. Keep it simple, the board is tired.",
+  "needed": [
+   "receivable.collected_amount",
+   "customer.country"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "We had a visitor from the insurer walking around on Tuesday, asking about safety incidents, waste handling, the fire doors and whether our forklift drivers hold valid certificates. Most of that the facilities team can answer. One question they left with me, though, was how long it usually takes us to get a broken machine running again, and they want it for every plant separately. Meanwhile payroll want my timesheet and I still have not booked my holiday for August, typical.",
+  "needed": [
+   "work_order.mttr",
+   "work_order.plant"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Forgive the ramble. Since the reorganisation nobody knows who sits where, the support queue has been renamed twice, two campaigns were paused, and someone ordered four hundred chairs by mistake. The chief executive has had enough and wants names. Specifically, for each person who holds a budget, how far over or under they are against what was approved. She does not care about forecasts or revenue targets this time, and she definitely does not care about the chairs, although perhaps she should.",
+  "needed": [
+   "budget.variance_amount",
+   "budget.owner"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Our fleet lease is up for renewal, the warehouse count was off again, and three people in accounts are on leave, so I am covering things I barely understand. One of them is the monthly client pack. From what I can tell, the important bit is how many chargeable hours we clocked for each client we run projects for; the previous owner of the report also added charts about ticket backlog and defect rates, but nobody reads those and you can leave them out entirely.",
+  "needed": [
+   "timesheet.billable_hours",
+   "project.client_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Production had a bad quarter and everyone is pointing fingers: maintenance blame the operators, operators blame the material, purchasing blame the specification, and sales just want it to go away. I would like to step back from the shouting and look at what it actually cost us once products were out in the field. Could you give me warranty claim cost broken down by the reason the customer complained? Scrap inside the factory and rework hours are a separate discussion for another day.",
+  "needed": [
+   "complaint.warranty_cost",
+   "complaint.complaint_reason"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "The office plants are dying, the parking barrier is stuck, and the new expense system rejects every receipt I upload, so you will understand my mood. On top of that, two department heads complained at lunch that filling a role takes forever around here, while a third said it is perfectly quick if you know what you are doing. I would love to know who is right. Please show the average days to fill a vacancy for each hiring manager, without the offer acceptance figures.",
+  "needed": [
+   "recruitment.time_to_hire",
+   "recruitment.hiring_manager"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "Before I forget, the auditors want the fixed asset list, legal want the lease dates, and someone in marketing wants to know whether the newsletter worked, none of which I am asking you about. My actual problem is that the courier contracts come up for tender next month and I have to walk into that meeting knowing what each carrier has been charging us to get goods to customers. Just the freight cost by carrier, please. Punctuality we measure elsewhere and I have it printed.",
+  "needed": [
+   "shipment.freight_cost",
+   "shipment.carrier"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I have been in this job nine weeks and I am still learning where everything lives; yesterday I spent an hour looking for the stock adjustments and found them under something else entirely. My mentor suggested I start with a simple people question while the finance close occupies everyone senior. So here goes: do night or rotating staff go sick more than day staff? In other words, I would like absence days split by working pattern. Ignore annual leave, that is planned and not what worries her.",
+  "needed": [
+   "employee.absence_days",
+   "employee.work_pattern"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "headcount",
+  "needed": [
+   "employee.headcount"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "EBITDA?",
+  "needed": [
+   "ledger.ebitda"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "current DSO",
+  "needed": [
+   "receivable.dso"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "capex",
+  "needed": [
+   "ledger.capital_expenditure"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "MTBF",
+  "needed": [
+   "work_order.mtbf"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "PPV",
+  "needed": [
+   "purchase_order.price_variance"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "fleet size",
+  "needed": [
+   "vehicle.vehicle_count"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "stock turns",
+  "needed": [
+   "inventory.turnover_ratio"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "carbon footprint",
+  "needed": [
+   "vehicle.co2_emissions"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "opex",
+  "needed": [
+   "ledger.operating_expense"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "What is our share price today compared with a year ago?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "How many visitors did our website get last week, and what was the bounce rate?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "What share of the whole market do we hold compared with five years ago?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "How happy are our employees according to the latest engagement survey?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "What are competitors charging for products like ours?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "How much interest rate are we paying on our bank loans, and when do they mature?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "How many kWh did each electric van take from the chargers?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "What are the CO2 emissions of our suppliers' factories?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "What exchange rate did the bank give us for dollars yesterday?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "How many followers did we gain on social media?",
+  "needed": [],
+  "also_ok": [],
+  "style": "nothing_fits"
+ },
+ {
+  "question": "Is there one seller on our team who keeps handing out far more money off than the rest?",
+  "needed": [
+   "sales_order.discount_amount",
+   "sales_order.salesperson"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 1
+ },
+ {
+  "question": "Depending on the sort of vendor and the nation where it is registered, how many days pass between us placing a request and the boxes showing up?",
+  "needed": [
+   "supplier.lead_time_days",
+   "supplier.country",
+   "supplier.category"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 10
+ },
+ {
+  "question": "Are people at certain levels of the reward ladder quitting proportionally more often?",
+  "needed": [
+   "employee.attrition_rate",
+   "employee.grade"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 16
+ },
+ {
+  "question": "Where did the promo cash truly go: print, online, events and so on?",
+  "needed": [
+   "campaign.actual_spend",
+   "campaign.channel"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 31
+ },
+ {
+  "question": "Name the machines that have sat out of action the longest.",
+  "needed": [
+   "work_order.downtime_hours",
+   "work_order.asset_name"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 38
+ },
+ {
+  "question": "What fraction of each invoiced pound survives once product cost is removed, grouped by the buyer's line of work?",
+  "needed": [
+   "sales_invoice.margin_pct",
+   "customer.industry"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 55
+ },
+ {
+  "question": "List every debtor with the sum they have yet to hand over.",
+  "needed": [
+   "receivable.outstanding_amount",
+   "customer.name"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 85
+ },
+ {
+  "question": "Rank those behind the wheel by kilometres covered.",
+  "needed": [
+   "vehicle_trip.distance_km",
+   "vehicle_trip.driver_name"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 107
+ },
+ {
+  "question": "Among the places where our staff are based, do some lose a bigger share of their people than others?",
+  "needed": [
+   "employee.attrition_rate",
+   "employee.office_location"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 127
+ },
+ {
+  "question": "For each accounting period in turn, what were we left with once every cost and levy was gone?",
+  "needed": [
+   "ledger.net_profit",
+   "ledger.fiscal_period"
+  ],
+  "also_ok": [],
+  "style": "reworded",
+  "same_as": 141
+ }
+]

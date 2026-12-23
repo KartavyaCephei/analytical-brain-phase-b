@@ -1,0 +1,1605 @@
+[
+ {
+  "question": "how many patients?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "pat.unique_patients"
+   ],
+   [
+    "adm.admission_count"
+   ],
+   [
+    "opd.visit_count"
+   ],
+   [
+    "ed.ed_attendances"
+   ],
+   [
+    "pat.registrations"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "waiting time",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "opd.avg_clinic_wait_min"
+   ],
+   [
+    "appt.rtt_wait_wks"
+   ],
+   [
+    "adm.admit_wait_days"
+   ],
+   [
+    "img.scan_wait_days"
+   ],
+   [
+    "ed.triage_wait_min"
+   ],
+   [
+    "appt.lead_time_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "cancelations?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "appt.cancelled_appts"
+   ],
+   [
+    "surg.cancelled_ops"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "turnaround time",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "lab.lab_tat_hrs"
+   ],
+   [
+    "img.report_tat_hrs"
+   ],
+   [
+    "pharm.disp_tat_min"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "utilisation",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "surg.theatre_util_pct"
+   ],
+   [
+    "img.scanner_util_pct"
+   ],
+   [
+    "appt.slot_fill_rate"
+   ],
+   [
+    "bed.occupancy_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how much money came in?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bill.collections"
+   ],
+   [
+    "claim.payer_paid_amt"
+   ],
+   [
+    "bill.net_revenue"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "total revenue",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bill.gross_charges"
+   ],
+   [
+    "bill.net_revenue"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "what are we owed?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.claim_ar_amt"
+   ],
+   [
+    "bill.outstanding_bal"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "write offs",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.writeoff_amt"
+   ],
+   [
+    "bill.bad_debt"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "our total spend",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "org.opex"
+   ],
+   [
+    "pharm.drug_spend"
+   ],
+   [
+    "proc.invoiced_spend"
+   ],
+   [
+    "proc.po_value"
+   ],
+   [
+    "rota.agency_spend"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many infections?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "safety.hai_count"
+   ],
+   [
+    "surg.ssi_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "lead time",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "appt.lead_time_days"
+   ],
+   [
+    "proc.lead_time_supp"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "complaince figures",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.training_pct"
+   ],
+   [
+    "safety.hand_hygiene_pct"
+   ],
+   [
+    "equip.ppm_compliance"
+   ],
+   [
+    "proc.contract_compliance"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many rejections",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.denied_count"
+   ],
+   [
+    "lab.rejected_samples"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "invoice total",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bill.gross_charges"
+   ],
+   [
+    "proc.invoiced_spend"
+   ],
+   [
+    "bill.invoice_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "staff hours",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "rota.worked_hrs"
+   ],
+   [
+    "rota.rostered_hrs"
+   ],
+   [
+    "rota.overtime_hrs"
+   ],
+   [
+    "rota.agency_hrs"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "are we short staffed?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "rota.unfilled_shifts"
+   ],
+   [
+    "hr.vacancy_count"
+   ],
+   [
+    "rota.nurse_pt_ratio"
+   ],
+   [
+    "hr.sickness_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many errors?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "pharm.med_errors"
+   ],
+   [
+    "safety.incident_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "bed numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bed.available_beds"
+   ],
+   [
+    "bed.blocked_beds"
+   ],
+   [
+    "bed.occupancy_pct"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "delays",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bed.dtoc_days"
+   ],
+   [
+    "ed.handover_delay_min"
+   ],
+   [
+    "opd.avg_clinic_wait_min"
+   ],
+   [
+    "appt.rtt_wait_wks"
+   ],
+   [
+    "img.scan_wait_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many visits?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "opd.visit_count"
+   ],
+   [
+    "ed.ed_attendances"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "emergancy numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ed.ed_attendances"
+   ],
+   [
+    "adm.emergency_admissions"
+   ],
+   [
+    "ed.ambulance_arrivals"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "ICU activity",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "icu.icu_admissions"
+   ],
+   [
+    "icu.ventilator_days"
+   ],
+   [
+    "icu.icu_los_days"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "pateint feedback",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "fb.survey_count"
+   ],
+   [
+    "fb.avg_rating"
+   ],
+   [
+    "fb.nps_score"
+   ],
+   [
+    "fb.fft_positive_pct"
+   ],
+   [
+    "fb.complaint_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "insurance money?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.claimed_amt"
+   ],
+   [
+    "claim.approved_amt"
+   ],
+   [
+    "claim.payer_paid_amt"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "beds blocked?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bed.dtoc_days"
+   ],
+   [
+    "bed.blocked_beds"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how busy are we?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.admission_count"
+   ],
+   [
+    "opd.visit_count"
+   ],
+   [
+    "ed.ed_attendances"
+   ],
+   [
+    "bed.occupancy_pct"
+   ],
+   [
+    "surg.procedure_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "patient saftey numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "safety.incident_count"
+   ],
+   [
+    "safety.falls_count"
+   ],
+   [
+    "safety.pressure_ulcers"
+   ],
+   [
+    "safety.hai_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "theatre figures",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "surg.procedure_count"
+   ],
+   [
+    "surg.theatre_util_pct"
+   ],
+   [
+    "surg.cancelled_ops"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how much medicine?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "pharm.dispensed_qty"
+   ],
+   [
+    "pharm.drug_spend"
+   ],
+   [
+    "pharm.rx_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "response times",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "fb.complaint_close_days"
+   ],
+   [
+    "ed.triage_wait_min"
+   ],
+   [
+    "lab.lab_tat_hrs"
+   ],
+   [
+    "img.report_tat_hrs"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "new patients",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "pat.registrations"
+   ],
+   [
+    "opd.new_patient_visits"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "how many appointments?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "appt.booked_count"
+   ],
+   [
+    "opd.visit_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "approvals?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.approved_amt"
+   ],
+   [
+    "claim.preauth_count"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "our turnover",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "hr.turnover_rate"
+   ],
+   [
+    "bill.net_revenue"
+   ],
+   [
+    "bill.gross_charges"
+   ]
+  ],
+  "style": "vague_short"
+ },
+ {
+  "question": "admissions by consultent",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.admission_count",
+    "adm.admitting_consultant"
+   ],
+   [
+    "adm.admission_count",
+    "adm.discharging_consultant"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "in-hospital deaths by consultant",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.inpatient_deaths",
+    "adm.admitting_consultant"
+   ],
+   [
+    "adm.inpatient_deaths",
+    "adm.discharging_consultant"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "lab turnaround by date",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "lab.lab_tat_hrs",
+    "lab.sample_collected_at"
+   ],
+   [
+    "lab.lab_tat_hrs",
+    "lab.result_date"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "monthly approved claim amount",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "claim.approved_amt",
+    "claim.submission_date"
+   ],
+   [
+    "claim.approved_amt",
+    "claim.adjudication_date"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "ALOS by specialty",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.alos_days",
+    "adm.admitting_specialty"
+   ],
+   [
+    "adm.alos_days",
+    "bed.ward_specialty"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "outpatient waiting",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "opd.avg_clinic_wait_min"
+   ],
+   [
+    "appt.rtt_wait_wks"
+   ],
+   [
+    "appt.lead_time_days"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "imaging delays by modality",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "img.scan_wait_days",
+    "img.modality"
+   ],
+   [
+    "img.report_tat_hrs",
+    "img.modality"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "A&E waits this month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "ed.triage_wait_min",
+    "ed.arrival_time"
+   ],
+   [
+    "ed.ed_los_min",
+    "ed.arrival_time"
+   ],
+   [
+    "ed.four_hour_pct",
+    "ed.arrival_time"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "purchasing spend by supplier",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "proc.po_value",
+    "proc.supplier_name"
+   ],
+   [
+    "proc.invoiced_spend",
+    "proc.supplier_name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "spend by department",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "org.opex",
+    "org.department"
+   ],
+   [
+    "proc.po_value",
+    "proc.requisition_dept"
+   ],
+   [
+    "proc.invoiced_spend",
+    "proc.requisition_dept"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "complaint performance by department",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "fb.complaint_count",
+    "fb.feedback_area"
+   ],
+   [
+    "fb.complaint_close_days",
+    "fb.feedback_area"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "extra nursing hours by ward",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "rota.overtime_hrs",
+    "rota.roster_unit",
+    "rota.job_role"
+   ],
+   [
+    "rota.agency_hrs",
+    "rota.roster_unit",
+    "rota.job_role"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "Fracture clinic numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "opd.visit_count",
+    "opd.clinic_name"
+   ],
+   [
+    "opd.new_patient_visits",
+    "opd.clinic_name"
+   ],
+   [
+    "opd.follow_up_ratio",
+    "opd.clinic_name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "activity by hospital site",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.admission_count",
+    "org.site_name"
+   ],
+   [
+    "opd.visit_count",
+    "org.site_name"
+   ],
+   [
+    "ed.ed_attendances",
+    "org.site_name"
+   ],
+   [
+    "surg.procedure_count",
+    "org.site_name"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "payments by month",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "bill.collections",
+    "bill.payment_date"
+   ],
+   [
+    "claim.payer_paid_amt",
+    "claim.claim_paid_date"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "orthopeadic waiting list",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "adm.admit_wait_days",
+    "adm.admitting_specialty"
+   ],
+   [
+    "appt.rtt_wait_wks",
+    "opd.visit_specialty"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "cancellations by reason",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "appt.cancelled_appts",
+    "appt.cancel_reason"
+   ],
+   [
+    "surg.cancelled_ops",
+    "surg.op_cancel_reason"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "errors by ward",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [
+   [
+    "pharm.med_errors",
+    "bed.ward_name"
+   ],
+   [
+    "safety.incident_count",
+    "safety.incident_location"
+   ]
+  ],
+  "style": "half_clear"
+ },
+ {
+  "question": "no-shows",
+  "expected": "answer",
+  "needed": [
+   "appt.dna_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "how many vacancies?",
+  "expected": "answer",
+  "needed": [
+   "hr.vacancy_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "staff turnover",
+  "expected": "answer",
+  "needed": [
+   "hr.turnover_rate"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "bed occupancy",
+  "expected": "answer",
+  "needed": [
+   "bed.occupancy_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "births last year",
+  "expected": "answer",
+  "needed": [
+   "mat.births",
+   "mat.birth_date"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "C-secton rate",
+  "expected": "answer",
+  "needed": [
+   "mat.caesarean_rate"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "unreported scans",
+  "expected": "answer",
+  "needed": [
+   "img.unreported_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "expired medicines cost",
+  "expected": "answer",
+  "needed": [
+   "pharm.expired_stock_val"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "drug stockouts",
+  "expected": "answer",
+  "needed": [
+   "pharm.stockout_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "claim denial rate",
+  "expected": "answer",
+  "needed": [
+   "claim.denial_rate"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "ambulance handover delay",
+  "expected": "answer",
+  "needed": [
+   "ed.handover_delay_min"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "theatre utilisation",
+  "expected": "answer",
+  "needed": [
+   "surg.theatre_util_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "hand hygeine score",
+  "expected": "answer",
+  "needed": [
+   "safety.hand_hygiene_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "ventilator days",
+  "expected": "answer",
+  "needed": [
+   "icu.ventilator_days"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "open beds",
+  "expected": "answer",
+  "needed": [
+   "bed.available_beds"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "overtime hours",
+  "expected": "answer",
+  "needed": [
+   "rota.overtime_hrs"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "how many complaints?",
+  "expected": "answer",
+  "needed": [
+   "fb.complaint_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "pressure sores",
+  "expected": "answer",
+  "needed": [
+   "safety.pressure_ulcers"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "agency costs",
+  "expected": "answer",
+  "needed": [
+   "rota.agency_spend"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "patient debt",
+  "expected": "answer",
+  "needed": [
+   "bill.outstanding_bal"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "short_clear"
+ },
+ {
+  "question": "how many people gave up and went home before a nurse or doctor looked at them in A&E?",
+  "expected": "answer",
+  "needed": [
+   "ed.lwbs_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how long do paramedics hang around before we take the person off their hands?",
+  "expected": "answer",
+  "needed": [
+   "ed.handover_delay_min"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "of the people we send home, what share turn up as inpatients again within a month?",
+  "expected": "answer",
+  "needed": [
+   "adm.readmit_30d_rate"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how much time is wasted on folks still here even though the doctors say they can leave?",
+  "expected": "answer",
+  "needed": [
+   "bed.dtoc_days"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how many people are parked on the wrong sort of ward right now?",
+  "expected": "answer",
+  "needed": [
+   "bed.outliers_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how much money in pills did we chuck in the bin becuase they went past their date?",
+  "expected": "answer",
+  "needed": [
+   "pharm.expired_stock_val"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how often did the shelf run completely empty of a tablet we needed?",
+  "expected": "answer",
+  "needed": [
+   "pharm.stockout_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how many times did someone have to go back under the knife when it wasn't planned?",
+  "expected": "answer",
+  "needed": [
+   "surg.return_to_theatre"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how long is the surgeon actually cutting for, typically?",
+  "expected": "answer",
+  "needed": [
+   "surg.avg_op_minutes"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how often do the labs phone a doctor because a result is scary?",
+  "expected": "answer",
+  "needed": [
+   "lab.critical_results"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how many blood tubes did we have to throw out as unuseable?",
+  "expected": "answer",
+  "needed": [
+   "lab.rejected_samples"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how mnay x-rays and the like are still sitting without anyone writing them up?",
+  "expected": "answer",
+  "needed": [
+   "img.unreported_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "what fraction of our consultations happen without the person coming in?",
+  "expected": "answer",
+  "needed": [
+   "opd.tele_visit_pct"
+  ],
+  "also_ok": [
+   [
+    "opd.visit_count",
+    "opd.consult_mode"
+   ]
+  ],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "after seeing someone once, how often do they keep coming back compared with fresh ones?",
+  "expected": "answer",
+  "needed": [
+   "opd.follow_up_ratio"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how long untill an insurer actually coughs up?",
+  "expected": "answer",
+  "needed": [
+   "claim.days_to_pay"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "what portion of insurance bills get paid straight off with no chasing or resending?",
+  "expected": "answer",
+  "needed": [
+   "claim.first_pass_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how much did we knock off people's bills as a goodwill gesture?",
+  "expected": "answer",
+  "needed": [
+   "bill.discount_amt"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how much did we hand back to people after they'd already paid?",
+  "expected": "answer",
+  "needed": [
+   "bill.refund_amt"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "what proportion of our people quit or left over the year?",
+  "expected": "answer",
+  "needed": [
+   "hr.turnover_rate"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how long does it take from putting out a job ad to the new persn starting?",
+  "expected": "answer",
+  "needed": [
+   "hr.time_to_hire"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how often do the firms we buy from bring everything we asked for when they promised?",
+  "expected": "answer",
+  "needed": [
+   "proc.otif_pct"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "how many women bled heavily after giving birth?",
+  "expected": "answer",
+  "needed": [
+   "mat.pph_count"
+  ],
+  "also_ok": [],
+  "meanings": [],
+  "style": "everyday_hard"
+ },
+ {
+  "question": "what do we pay nurses on average?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many staff were hurt at work this year?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how happy are our employees?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how long do ambulances take to reach a 999 caller?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how much do we make from the car park?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many flu jabs did we give?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many patients are enrolled in clinical trials?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many units of blood are left in the blood bank?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many meals did the kitchen serve yesterday?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "are we over or under budget this month?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "what is our electricty bill?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many malpractice lawsuits are open?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how much did charity donatons raise?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "what is the five year cancer survival rate?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how many organ transplants were refused by families?",
+  "expected": "not_available",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "not_in_data"
+ },
+ {
+  "question": "how are we doing?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "any problems?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "give me the numbers",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "what changed since last month?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "is it getting worse?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "show me a sumary for the board",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "what should I be worried about?",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "compare the hospitals",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "whats the trend",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ },
+ {
+  "question": "can you chek performance",
+  "expected": "ask",
+  "needed": [],
+  "also_ok": [],
+  "meanings": [],
+  "style": "too_vague"
+ }
+]

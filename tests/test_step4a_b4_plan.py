@@ -459,14 +459,14 @@ def _tool_map(app_conn, world, role, live=None) -> dict:
     return {t.name: t for t in tools}
 
 
-def test_make_tools_gives_exactly_three_tools_with_pinned_args(app_conn, fx, pb_db):
+def test_make_tools_gives_exactly_four_tools_with_pinned_args(app_conn, fx, pb_db):
     world = _world(fx, pb_db, "policy")
     tools = _tool_map(app_conn, world, w4.ALL_ROWS_ROLE[fx.name])
-    assert set(tools) == set(THREE)
+    assert set(tools) == set(THREE) | {"get_area_members"}
     args = {n: set(t.input_schema.get("properties", {})) for n, t in tools.items()}
     assert args == {"get_metric": {"member_id"},
                     "get_dimension_values": {"dimension_id", "search_term"},
-                    "search_catalog": {"text"}}
+                    "search_catalog": {"text"}, "get_area_members": {"areas"}}
     assert all(callable(t.handler) and t.description for t in tools.values())
 
 

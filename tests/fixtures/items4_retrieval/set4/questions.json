@@ -1,0 +1,1557 @@
+[
+ {
+  "question": "Show bookings by booking channel for last month",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.channel"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What was room revenue by hotel this year?",
+  "needed": [
+   "stays.room_revenue",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show covers by outlet for last week",
+  "needed": [
+   "fnb.covers",
+   "fnb.outlet"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Food rating by traveller type this year",
+  "needed": [
+   "reviews.food_score",
+   "reviews.traveller_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How many events did we hold by event type last quarter?",
+  "needed": [
+   "events.event_count",
+   "events.event_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Occupancy percentage by region for March",
+  "needed": [
+   "stays.occupancy_pct",
+   "property.region"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Total labour cost by department this month",
+  "needed": [
+   "staff.labour_cost",
+   "staff.department"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Rooms cleaned per room attendant yesterday",
+  "needed": [
+   "hk.rooms_cleaned",
+   "hk.attendant"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Purchase spend by supplier for the past six months",
+  "needed": [
+   "proc.po_value",
+   "proc.supplier"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "What is the cancellation rate by market segment?",
+  "needed": [
+   "bookings.cancel_rate",
+   "bookings.segment"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Discounts given by meal period in April",
+  "needed": [
+   "fnb.discount_amt",
+   "fnb.meal_period"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Guests departing on each day next week",
+  "needed": [
+   "stays.guest_count",
+   "stays.checkout_date"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Number of reviews by review site this year",
+  "needed": [
+   "reviews.review_count",
+   "reviews.platform"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "ADR by room type for the summer",
+  "needed": [
+   "stays.adr",
+   "stays.room_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "On-time delivery percentage by vendor city last quarter",
+  "needed": [
+   "proc.on_time_pct",
+   "proc.supplier_city"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Failed inspections by task type this week",
+  "needed": [
+   "hk.inspect_fail",
+   "hk.task_type"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Tips by server for last Saturday",
+  "needed": [
+   "fnb.tips",
+   "fnb.server_name"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Attendees by function room this year",
+  "needed": [
+   "events.attendees",
+   "events.hall"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Show cancellation fees collected by rate plan",
+  "needed": [
+   "bookings.cxl_fee",
+   "bookings.rate_plan"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "Stock on hand by ingredient as of today",
+  "needed": [
+   "proc.stock_value",
+   "proc.ingredient"
+  ],
+  "also_ok": [],
+  "style": "plain"
+ },
+ {
+  "question": "How full were we over the long weekend?",
+  "needed": [
+   "stays.occupancy_pct"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What did the bar take on Friday night?",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.outlet"
+  ],
+  "also_ok": [
+   [
+    "fnb.net_sales",
+    "fnb.outlet",
+    "fnb.meal_period"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Are people booking further ahead than they used to?",
+  "needed": [
+   "bookings.avg_lead_days"
+  ],
+  "also_ok": [
+   [
+    "bookings.avg_lead_days",
+    "bookings.booked_date"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Who's been racking up the most overtime lately?",
+  "needed": [
+   "staff.ot_hrs",
+   "staff.employee_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which dishes are flying out of the kitchen?",
+  "needed": [
+   "fnb.items_sold",
+   "fnb.menu_item"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much money did we lose to people just not turning up?",
+  "needed": [
+   "bookings.booked_value",
+   "bookings.status"
+  ],
+  "also_ok": [
+   [
+    "bookings.booked_value",
+    "bookings.no_show_count"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Where are our guests coming from these days?",
+  "needed": [
+   "stays.guest_count",
+   "bookings.guest_city"
+  ],
+  "also_ok": [
+   [
+    "bookings.booking_count",
+    "bookings.guest_city"
+   ],
+   [
+    "stays.guest_count",
+    "bookings.guest_country"
+   ],
+   [
+    "bookings.booking_count",
+    "bookings.guest_country"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which hotel is getting hammered online?",
+  "needed": [
+   "reviews.avg_rating",
+   "property.hotel_name"
+  ],
+  "also_ok": [
+   [
+    "reviews.sentiment",
+    "reviews.review_count",
+    "property.hotel_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Are we actually replying to people who leave comments?",
+  "needed": [
+   "reviews.response_rate"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much are we giving away for free at the tables?",
+  "needed": [
+   "fnb.comp_amt"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Do the places with a pool fill up better than the ones without?",
+  "needed": [
+   "stays.occupancy_pct",
+   "property.has_pool"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Give me the number of people we fed on Sunday",
+  "needed": [
+   "fnb.covers"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many weddings have we got lined up in June?",
+  "needed": [
+   "events.event_count",
+   "events.event_type"
+  ],
+  "also_ok": [
+   [
+    "events.event_count",
+    "events.event_type",
+    "events.event_date"
+   ],
+   [
+    "events.event_count",
+    "events.event_type",
+    "events.event_status"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which suppliers keep turning up late?",
+  "needed": [
+   "proc.on_time_pct",
+   "proc.supplier"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How much food are we chucking in the bin at each site?",
+  "needed": [
+   "proc.waste_value",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are the housekeepers getting quicker at doing rooms?",
+  "needed": [
+   "hk.avg_clean_min"
+  ],
+  "also_ok": [
+   [
+    "hk.avg_clean_min",
+    "hk.task_date"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "What are people spending per head at lunch?",
+  "needed": [
+   "fnb.spend_per_cover",
+   "fnb.meal_period"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Did the online travel agents send us much business last month?",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.channel"
+  ],
+  "also_ok": [
+   [
+    "bookings.booked_value",
+    "bookings.channel"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How long do folks usually stick around?",
+  "needed": [
+   "stays.avg_los"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many of the enquiries for functions actually turn into something?",
+  "needed": [
+   "events.conversion_rate"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What's still broken and waiting to be fixed, hotel by hotel?",
+  "needed": [
+   "hk.open_issues",
+   "property.hotel_name"
+  ],
+  "also_ok": [
+   [
+    "hk.open_issues",
+    "hk.issue_type",
+    "property.hotel_name"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which shifts do people skip the most?",
+  "needed": [
+   "staff.absence_count",
+   "staff.shift_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "How many people have we lost this year, as a percentage?",
+  "needed": [
+   "staff.attrition_rate"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What did we order from the veg and meat people this week, in money?",
+  "needed": [
+   "proc.po_value",
+   "proc.ingredient_group"
+  ],
+  "also_ok": [
+   [
+    "proc.po_value",
+    "proc.supplier",
+    "proc.ingredient_group"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How are we doing per available room compared with last year?",
+  "needed": [
+   "stays.revpar"
+  ],
+  "also_ok": [
+   [
+    "stays.revpar",
+    "stays.night_date"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which table waiters are bringing in the biggest bills on average?",
+  "needed": [
+   "fnb.avg_check",
+   "fnb.server_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Have complaints about dirty rooms gone up?",
+  "needed": [
+   "reviews.clean_score"
+  ],
+  "also_ok": [
+   [
+    "reviews.clean_score",
+    "reviews.posted_date"
+   ],
+   [
+    "reviews.sentiment",
+    "reviews.review_count",
+    "reviews.posted_date"
+   ],
+   [
+    "reviews.sentiment",
+    "reviews.review_count"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How much business is on the books for next month's arrivals?",
+  "needed": [
+   "bookings.booked_value",
+   "bookings.arrival_date"
+  ],
+  "also_ok": [
+   [
+    "bookings.rooms_booked",
+    "bookings.arrival_date"
+   ],
+   [
+    "bookings.booking_count",
+    "bookings.arrival_date"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "What's in the storeroom right now, rupee-wise, at each property?",
+  "needed": [
+   "proc.stock_value",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Did we put enough people on the rota for the Christmas week?",
+  "needed": [
+   "staff.hours_sched"
+  ],
+  "also_ok": [
+   [
+    "staff.hours_sched",
+    "staff.shift_date"
+   ],
+   [
+    "staff.hours_sched",
+    "staff.hours_worked",
+    "staff.shift_date"
+   ],
+   [
+    "staff.hours_sched",
+    "staff.hours_worked"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Which teams have taken on the most new joiners since April?",
+  "needed": [
+   "staff.headcount",
+   "staff.department",
+   "staff.hire_date"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which tables bring in the most money?",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.table_no"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What time of night do most bills actually get settled?",
+  "needed": [
+   "fnb.check_count",
+   "fnb.closed_at"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Why do things keep getting knocked off the bills?",
+  "needed": [
+   "fnb.void_reason"
+  ],
+  "also_ok": [
+   [
+    "fnb.void_reason",
+    "fnb.void_amt"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How's the banquet side doing money-wise this quarter?",
+  "needed": [
+   "events.event_revenue"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Are the regulars still coming back?",
+  "needed": [
+   "stays.guest_count",
+   "stays.repeat_flag"
+  ],
+  "also_ok": [
+   [
+    "stays.occupied_nights",
+    "stays.repeat_flag"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "How many cancellations came in this week?",
+  "needed": [
+   "bookings.cancelled_count",
+   "bookings.cancel_date"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which floor manager or GM runs the best rated place?",
+  "needed": [
+   "reviews.avg_rating",
+   "property.gm_name"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "What's the split between cash and cards at the restaurants?",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.payment_method"
+  ],
+  "also_ok": [
+   [
+    "fnb.check_count",
+    "fnb.payment_method"
+   ]
+  ],
+  "style": "everyday"
+ },
+ {
+  "question": "Is head office's premium lot really charging more per night than the budget ones?",
+  "needed": [
+   "stays.adr",
+   "property.tier"
+  ],
+  "also_ok": [],
+  "style": "everyday"
+ },
+ {
+  "question": "Which fare bundle do customers pick most often?",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.rate_plan"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How much did patrons leave as a thank-you for the crew?",
+  "needed": [
+   "fnb.tips"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What is our bleed from produce going rotten?",
+  "needed": [
+   "proc.waste_value",
+   "proc.ingredient_group"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which storey fills up the least?",
+  "needed": [
+   "stays.occupancy_pct",
+   "stays.floor"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What earnings did the lodging side bring in last month?",
+  "needed": [
+   "stays.room_revenue"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How many chambers did the team scrub after guests left yesterday?",
+  "needed": [
+   "hk.rooms_cleaned",
+   "hk.task_type"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How often did travellers ghost us?",
+  "needed": [
+   "bookings.no_show_count"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which pub or eatery is pulling the most money?",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.outlet"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How punctual are our wholesalers?",
+  "needed": [
+   "proc.on_time_pct"
+  ],
+  "also_ok": [
+   [
+    "proc.on_time_pct",
+    "proc.supplier"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "Which gala or ceremony kind earns us the most?",
+  "needed": [
+   "events.event_revenue",
+   "events.event_type"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How far in advance do corporate clients usually reserve?",
+  "needed": [
+   "bookings.avg_lead_days",
+   "bookings.segment"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What markdowns did the eateries hand out this month?",
+  "needed": [
+   "fnb.discount_amt"
+  ],
+  "also_ok": [
+   [
+    "fnb.discount_amt",
+    "fnb.outlet"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "How long does each chambermaid need to tidy a unit?",
+  "needed": [
+   "hk.avg_clean_min",
+   "hk.attendant"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What fraction of our beds lie empty in each city?",
+  "needed": [
+   "stays.occupancy_pct",
+   "property.city"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How big is the workforce at each site?",
+  "needed": [
+   "staff.headcount",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "What praise or grumbles are coming in, positive versus negative?",
+  "needed": [
+   "reviews.sentiment",
+   "reviews.review_count"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which gizmos in the bedrooms keep breaking down?",
+  "needed": [
+   "hk.issue_type",
+   "hk.open_issues"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "Which dining slot is busiest by number of mouths fed?",
+  "needed": [
+   "fnb.covers",
+   "fnb.meal_period"
+  ],
+  "also_ok": [],
+  "style": "different_word"
+ },
+ {
+  "question": "How much did we fork out to vendors for groceries in May?",
+  "needed": [
+   "proc.po_value"
+  ],
+  "also_ok": [
+   [
+    "proc.po_value",
+    "proc.supplier"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "Which nationalities' home towns send the most reservations?",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.guest_city"
+  ],
+  "also_ok": [
+   [
+    "bookings.booking_count",
+    "bookings.guest_country"
+   ]
+  ],
+  "style": "different_word"
+ },
+ {
+  "question": "Whats the ocupancy for each hotell last month",
+  "needed": [
+   "stays.occupancy_pct",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Show me cancelations by booking chanel",
+  "needed": [
+   "bookings.cancelled_count",
+   "bookings.channel"
+  ],
+  "also_ok": [
+   [
+    "bookings.cancel_rate",
+    "bookings.channel"
+   ]
+  ],
+  "style": "typos"
+ },
+ {
+  "question": "how mcuh did each restarant make from room servise",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.outlet",
+   "fnb.order_type"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "wat are we paying agancy staff in waegs",
+  "needed": [
+   "staff.labour_cost",
+   "staff.contract_type"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Avrage rating by reveiw site",
+  "needed": [
+   "reviews.avg_rating",
+   "reviews.platform"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Which suplier had the most wastge",
+  "needed": [
+   "proc.waste_value",
+   "proc.supplier"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "evnt revenu by event staus for 2025",
+  "needed": [
+   "events.event_revenue",
+   "events.event_status"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Numbr of rooms bookd by rate pln",
+  "needed": [
+   "bookings.rooms_booked",
+   "bookings.rate_plan"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "revpar by regoin this qarter",
+  "needed": [
+   "stays.revpar",
+   "property.region"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "most orderd dishes in each menu categry",
+  "needed": [
+   "fnb.items_sold",
+   "fnb.menu_item",
+   "fnb.menu_category"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "How many no shows did we hav by segmant",
+  "needed": [
+   "bookings.no_show_count",
+   "bookings.segment"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "overtme hours by job rol last month",
+  "needed": [
+   "staff.ot_hrs",
+   "staff.job_role"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "Lenght of stay by guest contry",
+  "needed": [
+   "stays.avg_los",
+   "bookings.guest_country"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "gros sales by meal peroid yesterday",
+  "needed": [
+   "fnb.gross_sales",
+   "fnb.meal_period"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "wastge by ingrediant last qarter",
+  "needed": [
+   "proc.waste_value",
+   "proc.ingredient"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "inspecton failures by room atendant",
+  "needed": [
+   "hk.inspect_fail",
+   "hk.attendant"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "booked valeu by loyality tier",
+  "needed": [
+   "bookings.booked_value",
+   "bookings.loyalty_level"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "cleanlines score for each propety",
+  "needed": [
+   "reviews.clean_score",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "attendes vs garanteed pax per clint",
+  "needed": [
+   "events.attendees",
+   "events.guaranteed_pax",
+   "events.client_company"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "absences by shfit and departmant",
+  "needed": [
+   "staff.absence_count",
+   "staff.shift_name",
+   "staff.department"
+  ],
+  "also_ok": [],
+  "style": "typos"
+ },
+ {
+  "question": "For each region and booking channel, show bookings and cancellation rate",
+  "needed": [
+   "property.region",
+   "bookings.channel",
+   "bookings.booking_count",
+   "bookings.cancel_rate"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Compare occupancy, ADR and RevPAR for every hotel last quarter",
+  "needed": [
+   "stays.occupancy_pct",
+   "stays.adr",
+   "stays.revpar",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Net sales, covers and average check by outlet and meal period",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.covers",
+   "fnb.avg_check",
+   "fnb.outlet",
+   "fnb.meal_period"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Put room revenue next to restaurant sales and event income for each property",
+  "needed": [
+   "stays.room_revenue",
+   "fnb.net_sales",
+   "events.event_revenue",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Scheduled versus worked hours and overtime by department",
+  "needed": [
+   "staff.hours_sched",
+   "staff.hours_worked",
+   "staff.ot_hrs",
+   "staff.department"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "For every supplier give me spend, on-time delivery share and their city",
+  "needed": [
+   "proc.po_value",
+   "proc.on_time_pct",
+   "proc.supplier",
+   "proc.supplier_city"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "I want rating, cleanliness and reply rate side by side per hotel",
+  "needed": [
+   "reviews.avg_rating",
+   "reviews.clean_score",
+   "reviews.response_rate",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Events held, attendees and billing by hall",
+  "needed": [
+   "events.event_count",
+   "events.attendees",
+   "events.event_revenue",
+   "events.hall"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Which attendants clean fastest and fail fewest inspections, and how many rooms each?",
+  "needed": [
+   "hk.attendant",
+   "hk.avg_clean_min",
+   "hk.inspect_fail",
+   "hk.rooms_cleaned"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Discounts, comps and voids for each server",
+  "needed": [
+   "fnb.discount_amt",
+   "fnb.comp_amt",
+   "fnb.void_amt",
+   "fnb.server_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Labour cost against room revenue and occupancy, month on month, by hotel",
+  "needed": [
+   "staff.labour_cost",
+   "stays.room_revenue",
+   "stays.occupancy_pct",
+   "property.hotel_name"
+  ],
+  "also_ok": [
+   [
+    "staff.labour_cost",
+    "stays.room_revenue",
+    "stays.occupancy_pct",
+    "property.hotel_name",
+    "stays.night_date"
+   ],
+   [
+    "staff.labour_cost",
+    "stays.room_revenue",
+    "stays.occupancy_pct",
+    "property.hotel_name",
+    "staff.shift_date"
+   ]
+  ],
+  "style": "many_parts"
+ },
+ {
+  "question": "Room nights and room revenue split by booked room type versus the room they got",
+  "needed": [
+   "stays.occupied_nights",
+   "stays.room_revenue",
+   "bookings.room_type_booked",
+   "stays.room_type"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "How does spend per head and food rating compare across properties?",
+  "needed": [
+   "fnb.spend_per_cover",
+   "reviews.food_score",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Food cost percentage, wastage and purchase spend per property",
+  "needed": [
+   "fnb.food_cost_pct",
+   "proc.waste_value",
+   "proc.po_value",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "Lead time, booked value and no-shows by loyalty level",
+  "needed": [
+   "bookings.avg_lead_days",
+   "bookings.booked_value",
+   "bookings.no_show_count",
+   "bookings.loyalty_level"
+  ],
+  "also_ok": [],
+  "style": "many_parts"
+ },
+ {
+  "question": "So the owners are visiting on Monday and they keep asking about the restaurants. I don't want the menu price figure, I want what we really kept after discounts, without taxes, for each of our places to eat.",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.outlet"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "We had a row at the morning meeting because housekeeping says they're swamped. Can you just tell me how many cleaning jobs got finished each day this month so we can settle it?",
+  "needed": [
+   "hk.rooms_cleaned"
+  ],
+  "also_ok": [
+   [
+    "hk.rooms_cleaned",
+    "hk.task_date"
+   ]
+  ],
+  "style": "long_story"
+ },
+ {
+  "question": "My area director thinks the front desk is giving away upgrades and discounts on the room rate. Forget that for now, what I really need is the average price we got per sold room at each hotel over the last three months.",
+  "needed": [
+   "stays.adr",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "There's a supplier meeting tomorrow and purchasing want ammunition. Please pull, vendor by vendor, what share of their deliveries landed when promised during the last quarter, going by when the goods arrived.",
+  "needed": [
+   "proc.on_time_pct",
+   "proc.supplier",
+   "proc.delivery_date"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I've been away for two weeks and someone mentioned the guests are unhappy. Before I panic, what is the overall score people have been giving us, week by week, since October?",
+  "needed": [
+   "reviews.avg_rating"
+  ],
+  "also_ok": [
+   [
+    "reviews.avg_rating",
+    "reviews.posted_date"
+   ]
+  ],
+  "style": "long_story"
+ },
+ {
+  "question": "Sales team are claiming they're brilliant at closing wedding and conference leads. I'd like to see, for each kind of function, what portion of enquiries really ended up confirmed.",
+  "needed": [
+   "events.conversion_rate",
+   "events.event_type"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "HR has asked me to justify hiring more people for the kitchen. Could you show the hours our kitchen team worked beyond their normal shifts, month by month, over the past year?",
+  "needed": [
+   "staff.ot_hrs",
+   "staff.department"
+  ],
+  "also_ok": [
+   [
+    "staff.ot_hrs",
+    "staff.department",
+    "staff.shift_date"
+   ]
+  ],
+  "style": "long_story"
+ },
+ {
+  "question": "We changed the cancellation policy in August and finance wants to know if it pays. How much have we charged guests for cancelling late, by month of cancellation, since then?",
+  "needed": [
+   "bookings.cxl_fee",
+   "bookings.cancel_date"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "The chef insists starters are dead and nobody orders them anymore. Can you check how many of each dish in that section we have actually sold since the new menu launched in spring?",
+  "needed": [
+   "fnb.items_sold",
+   "fnb.menu_item",
+   "fnb.menu_category"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "I'm preparing next year's budget and I need to know, for the stays that actually happened, how many room nights guests used in each city where we have a property.",
+  "needed": [
+   "stays.occupied_nights",
+   "property.city"
+  ],
+  "also_ok": [],
+  "style": "long_story"
+ },
+ {
+  "question": "ADR by region",
+  "needed": [
+   "stays.adr",
+   "property.region"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "oldest property?",
+  "needed": [
+   "property.opening_date",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "open tickets?",
+  "needed": [
+   "hk.open_issues"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "new enquiries today",
+  "needed": [
+   "events.event_count",
+   "events.enquiry_date"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "minibar money",
+  "needed": [
+   "stays.minibar_rev"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "keys per hotel",
+  "needed": [
+   "property.room_capacity",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "no-shows by hotel",
+  "needed": [
+   "bookings.no_show_count",
+   "property.hotel_name"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "headcount by dept",
+  "needed": [
+   "staff.headcount",
+   "staff.department"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "food rating",
+  "needed": [
+   "reviews.food_score"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "spoilage trend",
+  "needed": [
+   "proc.waste_value"
+  ],
+  "also_ok": [],
+  "style": "very_short"
+ },
+ {
+  "question": "How did Jaipur do on room sales last month?",
+  "needed": [
+   "stays.room_revenue",
+   "property.city"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many deluxe suites were occupied last night?",
+  "needed": [
+   "stays.occupied_nights",
+   "stays.room_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Any cancelled POs this month, and what were they worth?",
+  "needed": [
+   "proc.po_value",
+   "proc.po_status"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Bookings that came through the website in July",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.channel"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Takeaway takings for the past fortnight",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.order_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How much did we pay seasonal workers in December?",
+  "needed": [
+   "staff.labour_cost",
+   "staff.contract_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Which attendants still have urgent jobs pending?",
+  "needed": [
+   "hk.priority",
+   "hk.task_status",
+   "hk.attendant"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Average score from couples this year",
+  "needed": [
+   "reviews.avg_rating",
+   "reviews.traveller_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Theatre style functions held in the last quarter",
+  "needed": [
+   "events.event_count",
+   "events.setup_style"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Absences on nights in November",
+  "needed": [
+   "staff.absence_count",
+   "staff.shift_name"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "UPI collections at our restaurants last week",
+  "needed": [
+   "fnb.net_sales",
+   "fnb.payment_method"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Occupancy of sea view rooms in August",
+  "needed": [
+   "stays.occupancy_pct",
+   "stays.room_type"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "How many German guests booked with us this year?",
+  "needed": [
+   "bookings.booking_count",
+   "bookings.guest_country"
+  ],
+  "also_ok": [
+   [
+    "bookings.booking_count",
+    "bookings.guest_country",
+    "bookings.booked_date"
+   ]
+  ],
+  "style": "filter_value"
+ },
+ {
+  "question": "What did we spend on paneer in the first quarter?",
+  "needed": [
+   "proc.po_value",
+   "proc.ingredient"
+  ],
+  "also_ok": [],
+  "style": "filter_value"
+ },
+ {
+  "question": "Ratings left on the in-room tablet compared with last year",
+  "needed": [
+   "reviews.avg_rating",
+   "reviews.platform"
+  ],
+  "also_ok": [
+   [
+    "reviews.avg_rating",
+    "reviews.platform",
+    "reviews.posted_date"
+   ]
+  ],
+  "style": "filter_value"
+ }
+]

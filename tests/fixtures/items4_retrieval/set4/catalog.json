@@ -1,0 +1,969 @@
+[
+ {
+  "id": "property.hotel_name",
+  "kind": "dimension",
+  "label": "Hotel",
+  "synonyms": [
+   "property",
+   "site"
+  ],
+  "description": "Name of the hotel or restaurant site"
+ },
+ {
+  "id": "property.city",
+  "kind": "dimension",
+  "label": "Hotel city",
+  "synonyms": [
+   "location"
+  ],
+  "description": "City where the property is located"
+ },
+ {
+  "id": "property.region",
+  "kind": "dimension",
+  "label": "Region",
+  "synonyms": [],
+  "description": "Sales region that groups several properties together"
+ },
+ {
+  "id": "property.tier",
+  "kind": "dimension",
+  "label": "Property tier",
+  "synonyms": [
+   "brand level"
+  ],
+  "description": "Market positioning of the property, set by head office"
+ },
+ {
+  "id": "property.room_capacity",
+  "kind": "measure",
+  "label": "Room capacity",
+  "synonyms": [
+   "keys",
+   "inventory"
+  ],
+  "description": "Number of sellable rooms the property has"
+ },
+ {
+  "id": "property.opening_date",
+  "kind": "time_dimension",
+  "label": "Opening date",
+  "synonyms": [],
+  "description": "Date the property first opened to the public"
+ },
+ {
+  "id": "property.gm_name",
+  "kind": "dimension",
+  "label": "General manager",
+  "synonyms": [
+   "GM"
+  ],
+  "description": "Person in charge of the property"
+ },
+ {
+  "id": "property.has_pool",
+  "kind": "dimension",
+  "label": "Pool flag",
+  "synonyms": [],
+  "description": "Whether the property has a swimming pool"
+ },
+ {
+  "id": "bookings.booking_count",
+  "kind": "measure",
+  "label": "Bookings",
+  "synonyms": [
+   "reservations"
+  ],
+  "description": "Number of reservations made, counted on the date booked"
+ },
+ {
+  "id": "bookings.cancelled_count",
+  "kind": "measure",
+  "label": "Cancelled bookings",
+  "synonyms": [
+   "cancellations"
+  ],
+  "description": "Reservations later cancelled by the guest or hotel"
+ },
+ {
+  "id": "bookings.cancel_rate",
+  "kind": "measure",
+  "label": "Cancellation rate",
+  "synonyms": [],
+  "description": "Cancelled reservations as a share of all reservations"
+ },
+ {
+  "id": "bookings.no_show_count",
+  "kind": "measure",
+  "label": "No-shows",
+  "synonyms": [
+   "DNA"
+  ],
+  "description": "Guests who had a reservation but never arrived"
+ },
+ {
+  "id": "bookings.booked_value",
+  "kind": "measure",
+  "label": "Booked value",
+  "synonyms": [
+   "booking revenue"
+  ],
+  "description": "Total price of reservations when made, before any stay"
+ },
+ {
+  "id": "bookings.avg_lead_days",
+  "kind": "measure",
+  "label": "Average lead time",
+  "synonyms": [
+   "booking window"
+  ],
+  "description": "Mean days between making a reservation and arrival"
+ },
+ {
+  "id": "bookings.rooms_booked",
+  "kind": "measure",
+  "label": "Rooms booked",
+  "synonyms": [],
+  "description": "Room nights reserved, including ones not yet stayed"
+ },
+ {
+  "id": "bookings.cxl_fee",
+  "kind": "measure",
+  "label": "CXL fees",
+  "synonyms": [],
+  "description": "Charges applied to guests for late cancellation"
+ },
+ {
+  "id": "bookings.channel",
+  "kind": "dimension",
+  "label": "Booking channel",
+  "synonyms": [
+   "source"
+  ],
+  "description": "Where the reservation came from"
+ },
+ {
+  "id": "bookings.status",
+  "kind": "dimension",
+  "label": "Booking status",
+  "synonyms": [],
+  "description": "Current state of the reservation"
+ },
+ {
+  "id": "bookings.rate_plan",
+  "kind": "dimension",
+  "label": "Rate plan",
+  "synonyms": [
+   "tariff"
+  ],
+  "description": "Pricing package chosen at reservation time"
+ },
+ {
+  "id": "bookings.room_type_booked",
+  "kind": "dimension",
+  "label": "Booked room type",
+  "synonyms": [],
+  "description": "Category of room the guest reserved"
+ },
+ {
+  "id": "bookings.guest_city",
+  "kind": "dimension",
+  "label": "Guest home city",
+  "synonyms": [],
+  "description": "City the guest lives in, from their profile"
+ },
+ {
+  "id": "bookings.guest_country",
+  "kind": "dimension",
+  "label": "Guest nationality",
+  "synonyms": [
+   "country"
+  ],
+  "description": "Country of the guest making the reservation"
+ },
+ {
+  "id": "bookings.segment",
+  "kind": "dimension",
+  "label": "Market segment",
+  "synonyms": [],
+  "description": "Business, leisure or group classification of the guest"
+ },
+ {
+  "id": "bookings.loyalty_level",
+  "kind": "dimension",
+  "label": "Loyalty tier",
+  "synonyms": [],
+  "description": "Membership level of the guest in the rewards programme"
+ },
+ {
+  "id": "bookings.booked_date",
+  "kind": "time_dimension",
+  "label": "Booking date",
+  "synonyms": [
+   "date booked"
+  ],
+  "description": "When the reservation was made; usual date for booking figures"
+ },
+ {
+  "id": "bookings.arrival_date",
+  "kind": "time_dimension",
+  "label": "Arrival date",
+  "synonyms": [],
+  "description": "Planned check-in date on the reservation"
+ },
+ {
+  "id": "bookings.cancel_date",
+  "kind": "time_dimension",
+  "label": "Cancellation date",
+  "synonyms": [],
+  "description": "When the reservation was cancelled"
+ },
+ {
+  "id": "stays.room_revenue",
+  "kind": "measure",
+  "label": "Room revenue",
+  "synonyms": [
+   "accommodation sales"
+  ],
+  "description": "Earned room charges for nights actually stayed"
+ },
+ {
+  "id": "stays.occupied_nights",
+  "kind": "measure",
+  "label": "Occupied room nights",
+  "synonyms": [
+   "room nights"
+  ],
+  "description": "Nights rooms were actually occupied by guests"
+ },
+ {
+  "id": "stays.occupancy_pct",
+  "kind": "measure",
+  "label": "Occupancy %",
+  "synonyms": [
+   "occ"
+  ],
+  "description": "Occupied rooms divided by available rooms"
+ },
+ {
+  "id": "stays.adr",
+  "kind": "measure",
+  "label": "ADR",
+  "synonyms": [],
+  "description": "Average daily rate per occupied room"
+ },
+ {
+  "id": "stays.revpar",
+  "kind": "measure",
+  "label": "RevPAR",
+  "synonyms": [],
+  "description": "Room revenue per available room"
+ },
+ {
+  "id": "stays.guest_count",
+  "kind": "measure",
+  "label": "In-house guests",
+  "synonyms": [
+   "heads in beds"
+  ],
+  "description": "People staying overnight, including children"
+ },
+ {
+  "id": "stays.avg_los",
+  "kind": "measure",
+  "label": "ALOS",
+  "synonyms": [],
+  "description": "Average length of stay in nights"
+ },
+ {
+  "id": "stays.minibar_rev",
+  "kind": "measure",
+  "label": "Minibar sales",
+  "synonyms": [],
+  "description": "Charges for in-room snacks and drinks"
+ },
+ {
+  "id": "stays.room_type",
+  "kind": "dimension",
+  "label": "Room type",
+  "synonyms": [
+   "room category"
+  ],
+  "description": "Category of the room actually occupied"
+ },
+ {
+  "id": "stays.room_no",
+  "kind": "dimension",
+  "label": "Room number",
+  "synonyms": [
+   "room #"
+  ],
+  "description": "Individual room identifier within a property"
+ },
+ {
+  "id": "stays.floor",
+  "kind": "dimension",
+  "label": "Floor",
+  "synonyms": [],
+  "description": "Level of the building the room is on"
+ },
+ {
+  "id": "stays.repeat_flag",
+  "kind": "dimension",
+  "label": "Repeat guest flag",
+  "synonyms": [
+   "returning guest"
+  ],
+  "description": "Whether the guest has stayed with us before"
+ },
+ {
+  "id": "stays.night_date",
+  "kind": "time_dimension",
+  "label": "Stay date",
+  "synonyms": [],
+  "description": "Night the room was occupied; usual date for stay figures"
+ },
+ {
+  "id": "stays.checkout_date",
+  "kind": "time_dimension",
+  "label": "Departure date",
+  "synonyms": [
+   "check-out date"
+  ],
+  "description": "Date the guest left and settled the folio"
+ },
+ {
+  "id": "fnb.net_sales",
+  "kind": "measure",
+  "label": "Net sales",
+  "synonyms": [
+   "restaurant revenue",
+   "F&B sales"
+  ],
+  "description": "Bill value after discounts, excluding tax and tips"
+ },
+ {
+  "id": "fnb.gross_sales",
+  "kind": "measure",
+  "label": "Gross sales",
+  "synonyms": [],
+  "description": "Menu price total before any discounts are taken off"
+ },
+ {
+  "id": "fnb.discount_amt",
+  "kind": "measure",
+  "label": "Discounts",
+  "synonyms": [],
+  "description": "Money taken off restaurant bills"
+ },
+ {
+  "id": "fnb.tips",
+  "kind": "measure",
+  "label": "Tips",
+  "synonyms": [
+   "gratuity"
+  ],
+  "description": "Extra amount guests left for serving staff"
+ },
+ {
+  "id": "fnb.check_count",
+  "kind": "measure",
+  "label": "Checks",
+  "synonyms": [
+   "bills",
+   "tickets"
+  ],
+  "description": "Number of restaurant bills closed"
+ },
+ {
+  "id": "fnb.covers",
+  "kind": "measure",
+  "label": "Covers",
+  "synonyms": [
+   "diners",
+   "pax served"
+  ],
+  "description": "Number of people served meals"
+ },
+ {
+  "id": "fnb.avg_check",
+  "kind": "measure",
+  "label": "Average check",
+  "synonyms": [],
+  "description": "Net sales divided by number of bills"
+ },
+ {
+  "id": "fnb.spend_per_cover",
+  "kind": "measure",
+  "label": "Spend per cover",
+  "synonyms": [
+   "APC"
+  ],
+  "description": "Net sales divided by people served"
+ },
+ {
+  "id": "fnb.items_sold",
+  "kind": "measure",
+  "label": "Items sold",
+  "synonyms": [],
+  "description": "Quantity of menu items ordered"
+ },
+ {
+  "id": "fnb.void_amt",
+  "kind": "measure",
+  "label": "Voids",
+  "synonyms": [],
+  "description": "Value of items cancelled after being rung up"
+ },
+ {
+  "id": "fnb.comp_amt",
+  "kind": "measure",
+  "label": "Comps",
+  "synonyms": [
+   "complimentary"
+  ],
+  "description": "Value of food and drink given free by managers"
+ },
+ {
+  "id": "fnb.food_cost_pct",
+  "kind": "measure",
+  "label": "Food cost %",
+  "synonyms": [],
+  "description": "Ingredient cost as a share of food sales"
+ },
+ {
+  "id": "fnb.outlet",
+  "kind": "dimension",
+  "label": "Outlet",
+  "synonyms": [
+   "restaurant",
+   "bar"
+  ],
+  "description": "Restaurant, bar or cafe that raised the bill"
+ },
+ {
+  "id": "fnb.menu_item",
+  "kind": "dimension",
+  "label": "Menu item",
+  "synonyms": [
+   "dish"
+  ],
+  "description": "Individual dish or drink on the bill"
+ },
+ {
+  "id": "fnb.menu_category",
+  "kind": "dimension",
+  "label": "Menu category",
+  "synonyms": [
+   "course"
+  ],
+  "description": "Grouping such as starters, mains, desserts or beverages"
+ },
+ {
+  "id": "fnb.meal_period",
+  "kind": "dimension",
+  "label": "Meal period",
+  "synonyms": [
+   "daypart"
+  ],
+  "description": "Part of the day the meal was served"
+ },
+ {
+  "id": "fnb.payment_method",
+  "kind": "dimension",
+  "label": "Payment type",
+  "synonyms": [],
+  "description": "How the bill was settled"
+ },
+ {
+  "id": "fnb.order_type",
+  "kind": "dimension",
+  "label": "Order type",
+  "synonyms": [],
+  "description": "Way the guest chose to receive the meal"
+ },
+ {
+  "id": "fnb.server_name",
+  "kind": "dimension",
+  "label": "Server",
+  "synonyms": [
+   "waiter"
+  ],
+  "description": "Staff member who served the table"
+ },
+ {
+  "id": "fnb.table_no",
+  "kind": "dimension",
+  "label": "Table number",
+  "synonyms": [],
+  "description": "Table the party sat at"
+ },
+ {
+  "id": "fnb.void_reason",
+  "kind": "dimension",
+  "label": "Void reason",
+  "synonyms": [],
+  "description": "Why an item was removed from the bill"
+ },
+ {
+  "id": "fnb.business_date",
+  "kind": "time_dimension",
+  "label": "Business date",
+  "synonyms": [],
+  "description": "Trading day of the bill; usual date for restaurant figures"
+ },
+ {
+  "id": "fnb.closed_at",
+  "kind": "time_dimension",
+  "label": "Bill closed time",
+  "synonyms": [],
+  "description": "Exact timestamp the bill was paid, useful for hour of day"
+ },
+ {
+  "id": "events.event_count",
+  "kind": "measure",
+  "label": "Events held",
+  "synonyms": [
+   "functions"
+  ],
+  "description": "Number of functions that took place"
+ },
+ {
+  "id": "events.event_revenue",
+  "kind": "measure",
+  "label": "Event revenue",
+  "synonyms": [
+   "banquet sales"
+  ],
+  "description": "Total billed for functions, including hall and catering"
+ },
+ {
+  "id": "events.attendees",
+  "kind": "measure",
+  "label": "Attendees",
+  "synonyms": [
+   "pax"
+  ],
+  "description": "People who turned up to functions"
+ },
+ {
+  "id": "events.guaranteed_pax",
+  "kind": "measure",
+  "label": "Guaranteed pax",
+  "synonyms": [],
+  "description": "Headcount the client committed to pay for"
+ },
+ {
+  "id": "events.conversion_rate",
+  "kind": "measure",
+  "label": "Enquiry conversion",
+  "synonyms": [
+   "win rate"
+  ],
+  "description": "Share of event enquiries that became confirmed bookings"
+ },
+ {
+  "id": "events.event_type",
+  "kind": "dimension",
+  "label": "Event type",
+  "synonyms": [
+   "occasion"
+  ],
+  "description": "Kind of function, such as wedding or conference"
+ },
+ {
+  "id": "events.hall",
+  "kind": "dimension",
+  "label": "Function room",
+  "synonyms": [
+   "venue"
+  ],
+  "description": "Banquet room or lawn used"
+ },
+ {
+  "id": "events.client_company",
+  "kind": "dimension",
+  "label": "Client organisation",
+  "synonyms": [],
+  "description": "Company or family that booked the function"
+ },
+ {
+  "id": "events.event_status",
+  "kind": "dimension",
+  "label": "Event status",
+  "synonyms": [],
+  "description": "Stage of the function from enquiry to completion"
+ },
+ {
+  "id": "events.setup_style",
+  "kind": "dimension",
+  "label": "Setup style",
+  "synonyms": [],
+  "description": "Seating layout requested for the function"
+ },
+ {
+  "id": "events.event_date",
+  "kind": "time_dimension",
+  "label": "Event date",
+  "synonyms": [],
+  "description": "Day the function takes place; usual date for event figures"
+ },
+ {
+  "id": "events.enquiry_date",
+  "kind": "time_dimension",
+  "label": "Enquiry date",
+  "synonyms": [],
+  "description": "Day the client first asked about holding a function"
+ },
+ {
+  "id": "hk.rooms_cleaned",
+  "kind": "measure",
+  "label": "Rooms cleaned",
+  "synonyms": [],
+  "description": "Count of room cleaning tasks completed"
+ },
+ {
+  "id": "hk.avg_clean_min",
+  "kind": "measure",
+  "label": "Avg cleaning time",
+  "synonyms": [
+   "turnaround"
+  ],
+  "description": "Mean minutes taken to service one room"
+ },
+ {
+  "id": "hk.inspect_fail",
+  "kind": "measure",
+  "label": "Failed inspections",
+  "synonyms": [],
+  "description": "Cleaned rooms rejected by the supervisor"
+ },
+ {
+  "id": "hk.task_type",
+  "kind": "dimension",
+  "label": "Task type",
+  "synonyms": [],
+  "description": "Departure clean, stayover, deep clean and similar"
+ },
+ {
+  "id": "hk.task_status",
+  "kind": "dimension",
+  "label": "Task status",
+  "synonyms": [],
+  "description": "Whether the cleaning job is pending, done or skipped"
+ },
+ {
+  "id": "hk.priority",
+  "kind": "dimension",
+  "label": "Task priority",
+  "synonyms": [],
+  "description": "Urgency given to the cleaning job"
+ },
+ {
+  "id": "hk.attendant",
+  "kind": "dimension",
+  "label": "Room attendant",
+  "synonyms": [
+   "housekeeper"
+  ],
+  "description": "Person assigned to clean the room"
+ },
+ {
+  "id": "hk.issue_type",
+  "kind": "dimension",
+  "label": "Maintenance issue",
+  "synonyms": [
+   "defect"
+  ],
+  "description": "Fault reported by cleaners, such as plumbing or AC"
+ },
+ {
+  "id": "hk.open_issues",
+  "kind": "measure",
+  "label": "Open maintenance tickets",
+  "synonyms": [],
+  "description": "Reported room faults not yet fixed"
+ },
+ {
+  "id": "hk.task_date",
+  "kind": "time_dimension",
+  "label": "Task date",
+  "synonyms": [],
+  "description": "Day the cleaning was scheduled"
+ },
+ {
+  "id": "staff.headcount",
+  "kind": "measure",
+  "label": "Headcount",
+  "synonyms": [
+   "employees"
+  ],
+  "description": "Number of people on the payroll at period end"
+ },
+ {
+  "id": "staff.hours_worked",
+  "kind": "measure",
+  "label": "Hours worked",
+  "synonyms": [
+   "labour hours"
+  ],
+  "description": "Actual clocked hours from attendance"
+ },
+ {
+  "id": "staff.hours_sched",
+  "kind": "measure",
+  "label": "Scheduled hours",
+  "synonyms": [
+   "rostered hours"
+  ],
+  "description": "Hours planned on the roster"
+ },
+ {
+  "id": "staff.ot_hrs",
+  "kind": "measure",
+  "label": "OT hrs",
+  "synonyms": [
+   "overtime"
+  ],
+  "description": "Hours worked beyond the standard shift"
+ },
+ {
+  "id": "staff.labour_cost",
+  "kind": "measure",
+  "label": "Labour cost",
+  "synonyms": [
+   "payroll"
+  ],
+  "description": "Wages and benefits paid for work done"
+ },
+ {
+  "id": "staff.absence_count",
+  "kind": "measure",
+  "label": "Absences",
+  "synonyms": [],
+  "description": "Rostered shifts where the person did not show"
+ },
+ {
+  "id": "staff.attrition_rate",
+  "kind": "measure",
+  "label": "Staff turnover",
+  "synonyms": [
+   "attrition"
+  ],
+  "description": "Share of employees who left in the period"
+ },
+ {
+  "id": "staff.employee_name",
+  "kind": "dimension",
+  "label": "Employee",
+  "synonyms": [],
+  "description": "Full name of the staff member"
+ },
+ {
+  "id": "staff.department",
+  "kind": "dimension",
+  "label": "Department",
+  "synonyms": [
+   "dept"
+  ],
+  "description": "Team such as front office, kitchen or housekeeping"
+ },
+ {
+  "id": "staff.job_role",
+  "kind": "dimension",
+  "label": "Job title",
+  "synonyms": [
+   "position"
+  ],
+  "description": "Role the employee holds within their team"
+ },
+ {
+  "id": "staff.contract_type",
+  "kind": "dimension",
+  "label": "Contract type",
+  "synonyms": [
+   "employment type"
+  ],
+  "description": "Basis on which the person is engaged"
+ },
+ {
+  "id": "staff.shift_name",
+  "kind": "dimension",
+  "label": "Shift",
+  "synonyms": [],
+  "description": "Which slot of the working day was covered"
+ },
+ {
+  "id": "staff.shift_date",
+  "kind": "time_dimension",
+  "label": "Shift date",
+  "synonyms": [],
+  "description": "Day of the rostered or worked shift"
+ },
+ {
+  "id": "staff.hire_date",
+  "kind": "time_dimension",
+  "label": "Hire date",
+  "synonyms": [
+   "joining date"
+  ],
+  "description": "Date the employee joined the company"
+ },
+ {
+  "id": "reviews.review_count",
+  "kind": "measure",
+  "label": "Reviews",
+  "synonyms": [],
+  "description": "Number of guest reviews received"
+ },
+ {
+  "id": "reviews.avg_rating",
+  "kind": "measure",
+  "label": "Average rating",
+  "synonyms": [
+   "score",
+   "stars"
+  ],
+  "description": "Mean overall score guests gave, out of five"
+ },
+ {
+  "id": "reviews.clean_score",
+  "kind": "measure",
+  "label": "Cleanliness score",
+  "synonyms": [],
+  "description": "Guest rating for how clean the room was"
+ },
+ {
+  "id": "reviews.food_score",
+  "kind": "measure",
+  "label": "Food rating",
+  "synonyms": [],
+  "description": "Guest rating of the meals and drinks"
+ },
+ {
+  "id": "reviews.response_rate",
+  "kind": "measure",
+  "label": "Mgmt response rate",
+  "synonyms": [],
+  "description": "Share of reviews the hotel replied to"
+ },
+ {
+  "id": "reviews.platform",
+  "kind": "dimension",
+  "label": "Review site",
+  "synonyms": [
+   "review source"
+  ],
+  "description": "Website or survey where the review was posted"
+ },
+ {
+  "id": "reviews.sentiment",
+  "kind": "dimension",
+  "label": "Sentiment",
+  "synonyms": [],
+  "description": "Positive, neutral or negative tone of the comment text"
+ },
+ {
+  "id": "reviews.traveller_type",
+  "kind": "dimension",
+  "label": "Traveller type",
+  "synonyms": [],
+  "description": "Who the reviewer said they travelled with"
+ },
+ {
+  "id": "reviews.posted_date",
+  "kind": "time_dimension",
+  "label": "Review date",
+  "synonyms": [],
+  "description": "Day the guest submitted the review"
+ },
+ {
+  "id": "proc.po_value",
+  "kind": "measure",
+  "label": "Purchase spend",
+  "synonyms": [
+   "procurement cost"
+  ],
+  "description": "Value of food and supplies ordered from vendors"
+ },
+ {
+  "id": "proc.waste_value",
+  "kind": "measure",
+  "label": "Wastage",
+  "synonyms": [
+   "spoilage"
+  ],
+  "description": "Cost of ingredients thrown away"
+ },
+ {
+  "id": "proc.on_time_pct",
+  "kind": "measure",
+  "label": "OTD %",
+  "synonyms": [],
+  "description": "Share of deliveries arriving by the promised date"
+ },
+ {
+  "id": "proc.stock_value",
+  "kind": "measure",
+  "label": "Stock on hand",
+  "synonyms": [
+   "inventory value"
+  ],
+  "description": "Worth of ingredients currently held in stores"
+ },
+ {
+  "id": "proc.supplier",
+  "kind": "dimension",
+  "label": "Supplier",
+  "synonyms": [
+   "vendor"
+  ],
+  "description": "Company that provides the goods"
+ },
+ {
+  "id": "proc.supplier_city",
+  "kind": "dimension",
+  "label": "Vendor city",
+  "synonyms": [],
+  "description": "City where the supplier is based"
+ },
+ {
+  "id": "proc.ingredient",
+  "kind": "dimension",
+  "label": "Ingredient",
+  "synonyms": [],
+  "description": "Raw food item purchased or used"
+ },
+ {
+  "id": "proc.ingredient_group",
+  "kind": "dimension",
+  "label": "Ingredient group",
+  "synonyms": [],
+  "description": "Dairy, meat, produce, dry goods and the like"
+ },
+ {
+  "id": "proc.po_status",
+  "kind": "dimension",
+  "label": "PO status",
+  "synonyms": [],
+  "description": "Whether an order is open, received or cancelled"
+ },
+ {
+  "id": "proc.order_date",
+  "kind": "time_dimension",
+  "label": "PO date",
+  "synonyms": [
+   "order date"
+  ],
+  "description": "Day the purchase order was raised; usual purchasing date"
+ },
+ {
+  "id": "proc.delivery_date",
+  "kind": "time_dimension",
+  "label": "Delivery date",
+  "synonyms": [
+   "GRN date"
+  ],
+  "description": "Day goods arrived at the stores"
+ }
+]

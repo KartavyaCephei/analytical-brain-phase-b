@@ -86,7 +86,9 @@ def test_b4_user_prompt_has_no_raw_tag_inside_any_quote(text):
     assert json.loads(turns) == [{"q": text, "r": text}]
     pack = up.split("<context_data>", 1)[1].split("</context_data>", 1)[0]
     # the search notes of the pack stay out of the prompt
-    assert json.loads(pack) == ContextPack().model_dump(
+    body = json.loads(pack)
+    assert [a["name"] for a in body.pop("areas")] == ["view_a"]              # SRCH-7: the areas the user may see
+    assert body == ContextPack().model_dump(
         mode="json", exclude={"signals", "top_cosine", "whole_catalog", "reason", "not_covered"})
     for body in (q, turns, pack):
         assert not any(ch in body for ch in ANGLES)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 
+from phase_b.config import LIMITS
 from phase_b.index import policy
 from phase_b.index.embed import EmbedFn, check_dim
 from phase_b.index.scope import scoped, vec_text
@@ -53,7 +54,17 @@ def build_cards(app_conn, tenant_id: str, version: int, model_doc, embed_fn: Emb
     rows = card_rows(info)
     vectors = embed_fn([r["card_text"] for r in rows]) if rows else []
     check_dim(vectors)
+    terms = [(r["member_id"], t) for r in rows for t in dict.fromkeys(
+        t.strip() for t in (r["name"].replace("_", " "), r["name"], r["label"], *r["synonyms"]) if t and t.strip())]
+    term_vectors = embed_fn([t for _, t in terms]) if terms else []
+    check_dim(term_vectors)
     with scoped(app_conn, tenant_id):
+        app_conn.execute("DELETE FROM phase_b.member_name_vectors WHERE tenant_id=%s AND model_version=%s",
+                         (tenant_id, version))
+        for (mid, term), vector in zip(terms, term_vectors):
+            app_conn.execute("INSERT INTO phase_b.member_name_vectors "
+                             "(tenant_id,model_version,member_id,term,embedding) VALUES (%s,%s,%s,%s,%s::vector)",
+                             (tenant_id, version, mid, term, vec_text(vector)))
         app_conn.execute(
             "DELETE FROM phase_b.member_cards WHERE tenant_id = %s AND model_version = %s",
             (tenant_id, version))
@@ -154,3 +165,46 @@ def exact_search(conn, tenant_id: str, version: int, text: str, allowed: set[str
             found.append((best, mid))
     found.sort(key=lambda x: (-x[0], x[1]))
     return [m for _, m in found]
+
+
+# The content-word and stemming rules are the ones used by the reviewed synthetic lab.
+_STOP = frozenset("the a an of to in on at by for and or with is are was were be we our us i my you your how many much what which who do does did it its this that these those from as not no have has had there their them will would can me".split())
+
+
+def content_words(text: str) -> set[str]:
+    return {re.sub(r"(ing|ed|es|s)$", "", w) if len(w) > 3 else w
+            for w in re.findall(r"\w+", text.lower())} - _STOP
+
+
+def short_name_search(conn, tenant_id: str, version: int, qvec: list[float],
+                      allowed: set[str], k: int) -> list[tuple[str, float]]:
+    """Maximum similarity of a member's individual names. Policy precedes grouping and LIMIT."""
+    if not allowed or k <= 0:
+        return []
+    with scoped(conn, tenant_id):
+        rows = conn.execute(
+            "SELECT member_id, MAX(1-(embedding <=> %s::vector)) AS score "
+            "FROM phase_b.member_name_vectors WHERE tenant_id=%s AND model_version=%s "
+            "AND member_id = ANY(%s) GROUP BY member_id ORDER BY score DESC, member_id LIMIT %s",
+            (vec_text(qvec), tenant_id, version, sorted(allowed), k)).fetchall()
+    return [(mid, float(score)) for mid, score in rows]
+
+
+def fuzzy_search(conn, tenant_id: str, version: int, text: str,
+                 allowed: set[str], k: int) -> list[tuple[str, float]]:
+    """Count long query words with a similar stemmed card word, using pg_trgm."""
+    words = sorted(w for w in content_words(text) if len(w) > 3)
+    if not words or not allowed or k <= 0:
+        return []
+    with scoped(conn, tenant_id):
+        rows = conn.execute(
+            "WITH candidates AS (SELECT member_id, card_text FROM phase_b.member_cards "
+            "WHERE tenant_id=%s AND model_version=%s AND member_id = ANY(%s)), "
+            "scores AS (SELECT member_id, (SELECT count(*) FROM unnest(%s::text[]) AS q(word) "
+            "WHERE EXISTS (SELECT 1 FROM regexp_split_to_table(lower(card_text), '\\W+') AS d(word) "
+            "WHERE similarity(q.word, CASE WHEN length(d.word)>3 THEN "
+            "regexp_replace(d.word, '(ing|ed|es|s)$', '') ELSE d.word END) >= %s)) AS score "
+            "FROM candidates) SELECT member_id, score FROM scores WHERE score>0 "
+            "ORDER BY score DESC, member_id LIMIT %s",
+            (tenant_id, version, sorted(allowed), words, LIMITS.search_fuzzy_similarity, k)).fetchall()
+    return [(mid, float(score)) for mid, score in rows]
