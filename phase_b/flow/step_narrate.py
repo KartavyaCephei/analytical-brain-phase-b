@@ -179,6 +179,6 @@ class B12Narrate:
         facts = build_facts(policy.get_model(ctx.manifest), described, limit=LIMITS.max_facts_per_card) if described else []
         like = SimpleNamespace(kind=kind, runs=sources, visuals=list(card.kpi_cards) + list(card.charts), definitions={},
                                question=question, part=card.question_span, facts=facts, number_style=self._style)
-        res = await narrate_card(like, ctx, recorded(self._llm, "narrate"), _writer_check(ctx, question), limits=self._limits)
+        res = await narrate_card(like, ctx, recorded(self._llm, "narrate", card=card.sub_question_id), _writer_check(ctx, question), limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=res.tokens_in, tokens_out=res.tokens_out,
                          cost_usd=res.cost_usd, notice=res.narrative_notice, reason=res.reason)

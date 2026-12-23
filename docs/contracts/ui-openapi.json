@@ -1,0 +1,2999 @@
+{
+ "components": {
+  "schemas": {
+   "AcceptedLine": {
+    "additionalProperties": false,
+    "properties": {
+     "conversation_id": {
+      "title": "Conversation Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "accepted",
+      "default": "accepted",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id",
+     "conversation_id"
+    ],
+    "title": "AcceptedLine",
+    "type": "object"
+   },
+   "AnswerCard": {
+    "additionalProperties": false,
+    "properties": {
+     "benchmark": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BenchmarkNote"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "charts": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/VisualSpec"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "clarify_expires_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Clarify Expires At"
+     },
+     "clarify_options": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ClarifyOption"
+      },
+      "title": "Clarify Options",
+      "type": "array"
+     },
+     "clarify_question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Clarify Question"
+     },
+     "clarify_state_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Clarify State Id"
+     },
+     "definitions": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Definition"
+      },
+      "title": "Definitions",
+      "type": "array"
+     },
+     "fixed_period": {
+      "default": false,
+      "title": "Fixed Period",
+      "type": "boolean"
+     },
+     "follow_ups": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Follow Ups",
+      "type": "array"
+     },
+     "headline": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Headline"
+     },
+     "how_made": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HowMade"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kpi_cards": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/VisualSpec"
+      },
+      "title": "Kpi Cards",
+      "type": "array"
+     },
+     "level": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Level"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
+     "narrative": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Narrative"
+     },
+     "narrative_notice": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Narrative Notice"
+     },
+     "not_covered_detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Not Covered Detail"
+     },
+     "not_covered_reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "detail_list_v1_1",
+         "dependent_question_v1_1",
+         "no_shared_dimension",
+         "incompatible_grain",
+         "cannot_prorate_grain",
+         "unit_mismatch",
+         "non_additive_op",
+         "custom_cross_fact_formula_v1_1",
+         "cross_fact_truncated_v1_1",
+         "complex_boolean_filter_v1_1",
+         "anti_join_v1_1",
+         "two_stage_agg_v1_1",
+         "bucket_or_cohort_v1_1",
+         "row_level_fact_filter_v1_1",
+         "date_diff_not_modeled",
+         "forecast_not_supported",
+         "action_not_supported",
+         "language_not_supported",
+         "deferred_feature",
+         "no_matching_member",
+         "merge_key_ambiguous",
+         "mixed_currency",
+         "mixed_unit",
+         "unknown_currency",
+         "unknown_unit",
+         "filter_values_unclear",
+         "rank_incomplete"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Not Covered Reason"
+     },
+     "notes": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "notices": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Notice"
+      },
+      "title": "Notices",
+      "type": "array"
+     },
+     "offered_alternative": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Offered Alternative"
+     },
+     "overflow_tables": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/TableSpec"
+      },
+      "title": "Overflow Tables",
+      "type": "array"
+     },
+     "partial": {
+      "default": false,
+      "title": "Partial",
+      "type": "boolean"
+     },
+     "question_span": {
+      "title": "Question Span",
+      "type": "string"
+     },
+     "route": {
+      "enum": [
+       "data",
+       "why",
+       "explain",
+       "catalog_overview",
+       "distinct_values",
+       "acknowledge",
+       "clarify",
+       "not_covered"
+      ],
+      "title": "Route",
+      "type": "string"
+     },
+     "rules": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Rules",
+      "type": "array"
+     },
+     "scope_chips": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Scope Chips",
+      "type": "array"
+     },
+     "scope_line": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Scope Line"
+     },
+     "side_status": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "default": {},
+      "title": "Side Status",
+      "type": "object"
+     },
+     "stale_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Stale Text"
+     },
+     "status": {
+      "enum": [
+       "ok",
+       "partial",
+       "empty",
+       "clarify",
+       "policy_denied",
+       "schema_drift",
+       "not_covered",
+       "error"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "sub_question_id": {
+      "title": "Sub Question Id",
+      "type": "string"
+     },
+     "tables": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/TableSpec"
+      },
+      "title": "Tables",
+      "type": "array"
+     },
+     "verdict_target_id": {
+      "title": "Verdict Target Id",
+      "type": "string"
+     },
+     "warnings": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/DataWarning"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "sub_question_id",
+     "question_span",
+     "route",
+     "status",
+     "narrative",
+     "narrative_notice",
+     "how_made",
+     "verdict_target_id"
+    ],
+    "title": "AnswerCard",
+    "type": "object"
+   },
+   "AreaRef": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "label"
+    ],
+    "title": "AreaRef",
+    "type": "object"
+   },
+   "AskBody": {
+    "additionalProperties": false,
+    "properties": {
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Session Id"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "AskBody",
+    "type": "object"
+   },
+   "AxisTick": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "value",
+     "text"
+    ],
+    "title": "AxisTick",
+    "type": "object"
+   },
+   "BenchmarkNote": {
+    "additionalProperties": false,
+    "properties": {
+     "change_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Change Text"
+     },
+     "difference_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Difference Text"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "rows": {
+      "default": [],
+      "items": {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "status": {
+      "enum": [
+       "compared",
+       "no_match"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "target_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Target Text"
+     },
+     "tone": {
+      "anyOf": [
+       {
+        "enum": [
+         "better",
+         "worse",
+         "neutral"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Tone"
+     },
+     "words": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Words"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "BenchmarkNote",
+    "type": "object"
+   },
+   "BlockOther": {
+    "additionalProperties": false,
+    "properties": {
+     "change": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Cell"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "$ref": "#/components/schemas/Cell"
+     }
+    },
+    "required": [
+     "label",
+     "value"
+    ],
+    "title": "BlockOther",
+    "type": "object"
+   },
+   "BlockResult": {
+    "additionalProperties": false,
+    "properties": {
+     "change": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Cell"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "chart": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VisualSpec"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "data_as_of_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Data As Of Text"
+     },
+     "filters_not_used": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Filters Not Used",
+      "type": "array"
+     },
+     "fixed_period": {
+      "default": false,
+      "title": "Fixed Period",
+      "type": "boolean"
+     },
+     "items": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/FocusItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "kpi": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VisualSpec"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
+     "notes": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "others": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/BlockOther"
+      },
+      "title": "Others",
+      "type": "array"
+     },
+     "period_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Period Text"
+     },
+     "previous": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Cell"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "row_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Row Count"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Cell"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "stale_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Stale Text"
+     },
+     "status": {
+      "enum": [
+       "ok",
+       "empty",
+       "unavailable",
+       "no_access",
+       "error"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "subtitle": {
+      "title": "Subtitle",
+      "type": "string"
+     },
+     "table": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TableSpec"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "trend": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VisualSpec"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     },
+     "warnings": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "view_id",
+     "title",
+     "subtitle",
+     "status"
+    ],
+    "title": "BlockResult",
+    "type": "object"
+   },
+   "Cell": {
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "tone": {
+      "anyOf": [
+       {
+        "enum": [
+         "better",
+         "worse",
+         "neutral"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Tone"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Value"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "Cell",
+    "type": "object"
+   },
+   "ChartLine": {
+    "additionalProperties": false,
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "type": {
+      "const": "chart",
+      "default": "chart",
+      "title": "Type",
+      "type": "string"
+     },
+     "visual": {
+      "$ref": "#/components/schemas/VisualSpec"
+     }
+    },
+    "required": [
+     "card",
+     "visual"
+    ],
+    "title": "ChartLine",
+    "type": "object"
+   },
+   "CheckedLine": {
+    "additionalProperties": false,
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "passed": {
+      "title": "Passed",
+      "type": "boolean"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "checked",
+      "default": "checked",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "card",
+     "passed",
+     "text"
+    ],
+    "title": "CheckedLine",
+    "type": "object"
+   },
+   "CheckingLine": {
+    "additionalProperties": false,
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "type": {
+      "const": "checking",
+      "default": "checking",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "card"
+    ],
+    "title": "CheckingLine",
+    "type": "object"
+   },
+   "ClarifyBody": {
+    "additionalProperties": false,
+    "properties": {
+     "clarify_state_id": {
+      "title": "Clarify State Id",
+      "type": "string"
+     },
+     "free_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Free Text"
+     },
+     "option_index": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Option Index"
+     },
+     "option_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Option Label"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Session Id"
+     }
+    },
+    "required": [
+     "clarify_state_id"
+    ],
+    "title": "ClarifyBody",
+    "type": "object"
+   },
+   "ClarifyOption": {
+    "additionalProperties": false,
+    "properties": {
+     "ir_patch": {
+      "additionalProperties": true,
+      "title": "Ir Patch",
+      "type": "object"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "ir_patch"
+    ],
+    "title": "ClarifyOption",
+    "type": "object"
+   },
+   "ConversationItem": {
+    "additionalProperties": false,
+    "properties": {
+     "conversation_id": {
+      "title": "Conversation Id",
+      "type": "string"
+     },
+     "date_text": {
+      "title": "Date Text",
+      "type": "string"
+     },
+     "kind_label": {
+      "title": "Kind Label",
+      "type": "string"
+     },
+     "question_count": {
+      "title": "Question Count",
+      "type": "integer"
+     },
+     "saved": {
+      "title": "Saved",
+      "type": "boolean"
+     },
+     "scope_line": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Scope Line"
+     },
+     "spark": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Spark"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "value_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Value Text"
+     }
+    },
+    "required": [
+     "conversation_id",
+     "title",
+     "date_text",
+     "question_count",
+     "kind_label",
+     "saved"
+    ],
+    "title": "ConversationItem",
+    "type": "object"
+   },
+   "ConversationList": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ConversationItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     }
+    },
+    "title": "ConversationList",
+    "type": "object"
+   },
+   "ConversationTurn": {
+    "additionalProperties": false,
+    "properties": {
+     "asked_at_text": {
+      "title": "Asked At Text",
+      "type": "string"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "response": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Response"
+     },
+     "seq": {
+      "title": "Seq",
+      "type": "integer"
+     },
+     "state": {
+      "enum": [
+       "shown",
+       "hidden"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     },
+     "verdicts": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "default": {},
+      "title": "Verdicts",
+      "type": "object"
+     }
+    },
+    "required": [
+     "seq",
+     "turn_id",
+     "question",
+     "asked_at_text",
+     "state"
+    ],
+    "title": "ConversationTurn",
+    "type": "object"
+   },
+   "ConversationTurns": {
+    "additionalProperties": false,
+    "properties": {
+     "conversation_id": {
+      "title": "Conversation Id",
+      "type": "string"
+     },
+     "older_before_seq": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Older Before Seq"
+     },
+     "saved": {
+      "title": "Saved",
+      "type": "boolean"
+     },
+     "turns": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ConversationTurn"
+      },
+      "title": "Turns",
+      "type": "array"
+     }
+    },
+    "required": [
+     "conversation_id",
+     "saved"
+    ],
+    "title": "ConversationTurns",
+    "type": "object"
+   },
+   "DataWarning": {
+    "additionalProperties": false,
+    "properties": {
+     "severity": {
+      "title": "Severity",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "severity",
+     "title",
+     "text"
+    ],
+    "title": "DataWarning",
+    "type": "object"
+   },
+   "Definition": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "text"
+    ],
+    "title": "Definition",
+    "type": "object"
+   },
+   "DoneLine": {
+    "additionalProperties": false,
+    "properties": {
+     "response": {
+      "$ref": "#/components/schemas/TurnResponse"
+     },
+     "type": {
+      "const": "done",
+      "default": "done",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "response"
+    ],
+    "title": "DoneLine",
+    "type": "object"
+   },
+   "ErrorLine": {
+    "additionalProperties": false,
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "type": {
+      "const": "error",
+      "default": "error",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "ErrorLine",
+    "type": "object"
+   },
+   "EvidenceFact": {
+    "additionalProperties": false,
+    "properties": {
+     "code": {
+      "default": false,
+      "title": "Code",
+      "type": "boolean"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "text"
+    ],
+    "title": "EvidenceFact",
+    "type": "object"
+   },
+   "EvidenceGroup": {
+    "additionalProperties": false,
+    "properties": {
+     "steps": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/EvidenceStep"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "sub_question_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Sub Question Id"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "EvidenceGroup",
+    "type": "object"
+   },
+   "EvidenceReply": {
+    "additionalProperties": false,
+    "properties": {
+     "groups": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/EvidenceGroup"
+      },
+      "title": "Groups",
+      "type": "array"
+     },
+     "parallel": {
+      "default": false,
+      "title": "Parallel",
+      "type": "boolean"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "shown",
+       "hidden"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "total_cost_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Total Cost Text"
+     },
+     "total_time_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Total Time Text"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id",
+     "question",
+     "state"
+    ],
+    "title": "EvidenceReply",
+    "type": "object"
+   },
+   "EvidenceStep": {
+    "additionalProperties": false,
+    "properties": {
+     "ai": {
+      "title": "Ai",
+      "type": "boolean"
+     },
+     "cost_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Cost Text"
+     },
+     "facts": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/EvidenceFact"
+      },
+      "title": "Facts",
+      "type": "array"
+     },
+     "kind": {
+      "enum": [
+       "interpret",
+       "search",
+       "scope",
+       "calculate",
+       "chart",
+       "write",
+       "check",
+       "summary"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Model"
+     },
+     "selection": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Selection"
+     },
+     "time_text": {
+      "title": "Time Text",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "why": {
+      "title": "Why",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "title",
+     "time_text",
+     "ai",
+     "why"
+    ],
+    "title": "EvidenceStep",
+    "type": "object"
+   },
+   "Example": {
+    "additionalProperties": false,
+    "properties": {
+     "question": {
+      "title": "Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "Example",
+    "type": "object"
+   },
+   "FilterChoice": {
+    "additionalProperties": false,
+    "properties": {
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "value"
+    ],
+    "title": "FilterChoice",
+    "type": "object"
+   },
+   "FocusItem": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "enum": [
+       "fall",
+       "rise"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "tone": {
+      "enum": [
+       "better",
+       "worse",
+       "neutral"
+      ],
+      "title": "Tone",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "title",
+     "text",
+     "tone",
+     "question"
+    ],
+    "title": "FocusItem",
+    "type": "object"
+   },
+   "HowMade": {
+    "additionalProperties": false,
+    "properties": {
+     "compare_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Compare Mode"
+     },
+     "data_as_of": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Data As Of",
+      "type": "object"
+     },
+     "date_ranges": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Date Ranges",
+      "type": "array"
+     },
+     "definitions": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Definitions",
+      "type": "object"
+     },
+     "engine": {
+      "title": "Engine",
+      "type": "string"
+     },
+     "filters_applied": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Filters Applied",
+      "type": "array"
+     },
+     "freshness_gap": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Freshness Gap"
+     },
+     "gap_fill": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Gap Fill",
+      "type": "array"
+     },
+     "grain_rollup": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grain Rollup"
+     },
+     "missing_key_policy": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Missing Key Policy"
+     },
+     "model_version": {
+      "title": "Model Version",
+      "type": "integer"
+     },
+     "null_handling": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Null Handling",
+      "type": "array"
+     },
+     "rank_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rank Mode"
+     },
+     "rls_applied": {
+      "title": "Rls Applied",
+      "type": "boolean"
+     },
+     "share_scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share Scope"
+     },
+     "sql": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Sql",
+      "type": "array"
+     },
+     "stale": {
+      "title": "Stale",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "definitions",
+     "filters_applied",
+     "date_ranges",
+     "compare_mode",
+     "null_handling",
+     "share_scope",
+     "rank_mode",
+     "grain_rollup",
+     "missing_key_policy",
+     "rls_applied",
+     "data_as_of",
+     "freshness_gap",
+     "stale",
+     "model_version",
+     "engine"
+    ],
+    "title": "HowMade",
+    "type": "object"
+   },
+   "InterpretedLine": {
+    "additionalProperties": false,
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "chips": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Chips",
+      "type": "array"
+     },
+     "type": {
+      "const": "interpreted",
+      "default": "interpreted",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "card",
+     "chips"
+    ],
+    "title": "InterpretedLine",
+    "type": "object"
+   },
+   "Level": {
+    "additionalProperties": false,
+    "properties": {
+     "down": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LevelValue"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "values": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/LevelValue"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "title": "Level",
+    "type": "object"
+   },
+   "LevelValue": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "question"
+    ],
+    "title": "LevelValue",
+    "type": "object"
+   },
+   "LocaleConfig": {
+    "additionalProperties": false,
+    "properties": {
+     "babel_locale": {
+      "default": "en_US",
+      "title": "Babel Locale",
+      "type": "string"
+     },
+     "compact_scales": {
+      "default": [
+       [
+        1000.0,
+        "K"
+       ],
+       [
+        1000000.0,
+        "M"
+       ],
+       [
+        1000000000.0,
+        "B"
+       ]
+      ],
+      "items": {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "type": "array"
+      },
+      "title": "Compact Scales",
+      "type": "array"
+     },
+     "currency_placement": {
+      "default": "prefix",
+      "enum": [
+       "prefix",
+       "suffix"
+      ],
+      "title": "Currency Placement",
+      "type": "string"
+     },
+     "currency_symbol": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Currency Symbol"
+     },
+     "decimal_places": {
+      "default": 2,
+      "title": "Decimal Places",
+      "type": "integer"
+     },
+     "negative_format": {
+      "default": "minus",
+      "enum": [
+       "minus",
+       "parentheses"
+      ],
+      "title": "Negative Format",
+      "type": "string"
+     },
+     "null_display_label": {
+      "default": "(no value)",
+      "title": "Null Display Label",
+      "type": "string"
+     },
+     "remainder_label": {
+      "default": "Others",
+      "title": "Remainder Label",
+      "type": "string"
+     }
+    },
+    "title": "LocaleConfig",
+    "type": "object"
+   },
+   "MeReply": {
+    "additionalProperties": false,
+    "properties": {
+     "area_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Area Label"
+     },
+     "areas": {
+      "items": {
+       "$ref": "#/components/schemas/AreaRef"
+      },
+      "title": "Areas",
+      "type": "array"
+     },
+     "can_view_sql": {
+      "title": "Can View Sql",
+      "type": "boolean"
+     },
+     "client_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Client Name"
+     },
+     "data_as_of_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Data As Of Text"
+     },
+     "default_area": {
+      "title": "Default Area",
+      "type": "string"
+     },
+     "examples": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Example"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "locale": {
+      "title": "Locale",
+      "type": "string"
+     },
+     "onboarding_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Onboarding Url"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     },
+     "today_text": {
+      "title": "Today Text",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "locale",
+     "timezone",
+     "today_text",
+     "can_view_sql",
+     "default_area",
+     "areas"
+    ],
+    "title": "MeReply",
+    "type": "object"
+   },
+   "Notice": {
+    "additionalProperties": false,
+    "properties": {
+     "period_text": {
+      "title": "Period Text",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "period_text",
+     "text"
+    ],
+    "title": "Notice",
+    "type": "object"
+   },
+   "RecordRow": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value_text": {
+      "title": "Value Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "value_text"
+    ],
+    "title": "RecordRow",
+    "type": "object"
+   },
+   "RecordsLine": {
+    "additionalProperties": false,
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/RecordRow"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "type": {
+      "const": "records",
+      "default": "records",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "card",
+     "rows"
+    ],
+    "title": "RecordsLine",
+    "type": "object"
+   },
+   "Saved": {
+    "additionalProperties": false,
+    "description": "Body and reply of PUT /conversations/{id}/saved.",
+    "properties": {
+     "saved": {
+      "title": "Saved",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "saved"
+    ],
+    "title": "Saved",
+    "type": "object"
+   },
+   "SortChoice": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "title": "Column",
+      "type": "string"
+     },
+     "direction": {
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "title": "Direction",
+      "type": "string"
+     }
+    },
+    "required": [
+     "column",
+     "direction"
+    ],
+    "title": "SortChoice",
+    "type": "object"
+   },
+   "TableSpec": {
+    "additionalProperties": false,
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VisualData"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "grand_total": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grand Total"
+     },
+     "grand_total_text": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Grand Total Text"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "run_id",
+     "title",
+     "columns",
+     "truncated",
+     "grand_total"
+    ],
+    "title": "TableSpec",
+    "type": "object"
+   },
+   "TurnMetrics": {
+    "additionalProperties": false,
+    "properties": {
+     "cache_hits": {
+      "title": "Cache Hits",
+      "type": "integer"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd"
+     },
+     "latency_ms": {
+      "title": "Latency Ms",
+      "type": "integer"
+     },
+     "llm_calls": {
+      "title": "Llm Calls",
+      "type": "integer"
+     },
+     "per_step_ms": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Per Step Ms",
+      "type": "object"
+     },
+     "tokens_in": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tokens In"
+     },
+     "tokens_out": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tokens Out"
+     },
+     "tool_calls": {
+      "title": "Tool Calls",
+      "type": "integer"
+     },
+     "warehouse_statements": {
+      "title": "Warehouse Statements",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "llm_calls",
+     "tool_calls",
+     "tokens_in",
+     "tokens_out",
+     "cost_usd",
+     "warehouse_statements",
+     "cache_hits",
+     "latency_ms",
+     "per_step_ms"
+    ],
+    "title": "TurnMetrics",
+    "type": "object"
+   },
+   "TurnRecord": {
+    "additionalProperties": false,
+    "description": "One stored turn (CNV-1). `response` is the reply as the user got it; a stored one is never validated against a\nnewer contract (UI-14). `plans`: card id -> {\"base\": followup.base_of or None, \"rerun\": PlannedSubQuestion or None}.",
+    "properties": {
+     "access": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Access",
+      "type": "object"
+     },
+     "conversation_id": {
+      "title": "Conversation Id",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "evidence": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Evidence"
+     },
+     "plans": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Plans",
+      "type": "object"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "response": {
+      "additionalProperties": true,
+      "title": "Response",
+      "type": "object"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id",
+     "conversation_id",
+     "question",
+     "created_at",
+     "response"
+    ],
+    "title": "TurnRecord",
+    "type": "object"
+   },
+   "TurnResponse": {
+    "additionalProperties": false,
+    "properties": {
+     "answers": {
+      "items": {
+       "$ref": "#/components/schemas/AnswerCard"
+      },
+      "title": "Answers",
+      "type": "array"
+     },
+     "conversation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Conversation Id"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Created At"
+     },
+     "locale": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LocaleConfig"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "metrics": {
+      "$ref": "#/components/schemas/TurnMetrics"
+     },
+     "overflow_clauses": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Overflow Clauses",
+      "type": "array"
+     },
+     "trace_id": {
+      "title": "Trace Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     },
+     "turn_summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Turn Summary"
+     }
+    },
+    "required": [
+     "turn_id",
+     "trace_id",
+     "turn_summary",
+     "answers",
+     "metrics"
+    ],
+    "title": "TurnResponse",
+    "type": "object"
+   },
+   "VerdictBody": {
+    "additionalProperties": false,
+    "properties": {
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     },
+     "turn_rating": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Turn Rating"
+     },
+     "verdict": {
+      "enum": [
+       "correct",
+       "wrong",
+       "clear",
+       "wrong_member",
+       "wrong_time",
+       "wrong_number",
+       "should_clarify",
+       "policy_leak",
+       "not_covered_ok",
+       "not_covered_wrong"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     },
+     "verdict_target_id": {
+      "title": "Verdict Target Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id",
+     "verdict_target_id",
+     "verdict"
+    ],
+    "title": "VerdictBody",
+    "type": "object"
+   },
+   "ViewCreate": {
+    "additionalProperties": false,
+    "description": "Either one visual of an own answer (turn_id, card_id, list, index) or a standard view (standard, area).",
+    "properties": {
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Area"
+     },
+     "card_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Card Id"
+     },
+     "chart_kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Chart Kind"
+     },
+     "index": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Index"
+     },
+     "list": {
+      "anyOf": [
+       {
+        "enum": [
+         "kpi_cards",
+         "charts",
+         "tables"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "List"
+     },
+     "standard": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Standard"
+     },
+     "turn_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Turn Id"
+     }
+    },
+    "title": "ViewCreate",
+    "type": "object"
+   },
+   "ViewCreated": {
+    "additionalProperties": false,
+    "properties": {
+     "fixed_period": {
+      "title": "Fixed Period",
+      "type": "boolean"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "title",
+     "fixed_period"
+    ],
+    "title": "ViewCreated",
+    "type": "object"
+   },
+   "ViewRun": {
+    "additionalProperties": false,
+    "properties": {
+     "filters": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/FilterChoice"
+      },
+      "title": "Filters",
+      "type": "array"
+     },
+     "period_days": {
+      "anyOf": [
+       {
+        "enum": [
+         7,
+         30,
+         90
+        ],
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Period Days"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SortChoice"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "title": "ViewRun",
+    "type": "object"
+   },
+   "VisualData": {
+    "additionalProperties": false,
+    "description": "Values channel (spec 16 amendment 12): column ids in order and the raw row values (numbers as numbers,\nlabels as text, NULL as null), policy-filtered and capped by gateway_row_limit. Only in the live TurnResponse:\nnever stored in S4 or written to traces, logs or audit rows.",
+    "properties": {
+     "column_labels": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Column Labels"
+     },
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "series_total_text": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Series Total Text"
+     },
+     "share_text": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Share Text"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     },
+     "tone": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "anyOf": [
+           {
+            "enum": [
+             "better",
+             "worse",
+             "neutral"
+            ],
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Tone"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "value_labels": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Value Labels"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "title": "VisualData",
+    "type": "object"
+   },
+   "VisualSpec": {
+    "additionalProperties": false,
+    "properties": {
+     "alternatives": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/VisualSpec"
+      },
+      "title": "Alternatives",
+      "type": "array"
+     },
+     "axis_ticks": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "items": {
+          "$ref": "#/components/schemas/AxisTick"
+         },
+         "type": "array"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Axis Ticks"
+     },
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VisualData"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Dimension"
+     },
+     "dimension_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Dimension Label"
+     },
+     "kind": {
+      "enum": [
+       "kpi_card",
+       "line",
+       "bar_h",
+       "bar_grouped",
+       "bar_diverging",
+       "donut",
+       "stacked_bar",
+       "treemap",
+       "heatmap",
+       "scatter"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "measure": {
+      "title": "Measure",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "partial_buckets": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Partial Buckets",
+      "type": "array"
+     },
+     "priority": {
+      "title": "Priority",
+      "type": "integer"
+     },
+     "run_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Run Ids",
+      "type": "array"
+     },
+     "series": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Series",
+      "type": "array"
+     },
+     "subtitle": {
+      "title": "Subtitle",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "run_ids",
+     "title",
+     "subtitle",
+     "measure",
+     "priority"
+    ],
+    "title": "VisualSpec",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "Phase B UI contracts",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {}
+}

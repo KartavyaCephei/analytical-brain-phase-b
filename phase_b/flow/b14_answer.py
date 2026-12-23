@@ -2,8 +2,8 @@
 
 What it does:
 - puts the verdict id `<turn_id>:<sub_question_id>` on every card;
-- fills HowMade of each card that ran a query: definitions, filters, dates, RLS, data_as_of, model version, SQL only
-  for a user with a role that has `can_view_sql`, and the plain-words DISCLOSURES (owner decisions, brief 4f):
+- fills HowMade of each card that ran a query: definitions, filters, dates, RLS, data_as_of, model version, SQL (for
+  every user, owner 23 Dec 2026; placeholders only, never the parameters), and the plain-words DISCLOSURES (owner decisions, brief 4f):
     1 repeated grain rows (amendment 8), 2 a dropped filter value, 3 the remainder row, 4 the snapshot date,
     5 a dropped duplicate chart, 6 a view that mixes governed and ungoverned tables (amendment 10),
     7 a default time range / default filters;
@@ -53,10 +53,6 @@ def _repeated_rows(info, ds: str) -> int | None:
 
 def _visible_in_view(ctx: LoadedContext, view: str, member: str) -> bool:
     return view in policy.member_views(ctx.manifest, ctx.user).get(member, [])
-
-
-def _can_view_sql(info, ctx: LoadedContext) -> bool:
-    return any(r.can_view_sql for name, r in info.roles.items() if name in set(ctx.user.roles))
 
 
 def _notes_of(runs: list[QueryRun], ctx: LoadedContext) -> list[str]:
@@ -158,7 +154,7 @@ def _how_made(ctx: LoadedContext, card: AnswerCard, runs: list[QueryRun], now: d
         grain_rollup=None, missing_key_policy=None,
         rls_applied=any(_governed(info, ds) for ds in datasets),
         data_as_of=as_of, freshness_gap=None, stale=stale, model_version=ctx.model_version, engine="cube",
-        sql=[r.sql for r in own if r.sql] if _can_view_sql(info, ctx) else [])
+        sql=[r.sql for r in own if r.sql])
 
 
 def _cap_charts(cards: list[AnswerCard], cap: int) -> list[AnswerCard]:

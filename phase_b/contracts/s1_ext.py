@@ -89,6 +89,7 @@ class Role(Contract):
     deny_rules: list[RowGrant] = []
     column_blocks: list[str] = []
     column_masks: list[str] = []
+    can_open_onboarding: bool = False    # PAGE-7: link "Onboarding" in the UI
 
 
 class TenantExt(Contract):
@@ -102,6 +103,7 @@ class TenantExt(Contract):
     ambiguity_mode: Literal["use_default", "always_ask"] = "use_default"
     roles: list[Role]
     row_grants: list[RowGrant]
+    display_name: str | None = None      # PAGE-1: client name in the UI
 
 
 class DatasetExt(Contract):
@@ -270,6 +272,14 @@ class DefaultFilter(Contract):
     overridable: bool
 
 
+class PageSettings(Contract):
+    """PAGE-2 to PAGE-5: what the pages of an area show. A part without its setting is not shown."""
+    main_measure: str | None = None
+    ranking_dimension: str | None = None
+    split_dimension: str | None = None
+    filter_dimension: str | None = None
+
+
 class ViewExt(Contract):
     default_time_dim: str
     alternate_time_dims: list[str] = []
@@ -279,6 +289,7 @@ class ViewExt(Contract):
     timezone: str | None = None
     label: str | None = None           # business name of the area
     description: str | None = None
+    page: PageSettings | None = None
 
     @field_validator("timezone")
     @classmethod

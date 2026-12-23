@@ -1,4 +1,4 @@
-"""Step 4f, B14: verdict ids, summary, HowMade disclosures 1-7, SQL gate (brief docs/briefs/dev3-step-4f.md).
+"""Step 4f, B14: verdict ids, summary, HowMade disclosures 1-7, SQL (brief docs/briefs/dev3-step-4f.md).
 Visuals, tables and overflow come from 4d's card-visuals step and are not built here."""
 from __future__ import annotations
 
@@ -60,13 +60,14 @@ def test_how_made_has_the_fixed_parts(fx, pb_db):
     assert how.sql == [] or how.sql == ["SELECT 1"]
 
 
-def test_sql_only_for_a_role_with_can_view_sql(fx, pb_db):
+def test_sql_is_given_to_every_role(fx, pb_db):
+    """Owner, 23 Dec 2026 (EVI-8): `can_view_sql` hides nothing."""
     allowed = _how(_one(fx, make_ctx(fx, pb_db, role=W[fx.name].all_rows_role)))
     # the grants role of the fixture has no can_view_sql
     other = "role_a" if fx.name == "alpha" else None
     assert allowed.sql == ["SELECT 1"]
     if other:
-        assert _how(_one(fx, make_ctx(fx, pb_db, role=other))).sql == []
+        assert _how(_one(fx, make_ctx(fx, pb_db, role=other))).sql == ["SELECT 1"]
 
 
 def test_accepted_repeated_grain_rows_are_disclosed_with_n(fx, pb_db, monkeypatch):

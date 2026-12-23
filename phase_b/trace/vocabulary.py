@@ -70,8 +70,13 @@ deferred_feature:column_mask'''.split())
 LOADER_CODES = LOADER_CODES | {"deferred_feature:semi_additive_first",
                              "deferred_feature:semi_additive_avg"}
 
+# new UI (spec block EF 2.2, PAGE): codes of the API and of the page load checks
+UI_CODES = frozenset('''unauthorized no_access verdict_refused invalid_clarify_state not_found conflict invalid_request
+limit_reached server_misconfigured no_published_model internal_error not_pinnable
+personal_data_not_allowed_here'''.split())
+
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
-    GATEWAY_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
+    GATEWAY_CODES | LOADER_CODES | UI_CODES | {CAP_CODE, REFUSAL_CODE} |
     set(capabilities.REFUSALS) | set(CONTRACT_HELP) |
     {'pass', 'fail', 'skipped', 'no_text', 'error', 'cancelled', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
     'no_view', 'no_grant_with_values',
