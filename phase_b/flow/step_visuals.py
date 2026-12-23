@@ -22,6 +22,7 @@ from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
 from phase_b.flow.visuals import build_card_visuals
 from phase_b.engine.bucket_position import bucket_calendar, label_of
+from phase_b.engine.hidden import Hidden, shown
 from phase_b.index import policy
 
 
@@ -51,6 +52,8 @@ def _member_of(column: str) -> str | None:
 
 def _raw(value: Any):
     """A raw JSON value: numbers stay numbers (Decimal -> int or float), dates become ISO text, NULL stays null."""
+    if isinstance(value, Hidden):
+        return str(value)
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, Decimal):
@@ -60,6 +63,15 @@ def _raw(value: Any):
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     return str(value)
+
+
+def _point(value: Any):
+    """A value of a chart: a hidden number is no point (PRV-16)."""
+    return None if isinstance(value, Hidden) else _raw(value)
+
+
+def _derived(run) -> dict:
+    return {k: shown(v, run.derived_labels.get(k)) for k, v in run.derived_metrics.items()}
 
 
 class _Values:
@@ -116,13 +128,13 @@ class _Values:
                 labels.setdefault(col, {})[raw] = label_of(start, grain, ir, cal)
         return labels
 
-    def _table(self, runs: list[ShapedRun], columns: list[str]) -> VisualData:
+    def _table(self, runs: list[ShapedRun], columns: list[str], cell=_raw) -> VisualData:
         cols = self._keep(columns)
-        pairs = [(sr, {**sr.run.derived_metrics, **r}) for sr in runs for r in sr.rows]
+        pairs = [(sr, {**_derived(sr.run), **r}) for sr in runs for r in sr.rows]
         cut = len(pairs) > self.limit
         truncated = cut or any(sr.run.rows_meta is not None and sr.run.rows_meta.truncated for sr in runs)
         return VisualData(columns=cols,
-                          rows=[[_raw(r.get(c)) for c in cols] for _, r in pairs[:self.limit]],
+                          rows=[[cell(r.get(c)) for c in cols] for _, r in pairs[:self.limit]],
                           truncated=truncated,
                           column_labels=self._column_labels(cols, runs),
                           value_labels=self._value_labels(pairs[:self.limit], cols) or None)
@@ -136,7 +148,7 @@ class _Values:
                 value = sr.rows[0][col]
                 break
             if col in sr.run.derived_metrics:
-                value = sr.run.derived_metrics[col]
+                value = _derived(sr.run)[col]
                 break
         return VisualData(columns=cols,
                           rows=[[_raw(value)]] if cols else [],
@@ -149,13 +161,13 @@ class _Values:
         cols = ([key] if key else []) + [c for c in (spec.series or [spec.measure]) if c in present]
         before = baseline_col(TIME_KEY)
         if key != TIME_KEY or not any(sr.run.ir is not None and sr.run.ir.compare for sr in runs):
-            return self._table(runs, cols)
+            return self._table(runs, cols, _point)
         if before in present:                       # a trend of two periods: both dates of each pair (CMP-9)
             cols.insert(1, before)
         # a line is in time order, also when the table has another order; the longer period has the last dates
         def place(r):
             return r.get(key) is None, r.get(key) or r.get(before) or ""
-        return self._table([dataclasses.replace(sr, rows=sorted(sr.rows, key=place)) for sr in runs], cols)
+        return self._table([dataclasses.replace(sr, rows=sorted(sr.rows, key=place)) for sr in runs], cols, _point)
 
     def table(self, spec: TableSpec) -> TableSpec:
         data = self._table(self._runs([spec.run_id]), list(spec.columns))

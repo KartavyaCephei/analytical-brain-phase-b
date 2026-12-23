@@ -8,6 +8,8 @@ Pure code. A fact that is not valid is not made:
 - no % change against a zero baseline or over a sign change (engine/calc.py); a measure that changes in percentage
   points gets differences in "pp" and no % change;
 - no change or extreme that a partial time bucket (still open, or cut by the range) could turn around;
+- a hidden count of people, or a value calculated from it, gets no fact, and no fact says or needs its size: no sum, no
+  smallest, no change over the buckets (spec 5, PRV-16);
 - in a trend of two periods each value has the bucket of its own period.
 Percentages are fractions with unit "pct", as in calc.py. The same input gives the same ids and order."""
 from __future__ import annotations
@@ -21,6 +23,7 @@ from typing import TYPE_CHECKING, Literal
 from phase_b.engine import calc
 from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.engine.crossview import _op_kwargs
+from phase_b.engine.hidden import Fewer, Hidden, Masked, number
 from phase_b.flow.b10_shape import TIME_KEY, Shaper, baseline_col, derived_key, split_derived_key
 
 if TYPE_CHECKING:
@@ -84,6 +87,7 @@ def build_facts(info, shaped: list[ShapedRun], *, limit: int) -> list[Fact]:
 
 
 def _number(v) -> Decimal | None:
+    v = number(v)
     if v is None:
         return None
     if isinstance(v, bool):
@@ -105,6 +109,12 @@ class _Run:
         self.measures = [c for c in sr.columns if c.kind == "measure" and c.key in self.keys]
         self.dims = [c for c in sr.columns if c.kind in ("dimension", "time") and c.key in self.keys and not c.baseline]
         self.before = next((c for c in sr.columns if c.key == baseline_col(TIME_KEY) and c.key in self.keys), None)
+        # columns with a hidden number; `unknown`: with one that can be larger than a number that is shown
+        hidden = [(k, v) for r in sr.rows for k, v in r.items() if isinstance(v, Hidden)]
+        self.hidden = {k for k, _ in hidden}
+        self.unknown = {k for k, v in hidden if not isinstance(v, Fewer)}
+        # a line for each masked name would mix people with the same text
+        self.masked = any(isinstance(v, Masked) for r in sr.rows for v in r.values())
         self.timed = any(c.kind == "time" for c in self.dims)
         self.scalar = not self.dims
         self.out: list[tuple[int, Fact]] = []
@@ -266,7 +276,7 @@ class _Run:
         if not self.timed:
             if self.dims:
                 self._ranks(column, items)
-        elif not self.cut:
+        elif not self.cut and not self.masked and column.key not in self.hidden:
             self._bucket_changes(column, items)
 
     def _total_and_share(self, column: ColumnInfo, points: list[_Point]) -> None:
@@ -279,7 +289,9 @@ class _Run:
         if of_share and share.share_scope == "filtered":      # the engine's total of the complete result
             total = _number((self.run.rows_meta.grand_total or {}).get(column.member_id))
         unfiltered = of_share and share.share_scope == "unfiltered"   # a sum of the rows is not the denominator
-        if total is None and many and not self.cut and not unfiltered:
+        if column.key in self.hidden and not of_share:
+            return
+        if total is None and many and not self.cut and not unfiltered and column.key not in self.hidden:
             total = sum((p.value for p in points), Decimal(0))
         self._add(_TOTAL, "total", total, column.unit, column.name, period=column.period, side=column.side)
 
@@ -302,7 +314,8 @@ class _Run:
         complete = [p for p in items if not p.row.partial]
         if len({p.value for p in complete}) < 2:            # one row, or all equal: nothing is the largest
             return
-        for kind, pick, valid in (("largest", max, self._from_top(column)), ("smallest", min, not self.cut)):
+        for kind, pick, valid in (("largest", max, self._from_top(column) and column.key not in self.unknown),
+                                  ("smallest", min, not self.cut and column.key not in self.hidden)):
             best = pick(p.value for p in complete)
             if not valid or pick(p.value for p in items) != best:       # an open bucket is beyond it
                 continue
@@ -311,7 +324,7 @@ class _Run:
                     self._at(_EXTREME, kind, best, column.unit, column, p)
 
     def _ranks(self, column: ColumnInfo, items: list[_Point]) -> None:
-        if len(items) < 2 or not self._from_top(column):
+        if len(items) < 2 or not self._from_top(column) or column.key in self.unknown:
             return
         rank = self.ir.rank             # asked: the place inside a group, or by a measure that is not shown
         if rank is not None and (rank.partition_by or "." in rank.by and rank.by not in self.ir.measures):
@@ -380,7 +393,7 @@ class _Run:
             if not points_apart:
                 self._at(_ASKED, "pct_change", pct.value, pct.unit, column, p, pct.label)
             changes.append((diff.value, p))
-        if len(changes) > 1 and not self.cut:
+        if len(changes) > 1 and not self.cut and not {column.key, key} & self.hidden:
             self._rise_and_fall(column.name, self._difference_unit(column), column.side, changes, "vs baseline")
 
     def _before(self, row: _Row, data: dict, column: ColumnInfo, base: ColumnInfo):
@@ -449,5 +462,5 @@ class _Run:
                 self._add(_ASKED, kind, value, units[op], measure, subject=row.subject, period=point.period,
                           label=label)
                 changes.append((value, point))
-            if kind == "diff" and op != "abs_diff" and len(changes) > 1 and not self.cut:
+            if kind == "diff" and op != "abs_diff" and len(changes) > 1 and not self.cut and key not in self.hidden:
                 self._rise_and_fall(measure, units[op], None, changes, "between sides")

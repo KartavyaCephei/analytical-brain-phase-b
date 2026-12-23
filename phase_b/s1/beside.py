@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Sequence
 
 from phase_b.contracts.beside import ConfirmedNumber, DataProblem, Event
+from phase_b.s1 import personal
 from phase_b.s1.errors import LoaderRefusal
 from phase_b.s1.loader import _Model
 
@@ -34,8 +35,10 @@ def check_period(record: Record, *, index: int | None = None) -> None:
 
 
 def check(doc: dict, records: Sequence[Record]) -> None:
-    """Raise LoaderRefusal for the first wrong record: member_not_found, period_invalid or period_not_closed."""
+    """Raise LoaderRefusal for the first wrong record: member_not_found, period_invalid, period_not_closed or
+    personal_data_not_allowed_here (PRV-4)."""
     m = _Model(doc)
+    protected = personal.of(m).protected
 
     def need(ok: bool, i: int, record: Record, field: str) -> None:
         if not ok:
@@ -45,8 +48,12 @@ def check(doc: dict, records: Sequence[Record]) -> None:
         if isinstance(r, ConfirmedNumber):
             need(r.measure in m.metrics, i, r, "measure")
             need(all(f.member in m.fields for f in r.filters), i, r, "filters")
+            if any(protected(f.member) for f in r.filters):
+                raise _refusal("personal_data_not_allowed_here", r, "filters", i)
         elif isinstance(r, DataProblem):
             need(r.target in m.ds or r.target in m.fields or r.target in m.metrics, i, r, "target")
         else:
             need(r.place is None or r.place.member in m.fields, i, r, "place")
+            if r.place is not None and protected(r.place.member):
+                raise _refusal("personal_data_not_allowed_here", r, "place", i)
         check_period(r, index=i)

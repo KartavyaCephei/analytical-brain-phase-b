@@ -44,10 +44,10 @@ from sqlglot import exp
 
 from phase_b.contracts.ir import Filter, Having, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
-from phase_b.engine import unit_guard
+from phase_b.engine import capabilities, personal_rows, unit_guard
 from phase_b.engine.bucket_position import align_range, bucket_calendar
 from phase_b.index import policy
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import measure_shapes, personal
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
@@ -249,6 +249,46 @@ def _guard_measures(col: str, field_sql: str, pk: list[str], dialect: str) -> li
             {"name": blank, "type": "count", "filters": [{"sql": f"{here}{value} IS NULL"}], "public": False}]
 
 
+def _masked(p: personal.Personal, m, view) -> list[str]:
+    """The dimensions of a view that can be a masked split."""
+    return [mid for mid in view.dimensions if p.kind(mid) == "mask" and p.person_key(mid) is not None]
+
+
+def _mask_text(p: personal.Personal, m, mid: str, dialect: str) -> str:
+    """The masked text of one row (PRV-1, PRV-7). NULL for a blank name and for a row that names no person."""
+    ds, name = mid.split(".", 1)
+    raw = _cubeify(m.fields[mid]["expression"]["sql"], dialect)
+    key = _cubeify(m.fields[p.person_key(mid)]["expression"]["sql"], dialect)
+    text = f"LTRIM(RTRIM(CAST({raw} AS NVARCHAR(4000))))" if dialect == "tsql" else f"TRIM(CAST({raw} AS TEXT))"
+    dots = "N'•••'" if dialect == "tsql" else "'•••'"
+    shown = dots if not p.first_letter(mid) else f"LEFT({text}, 1) {'+' if dialect == 'tsql' else '||'} {dots}"
+    return f"CASE WHEN {key} IS NULL OR NULLIF({text}, '') IS NULL THEN NULL ELSE {shown} END"
+
+
+def _personal_members(b: _Build, cubes: dict[str, dict], dialect: str) -> None:
+    """The hidden members of masked splits. The text is made in the cube of the name; its smallest value is a measure of
+    the FIRST dataset of the view: a measure of the joined table would make Cube read that table a second time, outside
+    the row security of the statement (sql_checks)."""
+    p, m = personal.of(b.m), b.m
+    done: set[tuple[str, str]] = set()
+    for v in m.views:
+        root = v.datasets[0]
+        for mid in _masked(p, m, v):
+            ds, name = mid.split(".", 1)
+            key = p.person_key(mid)
+            text = f"{personal_rows.PREFIX}__{name}__text"
+            if ("", mid) not in done:
+                cubes[ds].setdefault("dimensions", []).extend([
+                    {"name": personal_rows.key_name(ds, name), "sql": _cubeify(m.fields[key]["expression"]["sql"], dialect),
+                     "type": DTYPE.get(m.fields[key].get("datatype"), "string"), "public": False},
+                    {"name": text, "sql": _mask_text(p, m, mid, dialect), "type": "string", "public": False}])
+            if (root, mid) not in done:
+                cubes[root].setdefault("measures", []).append(
+                    {"name": personal_rows.mask_name(ds, name), "type": "min", "public": False,
+                     "sql": "{" + ("CUBE" if root == ds else ds) + "." + text + "}"})
+            done |= {("", mid), (root, mid)}
+
+
 def _policy_columns(info: policy.ModelInfo) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for src in (info.grants_by_ds, info.deny_by_ds):
@@ -304,6 +344,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
                 raise TranslateError("guard_column_not_found", f"{ds}.{col}")
             cube["measures"].extend(_guard_measures(col, f["expression"]["sql"], pk, dialect))
         cubes[ds] = cube
+    people = personal.of(m)
+    if people.active:
+        _personal_members(b, cubes, dialect)
 
     edges: dict[str, list[str]] = {}
     for r in m.doc.get("relationships", []):
@@ -346,6 +389,17 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
         for g in unit_guard.columns_of(info, [x for x in v.measures if x in b.kind]):
             for part in unit_guard.PARTS:
                 add(g.dataset, unit_guard.guard_name(g.column, part), unit_guard.view_name(g.dataset, g.column, part))
+        if people.active:
+            for mid in _masked(people, m, v):
+                ds, nm = mid.split(".", 1)
+                add(ds, personal_rows.key_name(ds, nm), personal_rows.key_name(ds, nm))
+                add(root, personal_rows.mask_name(ds, nm), personal_rows.mask_name(ds, nm))
+            for mid in v.measures:
+                found = people.counts(mid)
+                if found is not None and not found.direct and mid in b.kind:
+                    ds, nm = mid.split(".", 1)
+                    for i in found.parts:
+                        add(ds, f"agg__{nm}__{i}", personal_rows.count_name(ds, nm, i))
         for ds in v.datasets:
             for col in pol_cols.get(ds, []):
                 add(ds, rls_name(ds, col), rls_name(ds, col))
@@ -481,8 +535,17 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     skipped = dict(built.skipped)
     avail = {mid for mid in info.view_members(ir.view) if mid in built.kind}
     view = ir.view
+    people = personal.of(info._m)
 
-    def ref(mid: str) -> str:
+    def ref(mid: str, *, split: bool = False) -> str:
+        if people.protected(mid):               # its value is in no filter, order or column (PRV-6, PRV-8, PRV-9)
+            code = (capabilities.NO_PERSONAL_FILTER if not split else capabilities.COUNT_ONLY
+                    if people.kind(mid) != "mask" else
+                    capabilities.MASK_NEEDS_KEY if people.person_key(mid) is None else None)
+            if code is not None:
+                raise UnsupportedMember(code, mid)
+            if mid in avail:
+                return f"{view}.{personal_rows.key_name(*mid.split('.', 1))}"
         if mid not in avail:
             if mid in skipped:
                 raise UnsupportedMember(skipped[mid], mid)
@@ -493,7 +556,7 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     from phase_b.flow import b6_resolve
     tr = ir.time or b6_resolve.dates_of_filters(ir, info.views[view].ext) or info.views[view].ext.default_time_range
     time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
-    q: dict[str, Any] = {"measures": [ref(x) for x in ir.measures], "dimensions": [ref(x) for x in ir.dimensions]}
+    q: dict[str, Any] = {"measures": [ref(x) for x in ir.measures], "dimensions": [ref(x, split=True) for x in ir.dimensions]}
     ir_filters = [f for f in ir.filters if slice_filters or f.member == time_dim]       # its dates are the time range
     filters: list[dict] = []
     for f in [*_default_filters(info, view, {f.member for f in ir.filters}), *ir_filters]:

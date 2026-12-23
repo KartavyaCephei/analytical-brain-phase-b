@@ -24,6 +24,7 @@ from phase_b.config import LIMITS, Limits
 from phase_b.flow import fmt
 from phase_b.flow.b13_check import _CHANGES, CheckFailure, _iso_day, raw_names_in
 from phase_b.flow.b14_answer import _notes_of
+from phase_b.engine.hidden import Hidden
 from phase_b.flow.disclosures import TEXTS
 from phase_b.flow.facts import OVERALL, Fact
 from phase_b.flow.name_guard import raw_names
@@ -118,6 +119,10 @@ _NO_DATA_RULE = """\
   zero, a drop or a decline, and never compare them with other buckets. If you mention them, say
   "no data yet".
 """
+_HIDDEN_RULE = """\
+- The data lists numbers that are not shown under hidden_values, because they are about very few people. Write such a
+  value exactly as its text there, or leave it out. Never guess it and never call it zero.
+"""
 _SHAPES = {
     "data": "2 to 4 short sentences or bullets",
     "why": "up to 5 bullets with the drivers, ranked by contribution",
@@ -209,6 +214,17 @@ def _name_entries(sr: Any, info: Any, allowed: set[str], question: str) -> list[
     return out
 
 
+def _hidden_entries(sr: Any, ctx: Any, limit: int) -> list[dict]:
+    """The values without a number, each with its text (PRV-18)."""
+    empty = policy.get_model(ctx.manifest).tenant.locale.null_display_label
+    dims = [c for c in sr.columns if c.kind in ("dimension", "time")]
+    cells = [(c, r[c.key], {d.name: empty if r.get(d.key) is None else str(r[d.key]) for d in dims})
+             for r in sr.rows for c in sr.columns if isinstance(r.get(c.key), Hidden)]
+    cells += [(c, sr.run.derived_labels[c.key], {}) for c in sr.columns if c.key in sr.run.derived_metrics
+              and isinstance(sr.run.derived_labels.get(c.key), Hidden)]
+    return [{"of": c.name, **({"group": group} if group else {}), "value": str(v)} for c, v, group in cells[:limit]]
+
+
 def _facts_payload(sr: Any, card: Any, ctx: Any) -> dict:
     info = policy.get_model(ctx.manifest)
     locale = info.tenant.locale
@@ -245,12 +261,13 @@ def _catalog_text(ctx: Any) -> str:
 
 def _follow_ups(ids: list[str], ctx: Any) -> list[str]:
     """Code-built text from allowed member ids only; everything else is dropped (no oracle).
-    A `pii: hide` or `pii: mask` dimension is dropped too: a question about it is always refused
-    (routes.py distinct_values, B7), so it is never offered (spec 9.2)."""
+    A dimension whose split is always refused (B7) is dropped too: `pii: hide`, personal data that is only counted,
+    and a mask without a person key (spec 9.2, PRV-8)."""
     info = policy.get_model(ctx.manifest)
     allowed = _allowed(ctx)
-    pii = {m for m, ext in info.dim_ext.items()
-           if ext is not None and ext.pii in ("hide", "mask")}
+    people = info.personal
+    pii = {m for m in info.dim_ext if people.kind(m) != "allow"
+           and not (people.kind(m) == "mask" and people.person_key(m) is not None)}
     out: list[str] = []
     shown = list(dict.fromkeys(m for m in ids if isinstance(m, str) and m in allowed and m not in pii))
     names = member_names(info, shown, policy.member_views(info, ctx.user))
@@ -281,6 +298,8 @@ def _user_prompt(card: Any, ctx: Any, runs: list, limits: Limits) -> str:
     payload = []
     for sr in runs:
         p = _facts_payload(sr, card, ctx) if getattr(sr, "columns", None) else _run_payload(sr, limits)
+        if getattr(sr, "columns", None) and (hidden := _hidden_entries(sr, ctx, limits.narrative_prompt_rows)):
+            p["hidden_values"] = hidden
         p["shown_by_chart"] = sr.run.run_id in shown
         if getattr(sr, "no_data_buckets", ()):
             p["no_data_buckets"] = list(sr.no_data_buckets)
@@ -392,6 +411,8 @@ async def narrate_card(card: Any, ctx: Any, llm: Any, check: Callable, *,
                             numbers=_NUMBERS[style])
     if kind != "explain" and any(getattr(r, "no_data_buckets", ()) for r in runs):
         system += _NO_DATA_RULE
+    if kind != "explain" and any(getattr(r, "columns", None) and _hidden_entries(r, ctx, 1) for r in runs):
+        system += _HIDDEN_RULE
     fill = str
     if style == "markers":
         locale = policy.get_model(ctx.manifest).tenant.locale

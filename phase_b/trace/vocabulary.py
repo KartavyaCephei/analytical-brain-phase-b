@@ -60,6 +60,7 @@ glossary_term_repeated rule_name_repeated level_repeated level_on_personal_data
 value_meaning_on_personal_data value_meaning_repeated value_meaning_mismatch
 benchmark_repeated benchmark_unit_mismatch measure_date_not_in_view
 rule_kind_not_supported rule_period_required period_invalid period_not_closed
+measure_shows_personal_data personal_data_not_allowed_here
 publish_blocked join_type_inner_undecided'''.split())
 LOADER_CODES = LOADER_CODES | frozenset('''deferred_feature:retail_calendar
 deferred_feature:k_anonymity deferred_feature:max_bytes_scanned

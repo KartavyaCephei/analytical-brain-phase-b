@@ -21,6 +21,7 @@ from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
 from phase_b.engine.bucket_position import bucket_calendar
 from phase_b.engine.crossview import _op_kwargs
+from phase_b.engine.hidden import Hidden, number
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
@@ -212,6 +213,8 @@ class Shaper:
             labels = {**labels, f"{NOTE}total_before_group_filter": ""}
         if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
             labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
+        if any(isinstance(v, Hidden) for r in rows for v in r.values()):                  # PRV-18
+            labels = {**labels, f"{NOTE}small_groups": str(self.info.personal.smallest_group)}
         if meta.ties_extend_beyond_n:
             labels = {**labels, f"{NOTE}rank_ties": str(ir.rank.n)}
         if ir.rank is not None and ir.time_grain is not None:
@@ -273,7 +276,7 @@ class Shaper:
                         raise
                     return meta, rows       # each row is valid alone (for example one per currency): no total
                 aux.append(self._aux(run, "grand_total", "gt"))
-                meta = meta.model_copy(update={"grand_total": total})
+                meta = meta.model_copy(update={"grand_total": self._known(total)})
             return meta, rows
         if share.share_scope == "unfiltered":
             total = self._statement(self.source.grand_total, run, scope="unfiltered")
@@ -283,12 +286,14 @@ class Shaper:
         else:                                  # missing or NULL on the run: fetch one total
             total = self._statement(self.source.grand_total, run, scope="filtered")
             aux.append(self._aux(run, "grand_total", "gt"))
-            meta = meta.model_copy(update={"grand_total": total})
+            meta = meta.model_copy(update={"grand_total": self._known(total)})
         denominator = (total or {}).get(share.measure)
         if denominator is None:
             raise _NoDenominator
         label = self.info.tenant.locale.remainder_label
         m, dim = share.measure, share.by
+        if any(isinstance(r[m], Hidden) for r in rows) and meta.grand_total:      # total - shown rows = hidden count
+            meta = meta.model_copy(update={"grand_total": {**meta.grand_total, m: None}})
         ext = self.info.metric_ext(m)
         shares = self.calc.share_top_n(
             [(r[dim], r[m]) for r in rows], denominator, meta.row_count if ir.rank else None,
@@ -302,6 +307,11 @@ class Shaper:
                         and rows[i][dim] == item.key else {})
             out.append({**original, dim: item.key, m: item.value, "share": item.share})
         return meta, out
+
+    @staticmethod
+    def _known(total: dict) -> dict:
+        """A total that is a hidden count is no number."""
+        return {m: number(v) for m, v in total.items()}
 
     @staticmethod
     def _group_of(rank: Rank, row: dict) -> tuple:
@@ -383,7 +393,9 @@ class Shaper:
             self.info.views[ir.view].ext.default_time_dim
         joined = any(split_side(k)[0] for k in rows[0])         # "a:<measure>": no single measure to fill
         cut = meta.truncated or ir.limit is not None and len(rows) >= ir.limit
-        if joined or cut or ir.having or ir.rank is not None or any(
+        # people with the same masked text are not one series (PRV-6)
+        masked = any(self.info.personal.protected(d) for d in ir.dimensions)
+        if joined or cut or masked or ir.having or ir.rank is not None or any(
                 f.member == main and f.op != "is_not_null" for f in ir.filters):
             # a bucket that is not in the rows may have been removed (filter, rank, limit): filling shows a false 0
             keys = [self._bucket_key(r[TIME_KEY]) for r in rows]

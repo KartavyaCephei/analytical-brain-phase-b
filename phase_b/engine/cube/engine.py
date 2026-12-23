@@ -23,7 +23,7 @@ import sqlglot
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import IRv1
 from phase_b.contracts.user import UserContext
-from phase_b.engine import deferred, rls, semi_additive, unit_guard
+from phase_b.engine import capabilities, deferred, personal_rows, rls, semi_additive, unit_guard
 from phase_b.engine.base import CompiledQuery, EngineResult, Status
 from phase_b.engine.cube import translate
 from phase_b.engine.cube.bind import gateway_form
@@ -33,6 +33,7 @@ from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
 from phase_b.gateway.gateway import Gateway, GatewayContext
 from phase_b.gateway.guard import GatewayRefusal
 from phase_b.index import policy
+from phase_b.s1 import personal
 from phase_b.s1.errors import LoaderRefusal
 
 _DIALECT = {"postgres": "postgres", "mssql": "tsql"}
@@ -120,24 +121,34 @@ class CubeEngine:
         if ir.rank is not None and policy.get_model(manifest).kinds.get(ir.rank.by, "measure") != "measure":
             raise EngineRefusal("error", "rank_by_unknown", ir.rank.by)
         ir = _with_rank(ir)
+        info = policy.get_model(manifest)
+        rows = personal_rows.plan_of(personal.of(info._m), ir)
+        if rows is not None and rows.masks and not ir.order_by:
+            named = ir.time.time_dim if ir.time is not None else None
+            ir = personal_rows.ordered(ir, named or (info.views[ir.view].ext.default_time_dim
+                                                     if ir.view in info.views else None))
+            rows = personal_rows.plan_of(personal.of(info._m), ir)
         try:
             query = translate.ir_to_cube_query(ir, manifest, today=today, slice_filters=slice_filters,
                                                timezone=user.timezone, dialect=self.dialect)
         except translate.SchemaDrift as e:
             raise EngineRefusal("schema_drift", e.code, e.member) from None
         except translate.TranslateError as e:
-            raise EngineRefusal("error", e.code, e.member) from None
+            raise EngineRefusal("not_covered" if e.code in capabilities.PERSONAL_CODES else "error",
+                                e.code, e.member) from None
         if guard is not None:
             hidden = dict.fromkeys(f"{ir.view}.{unit_guard.view_name(g.dataset, g.column, p)}"
                                    for g in guard.columns for p in unit_guard.PARTS)
             query = {**query, "measures": [*query["measures"], *hidden]}
+        if rows is not None:
+            query = {**query, "measures": [*query["measures"], *(f"{ir.view}.{m}" for m in rows.hidden_measures)]}
         try:
             prepared = semi_additive.prepare(ir, manifest, query, self.dialect)
         except semi_additive.SemiRefusal as e:
             raise EngineRefusal("error", e.code, e.detail) from None
         query, plan = prepared if prepared is not None else (query, None)
         cq = self._compile(query, ir.view, user, ctx, plan)
-        return cq if guard is None else dataclasses.replace(cq, guard=guard)
+        return cq if guard is None and rows is None else dataclasses.replace(cq, guard=guard, personal=rows)
 
     def guard_plan(self, ir: IRv1, user: UserContext, ctx: GatewayContext) -> unit_guard.GuardPlan | None:
         """The currency / unit guard of one IR, or None when no selected measure has a guard column."""
@@ -153,6 +164,12 @@ class CubeEngine:
                 if info._m.metric_ext[m].additivity == "semi_additive"}
         if any(x.split(".", 1)[-1] in semi for x in query.get("measures", [])):
             raise EngineRefusal("error", "semi_additive_needs_an_ir")
+        people = personal.of(info._m)
+        closed = {translate.member_name(*x.split(".", 1)) for x in (*info._m.fields, *info._m.metrics)
+                  if people.protected(x) or people.counts(x) is not None}
+        if any(x in closed or x.startswith(personal_rows.PREFIX + "__")
+               for x in (str(m).split(".", 1)[-1] for m in _members(query))):
+            raise EngineRefusal("not_covered", capabilities.NO_PERSONAL_FILTER)      # PRV-11: only an IR is protected
         return self._compile(query, view, user, ctx)
 
     def _compile(self, query: dict, view: str, user: UserContext, ctx: GatewayContext,
@@ -225,10 +242,13 @@ class CubeEngine:
 
     async def execute(self, cq: CompiledQuery, ctx: GatewayContext) -> EngineResult:
         try:
-            res = await self._gateway.run(cq.sql, cq.params, ctx)
+            res = await (self._gateway.run(cq.sql, cq.params, ctx) if cq.personal is None
+                         else self._gateway.run(cq.sql, cq.params, ctx, use_cache=False))         # PRV-19
         except (GatewayRefusal, LoaderRefusal) as e:
             return EngineResult([], list(cq.columns), "error", e.code, cq.sql, cq.params)
-        rows, notes = res.rows, []
+        rows, notes, columns = res.rows, [], list(cq.columns)
+        if cq.personal is not None:
+            columns, rows = personal_rows.finish(cq.personal, columns, rows)
         if cq.semi is not None:
             k = cq.semi.tail
             seen = [r[-k] for r in rows if r[-k] is not None]
@@ -242,7 +262,7 @@ class CubeEngine:
                     counts = " to ".join(str(n) for n in sorted({min(used), max(used)}))
                     notes.append(f"{m}: average over {counts} snapshot days")
             rows = [tuple(r[:-k]) for r in rows]
-        columns, units, found = list(cq.columns), {}, {}
+        units, found = {}, {}
         if cq.guard is not None:                                # cached rows pass here too
             code, columns, rows, units, found = unit_guard.check_result(cq.guard, columns, rows)
             if code is not None:                                # nothing of the result leaves, not even its columns
@@ -250,6 +270,18 @@ class CubeEngine:
         status: Status = "ok" if rows else "empty"
         return EngineResult(rows, columns, status, None, res.executed_sql, cq.params, res.from_cache, notes,
                             row_units=units, guard_units=found)
+
+
+def _members(query: dict) -> list[str]:
+    """Every member that a Cube query names."""
+    out = [*query.get("measures", []), *query.get("dimensions", []), *(o[0] for o in query.get("order", []))]
+    out += [t["dimension"] for t in query.get("timeDimensions", [])]
+    todo = list(query.get("filters", []))
+    while todo:
+        f = todo.pop()
+        out += [f["member"]] if "member" in f else []
+        todo += [*f.get("or", []), *f.get("and", [])]
+    return out
 
 
 def _with_rank(ir: IRv1) -> IRv1:

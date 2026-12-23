@@ -70,6 +70,12 @@ DATE_NOT_SUPPORTED = "declared_date_not_supported"
 RULE_NOT_SUPPORTED = "calculated_rule_not_supported"
 MEANING_NOT_SUPPORTED = "value_meaning_not_supported"
 BENCHMARK_NOT_SUPPORTED = "benchmark_not_supported"
+MASK_NEEDS_KEY = "masked_list_needs_key"
+COUNT_ONLY = "personal_data_count_only"
+NO_PERSONAL_FILTER = "personal_data_no_filter"
+MASKED_COMPARISON = "masked_comparison_not_supported"
+SMALL_GROUP_FILTER = "small_group_filter"
+PERSONAL_CODES = (NO_PERSONAL_FILTER, COUNT_ONLY, MASK_NEEDS_KEY, MASKED_COMPARISON, SMALL_GROUP_FILTER)
 
 
 # ================================================================ refusal codes
@@ -207,6 +213,13 @@ REFUSALS: dict[str, Refusal] = {
     RULE_NOT_SUPPORTED: Refusal("A business rule that needs its own calculation is not supported yet."),
     MEANING_NOT_SUPPORTED: Refusal("A column whose stored values have business words cannot be used yet."),
     BENCHMARK_NOT_SUPPORTED: Refusal("A comparison with a benchmark is not supported yet."),
+    # ---- personal data (flow/b7_personal.py, spec 5)
+    NO_PERSONAL_FILTER: Refusal("Personal data cannot be searched, filtered, sorted or listed."),
+    COUNT_ONLY: Refusal("This personal data can be counted but not shown."),
+    MASK_NEEDS_KEY: Refusal("A list by this personal data is not available, because people with the same name could "
+                            "not be kept apart."),
+    MASKED_COMPARISON: Refusal("A list of people with hidden names cannot be compared side by side."),
+    SMALL_GROUP_FILTER: Refusal("A filter that separates very small groups of people is not allowed."),
     "deferred_feature": Refusal("This question is not supported yet."),
 }
 SENTENCES: dict[str, str] = {code: r.says for code, r in REFUSALS.items()}
@@ -325,12 +338,12 @@ CONFLICTS: dict[frozenset[str], Cells] = {
 MODEL_SETTINGS: dict[str, Cell] = {
     "calendar:gregorian": None, "calendar:fiscal_month": None,
     "calendar:4-4-5": RETAIL_CALENDAR, "calendar:4-5-4": RETAIL_CALENDAR, "calendar:5-4-4": RETAIL_CALENDAR,
-    "min_group_size": PREFIX + "k_anonymity",
+    "min_group_size": On(PREFIX + "k_anonymity"),
     "max_bytes_scanned": PREFIX + "max_bytes_scanned",
     "entitlement_table": PREFIX + "entitlement_rls",
     "column_masks": PREFIX + "column_mask",
-    "pii:mask": PII_MASK,
-    "pii:allow_aggregate_only": PII_COUNT_ONLY,
+    "pii:mask": On(PII_MASK),
+    "pii:allow_aggregate_only": On(PII_COUNT_ONLY),
     "semi_additive_rule:last": None, "semi_additive_rule:latest_snapshot": None,
     "semi_additive_rule:first": On(PREFIX + "semi_additive_first"),
     "semi_additive_rule:avg": On(PREFIX + "semi_additive_avg"),

@@ -18,6 +18,8 @@ section 5). The first failure wins; one card never blocks a sibling.
    a dimension or time dimension) -> error (logged); shared_dimensions vs the dispatch
    case is checked right after step 6 (it needs the dispatch)
 5. filter on a numeric fact column that is not row_filterable -> row_level_fact_filter_v1_1
+4c. personal data (flow/b7_personal.py, spec 5.2, 5.3) -> not_covered with the code of the rule, also for the options of
+    a clarify card
 4b. declarations of the model that are not built yet (flow/b7_gates.py, spec 3.5), for the warehouse routes; a
     clarify card gets the two text gates before its question is asked
 6. cross-view: closed op set, unit_mismatch, non_additive_op (R1), grain, dispatch case 1-4
@@ -39,7 +41,7 @@ from phase_b.contracts.ir import IRv1
 from phase_b.contracts.plan import PlannedSubQuestion, PlanOutput
 from phase_b.db import connect
 from phase_b.engine import capabilities
-from phase_b.flow import b7_gates, security_audit
+from phase_b.flow import b7_gates, b7_personal, security_audit
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b5_clarify import merge_patch
 from phase_b.flow.routes import DISTINCT_REFUSED_TEXT, NO_DEFINITION_TEXT, PII_TEXT
@@ -641,6 +643,10 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
             return quiet
         _check_deferred(ctx, info, sq, plan_refs)
         _check_contract(info, sq, patched, plan_refs)
+        code = b7_personal.check(info, sq, [*sq.query_plans, *(p for p in patched if p is not None)])
+        if code is not None:
+            says = capabilities.SENTENCES[code]
+            return ValidateResult("not_covered", code, says, notice=says)
         if sq.route == "not_covered":            # B4 reasons pass through unchanged
             return ValidateResult("not_covered", sq.not_covered_reason,
                                   sq.not_covered_detail or "")

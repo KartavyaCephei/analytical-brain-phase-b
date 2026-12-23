@@ -177,13 +177,24 @@ Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Se
 | ID | Requirement |
 |---|---|
 | PRV-13 | **Protected count:** a COUNT(DISTINCT) of a protected column or of a `person_key`. |
-| PRV-14 | **Smallest group N:** `min_group_size` when the client sets it. Else 5 when the model has a protected column (open: owner decision 2 of the plan). Else 1, as today. |
+| PRV-14 | **Smallest group N:** `min_group_size` when it is greater than 1. Else 5 when the model has a protected column (the lead continues with 5; the owner can change it). Else 1, as today. |
 | PRV-15 | A protected count from 1 to N-1 is replaced by "fewer than N" directly after the query, before an answer, the store, a log or an AI prompt. 0 stays 0. |
 | PRV-16 | Each value calculated from a replaced count (difference, change, ratio, share) is replaced too. A chart shows no point for it. |
 | PRV-17 | A filter on a protected count with a limit that separates groups below N ("towns with exactly 1 customer") is refused, `small_group_filter`. |
 | PRV-18 | The answer says that small groups are not shown. The writer gets the text "fewer than N", never the number. |
+| PRV-19 | Result cache: the raw rows of a statement with a `person_key` or a protected count are never cached. |
+| PRV-20 | COUNT(*), and a count of the row key, on a table whose row key is a `person_key`, is a protected count too. A column joined by a declared relationship to a `person_key` is a `person_key` too. |
+| PRV-21 | A `person_key` that is also a split is protected like `allow_aggregate_only`. |
+| PRV-22 | Load check: a second field that reads a protected column must be protected too. A row right, a deny rule, a currency column or a unit column cannot use a protected column. Else `personal_data_not_allowed_here`. A row right on the `person_key` stays allowed. |
+| PRV-23 | PRV-3 in detail: the protected column is the direct argument of COUNT or COUNT(DISTINCT), or the THEN value of a CASE without ELSE inside it. It is never in the condition of a CASE. `COUNT(DISTINCT CASE WHEN status = 'open' THEN person_key END)` is allowed and is a protected count. |
+| PRV-24 | PRV-17 in detail: a filter on a protected count is refused when its result is not the same for every count from 1 to N-1. Sorting and ranking by a protected count are allowed. |
+| PRV-25 | A ratio or average that uses a protected count from 1 to N-1 is hidden (PRV-16). |
+| PRV-26 | A blank name shows "(no value)". The order of masked rows never follows the real name or the key, also not for equal numbers. |
+| PRV-27 | A refusal of this section is a card `not_covered`: the detail names the code, the text is in the notice. A replaced count is the text "fewer than N" in its cell; a value calculated from it is empty in the numbers and shown as "not shown". |
 
 **Known limit:** a user can sometimes find a small group by subtracting two totals. Code makes this harder, not impossible.
+
+**Known limits, accepted:** a sum of a group with one person shows the value of that person; a masked list with a filter on a town shows one row for each person of the town; a name that the user types is in the question, so it reaches the planner and the stored chat; the order of small groups is visible when a ranking uses a protected count.
 
 ### 5.4 Tests
 

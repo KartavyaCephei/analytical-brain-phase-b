@@ -266,11 +266,11 @@ def test_one_entry_switches_a_capability_on(monkeypatch):
     assert cap.refusal(ir, None, doc("beta"), "postgres") == cap.HAVING_NOT_SELECTED and text in _prompt()
     monkeypatch.setitem(cap.TABLE, "having.measure:not_selected", cap._all(cap.On(cap.HAVING_NOT_SELECTED)))
     assert cap.refusal(ir, None, doc("beta"), "postgres") is None and text not in _prompt()
-    name = "min_group_size"
+    name = "column_masks"
     code = cap.setting(name)
     monkeypatch.setitem(cap.MODEL_SETTINGS, name, cap.On(code))
     assert cap.setting(name) is None
-    monkeypatch.setattr(config, "FEATURES_OFF", frozenset({"k_anonymity"}))
+    monkeypatch.setattr(config, "FEATURES_OFF", frozenset({"column_mask"}))
     assert cap.setting(name) == code
 
 
