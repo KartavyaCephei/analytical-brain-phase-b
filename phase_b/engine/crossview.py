@@ -6,6 +6,7 @@
   stitched text, run through the gateway, ops in SQL or on engine totals, truncation guard.
 - `_rows_apart`: a grouped compare with a stock measure (v1.1 MEA-5). A snapshot query cannot be a CTE of the stitch, so
   every side runs alone and `python_merge` joins the complete results. `_finish` is the same for both ways.
+  The same way for a count of people that can be too small to show (spec 5): `engine.run` replaces it on each side.
 - `python_merge`: the 7A.5 step 4 join, only when no side is truncated.
 
 Conventions (owner decisions, 19 Dec 2026):
@@ -60,6 +61,7 @@ from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.bind import _TSQL_NAME, gateway_form
 from phase_b.engine.cube import translate
 from phase_b.engine.cube.engine import EngineRefusal
+from phase_b.engine.hidden import Hidden, order_value, shown
 from phase_b.engine.merge_keys import MergeRefusal, merge_rows
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.sql_checks import SqlCheckRefusal, check_policy_sql
@@ -410,6 +412,7 @@ class CrossViewResult:
     params: list | None = None
     statements: int = 0
     units: dict[str, tuple[str, ...]] = field(default_factory=dict)  # guarded measure -> units of the whole result
+    notice: str | None = None                                       # EngineResult.notice of the side that was refused
 
 
 _SNAPSHOT = ": latest snapshot "         # the engine's note of the day used: "<measure>: latest snapshot <day>"
@@ -428,7 +431,7 @@ _STITCH_ERRORS = (ValueError, sqlglot.errors.ParseError)
 
 
 def _num(v) -> float | None:
-    return None if v is None else float(v)
+    return v if v is None or isinstance(v, Hidden) else float(v)        # calc.apply_op hides what uses a hidden number
 
 
 def _op_kwargs(info: policy.ModelInfo, ma: str, mb: str) -> dict:
@@ -492,6 +495,8 @@ async def run_crossview(engine, sides: list[IRv1], combine: CrossFactCombine, us
         code = next((c for c in codes if c != capabilities.CROSS_STOCK_ROWS), codes[0])
         return CrossViewResult("not_covered", code, case=d.case, side_status={j: "not_run" for j in idx})
     info = policy.get_model(manifest)
+    if any(info.personal.protected(m) for i in idx for m in sides[i].dimensions):        # PRV-10; B7 says it first
+        return CrossViewResult("not_covered", capabilities.MASKED_COMPARISON, case=d.case)
     if d.case in (1, 3):
         return await _run_totals(engine, sides, combine, user, ctx, today, d, info)
     if by_position and d.time_grain is not None:
@@ -554,7 +559,7 @@ async def _run_totals(engine, sides, combine, user, ctx, today, d: Dispatch, inf
         if er.status not in ("ok", "empty"):
             res.status = _side_failure(er.status)
             res.error_code = er.error_code or er.status
-            res.side_totals, res.derived_metrics = {}, {}
+            res.side_totals, res.derived_metrics, res.notice = {}, {}, er.notice
             return res
         res.statements += 1
         _add_notes(res, er.notes)
@@ -677,7 +682,7 @@ async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, inf
             res.status, res.error_code, res.truncated_sides = "not_covered", "cross_fact_truncated_v1_1", [i]
             return None
         if er.status not in ("ok", "empty"):
-            _fail(res, i, er.status, er.error_code)
+            _fail(res, i, er.status, er.error_code, er.notice)
             return None
         res.statements += 1
         _add_notes(res, er.notes)
@@ -712,12 +717,16 @@ async def _rows_apart(engine, sides, combine, user, ctx, today, d: Dispatch, inf
 
 async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, info, policies) -> CrossViewResult:
     """Case 2: truncation probe, compile each side, Form C, SEC-3 on the stitched text, one gateway statement. With a
-    stock measure: no probe and no stitch, the rows come from `_rows_apart`."""
+    stock measure or a count of people: no probe and no stitch, the rows come from `_rows_apart`."""
     idx = list(combine.side_indices)
     dialect = engine.dialect
     res = CrossViewResult("ok", case=2, missing_key_policy=combine.missing_key_policy, grain_rollup=d.grain_rollup)
     side_irs = {i: _strip(sides[i], time_grain=d.time_grain) for i in idx}
-    apart = any(capabilities.measure_type(info, m, dialect) == "stock" for i in idx for m in sides[i].measures)
+    # a stock measure or a calculated rule has an outer query of its own, which cannot be a CTE of the stitch; a count of
+    # people is protected by the engine on each side, and a stitched statement would hold the raw counts
+    apart = any(sides[i].rules or capabilities.measure_type(info, m, dialect) == "stock"
+                or info.personal.counts(m) is not None
+                for i in idx for m in sides[i].measures)
 
     # ---- truncation guard: a side cut by its own limit is never stitched (7A.5 step 4, 14.3 #9)
     for i in idx:
@@ -726,7 +735,7 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
             continue
         probe = await engine.run(ir.model_copy(update={"limit": ir.limit + 1}), user, ctx, today=today)
         if probe.status not in ("ok", "empty"):
-            return _fail(res, i, probe.status, probe.error_code)
+            return _fail(res, i, probe.status, probe.error_code, probe.notice)
         res.statements += 1
         if probe.truncated or len(probe.rows) > ir.limit:      # the engine caps a probe at the row limit
             res.truncated_sides.append(i)
@@ -777,6 +786,8 @@ async def _run_stitched(engine, sides, combine, user, ctx, today, d: Dispatch, i
             cq = await asyncio.to_thread(engine.compile, ir, user, ctx, today=today, **hidden)
         except EngineRefusal as e:
             return _fail(res, i, e.status, e.code)
+        if cq.personal is not None:                 # backstop: only `engine.run` protects the rows
+            return _fail(res, i, "not_covered", capabilities.MASKED_COMPARISON)
         if cq.semi is not None:                     # backstop: Form C cannot hold a snapshot query
             res.status, res.error_code = "not_covered", capabilities.CROSS_STOCK_ROWS
             return res
@@ -851,7 +862,7 @@ def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combin
     if any(any(k is None for k in r[:nk]) and sum(r[flag_at:flag_at + len(idx)]) > 1 for r in rows):
         res.null_handling.append("Rows with an empty (NULL) key on several sides are matched as one key.")
     derived = [[o.of(r, _num) for o in ops] for r in rows]
-    rows = [r + tuple(x.value for x in dv) for r, dv in zip(rows, derived)]
+    rows = [r + tuple(shown(x.value, x.label) for x in dv) for r, dv in zip(rows, derived)]
     labels = [{o.key: x.label for o, x in zip(ops, dv) if x.label} for dv in derived]
     # the group filters of every side, then rank, then order_by, on the complete stitched result; the labels follow
     # their rows
@@ -861,7 +872,7 @@ def _finish(res: CrossViewResult, rows: list[tuple], lay: _Layout, sides, combin
             if op is not None:                                  # exact numbers: 0.3 - 0.1 is not less than 0.2
                 values = [op.of(r, _exact).value for r in rows]
             else:
-                values = [_exact(r[columns.index(f"{n}:{h.measure}")]) for r in rows]
+                values = [_exact(order_value(r[columns.index(f"{n}:{h.measure}")])) for r in rows]
             keep = [j for j, v in enumerate(values) if _passes(h, v)]
             rows, labels = [rows[j] for j in keep], [labels[j] for j in keep]
     perm = list(range(len(rows)))
@@ -927,7 +938,7 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
             res.truncated_sides.append(i)
             continue
         if er.status not in ("ok", "empty"):
-            return _fail(res, i, er.status, er.error_code)
+            return _fail(res, i, er.status, er.error_code, er.notice)
         res.statements += 1
         res.side_status[i] = er.status
         _add_notes(res, er.notes)
@@ -964,8 +975,8 @@ async def _run_by_position(engine, sides, combine, user, ctx, today, d: Dispatch
     except MergeRefusal as e:
         res.status, res.error_code = "not_covered", e.code
         return res
-    # one line shows every bucket of the periods; not when a filter may have removed the bucket
-    filtered = any(sides[i].having or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
+    # one line shows every bucket of the periods; not when a filter or a rule may have removed the bucket
+    filtered = any(sides[i].having or sides[i].rules or any(info.kinds.get(f.member) == "time_dimension" for f in sides[i].filters)
                    for i in idx)
     if rows and not nd and not filtered:
         have = {r[0] for r in rows}
@@ -989,16 +1000,16 @@ def _side_failure(status: str) -> str:
     return status if status in ("policy_denied", "not_covered") else "error"
 
 
-def _fail(res: CrossViewResult, side: int, status: str, code: str | None) -> CrossViewResult:
+def _fail(res: CrossViewResult, side: int, status: str, code: str | None, notice: str | None = None) -> CrossViewResult:
     res.side_status[side] = status
     res.status = _side_failure(status)
-    res.error_code = code or status
+    res.error_code, res.notice = code or status, notice
     res.rows, res.row_labels, res.derived_metrics = [], {}, {}
     return res
 
 
 def _exact(v) -> Decimal | None:
-    return None if v is None else Decimal(str(v))
+    return v if v is None or isinstance(v, Hidden) else Decimal(str(v))
 
 
 _COMPARE = {"gt": operator.gt, "gte": operator.ge, "lt": operator.lt, "lte": operator.le, "eq": operator.eq,

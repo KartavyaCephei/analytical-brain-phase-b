@@ -215,6 +215,7 @@ class MeasureExt(Contract):
 
 class DimensionExt(Contract):
     pii: Literal["allow", "mask", "hide", "allow_aggregate_only"] = "allow"
+    mask_form: Literal["first_letter", "full"] = "full"     # what `pii: mask` shows: "A•••" or "•••"
     person_key: str | None = None      # field of the same dataset that names one person
     lookup_mode: Literal["indexed", "live"] = "indexed"
     cardinality_cap: int = 50000

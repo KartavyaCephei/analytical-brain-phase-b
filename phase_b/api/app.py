@@ -147,5 +147,5 @@ def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], 
         return await run_in_threadpool(handle, "api.verdict", request, work)
 
     for feature in _FEATURES:
-        app.include_router(feature.router(api))
+        app.router.routes.extend(feature.router(api).routes)     # flat: include_router hides the paths from app.routes
     return app

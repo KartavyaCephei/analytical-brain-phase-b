@@ -97,3 +97,4 @@ class QueryRun(Contract):
     error_code: str | None = None
     cache_hit: bool = False
     data_as_of: datetime | None = None
+    stale_from: datetime | None = None          # HON-55: with data_as_of from a freshness statement

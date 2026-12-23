@@ -125,15 +125,12 @@ datasets:
     display_name: Target value
     description: Sales target for a month and a currency
     nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, currency_column: currency_code}}]
-  nonportable_extensions:
-  - vendor_name: CEPHEI
-    data: {ident: {parts: [wh_multi, multi_targets]}, grain_keys: [month, currency_code]}
 nonportable_extensions:
 - vendor_name: CEPHEI
   data:
     tenant:
       locale: {babel_locale: en_IN, decimal_places: 2, remainder_label: "All other markets"}
-      calendar: {type: fiscal_month, fiscal_year_start_month: 4, timezone: Asia/Kolkata}
+      calendar: {type: fiscal_month, fiscal_year_start_month: 4, fiscal_year_label: end_year, week_start: mon, timezone: Asia/Kolkata}
       warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
       default_view: trading
       roles:

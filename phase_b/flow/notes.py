@@ -8,6 +8,7 @@ from typing import Iterable
 
 from phase_b.contracts.run import QueryRun
 from phase_b.contracts.ir import IRv1
+from phase_b.engine.base import RuleNote
 from phase_b.flow.disclosures import NOTE, SIDE_IR
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
@@ -42,12 +43,18 @@ def dropped_note(given: Iterable[str], question: str = "") -> dict[str, str]:
 
 def snapshot_note(engine_notes: Iterable[str]) -> dict[str, str]:
     """The snapshot day used, the days of two compared sides when they differ, and the number of days of an average."""
-    engine_notes, out = list(engine_notes), {}
+    engine_notes, out = [n for n in engine_notes if not isinstance(n, RuleNote)], {}
     for code, pattern in (("latest_snapshot", _SNAP), ("snapshot_days_differ", _SIDES), ("snapshot_days", _DAYS)):
         found = list(dict.fromkeys(m.group(1) for n in engine_notes if (m := pattern.search(n))))
         if found:
             out[f"{NOTE}{code}"] = ", ".join(found)
     return out
+
+
+def rule_note(engine_notes: Iterable[str]) -> dict[str, str]:
+    """What a calculated rule means, and what its number leaves out (RUL-T1 to RUL-T5)."""
+    texts = list(dict.fromkeys(str(n) for n in engine_notes if isinstance(n, RuleNote)))
+    return {f"{NOTE}business_rule": " ".join(texts)} if texts else {}
 
 
 def default_notes(applied: Iterable[str], time_text: str) -> dict[str, str]:
@@ -91,7 +98,10 @@ def default_notes_of(resolved) -> dict[str, str]:
     applied = list(getattr(resolved, "applied", None) or [])
     t = getattr(resolved, "time", None)
     start, end = getattr(t, "start", None), getattr(t, "end", None)
-    return default_notes(applied, f"{start} to {end}" if start and end else "all time")
+    out = default_notes(applied, f"{start} to {end}" if start and end else "all time")
+    if dated := getattr(resolved, "date_notes", None):
+        out[f"{NOTE}date_notes"] = " ".join(dated)
+    return out
 
 
 def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dict[str, str]:
@@ -101,7 +111,7 @@ def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dic
         for k, v in plan_notes.get(i, {}).items():
             if v not in out.setdefault(k, []):
                 out[k].append(v)
-    return {k: ", ".join(v) for k, v in out.items()}
+    return {k: (" " if k == f"{NOTE}date_notes" else ", ").join(v) for k, v in out.items()}
 
 
 def side_ir_labels(irs: list[IRv1], side_indices: list[int]) -> dict[str, str]:

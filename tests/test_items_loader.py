@@ -415,13 +415,12 @@ def test_person_key_is_a_field_of_the_dataset(fixture_alpha, key, ok):
         _refused(fixture_alpha, doc, "member_not_found")
 
 
-@pytest.mark.parametrize("pii, code", [("mask", "deferred_feature:pii_mask"),
-                                       ("allow_aggregate_only", "deferred_feature:pii_count_only")])
-def test_masked_and_count_only_data_are_refused_until_step_3(fixture_alpha, pii, code):
-    """CHK-17."""
+@pytest.mark.parametrize("pii", ["mask", "allow_aggregate_only"])
+def test_masked_and_count_only_data_load(fixture_alpha, pii):
+    """PRV-2, in the place of CHK-17."""
     doc = _doc("alpha")
     _d(doc, A_SEG)["pii"] = pii
-    _refused(fixture_alpha, doc, code)
+    _load(fixture_alpha, doc)
 
 
 # ================================================================ CHK-18..20: calculated rules

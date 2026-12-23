@@ -70,6 +70,12 @@ class Level(Contract):
     values: list[LevelValue] = []
 
 
+class CardProblem(Contract):
+    """A known problem of the data behind a card (HON-20)."""
+    severity: Literal["critical", "warning", "info"]
+    text: str
+
+
 class AnswerCard(Contract):
     sub_question_id: str
     question_span: str
@@ -108,6 +114,7 @@ class AnswerCard(Contract):
     notices: list[Notice] = []
     rules: list[str] = []
     level: Level | None = None
+    data_problems: list[CardProblem] = []          # separate from narrative_notice
 
 
 class TurnMetrics(Contract):

@@ -263,18 +263,12 @@ def _m_retail(doc, name):
     h_cal["type"] = "4-4-5"
 
 
-def _m_kanon(doc, name):
-    w.h.tenant(doc)["min_group_size"] = 5
-
-
 def _m_mask(doc, name):
     ds, f = w.W[name].dim.split(".")
     w.v_pii(doc, ds, f, "mask")
 
 
-@pytest.mark.parametrize("mut,field", [
-    (_m_retail, "retail_calendar"), (_m_kanon, "k_anonymity"),
-    (_m_mask, "pii_mask")])
+@pytest.mark.parametrize("mut,field", [(_m_retail, "retail_calendar")])
 def test_deferred_feature_refused(app_conn, name, mut, field):
     doc, _ = _base(name, mut)
     x = w.W[name]
@@ -882,14 +876,13 @@ def test_distinct_values_pii_plus_unknown_is_an_audited_pii_denial(app_conn, nam
     assert payload["members"] == [pii] and UNKNOWN not in json.dumps(payload)
 
 
-def test_distinct_values_mask_stays_deferred(app_conn, name):
+def test_distinct_values_mask_is_refused(app_conn, name):
     doc, _ = _base(name)
     x = w.W[name]
     w.v_pii(doc, *x.dim.split(".", 1), "mask")
     ctx = _ctx(doc, name)
     r = _run(app_conn, ctx, _dv(x.view, x.dim))
-    assert (r.status, r.code, r.detail) == ("not_covered", "deferred_feature",
-                                            "deferred_feature:pii_mask")
+    assert (r.status, r.code) == ("not_covered", "personal_data_no_filter")     # PRV-9
     added = len(_audit(app_conn, ctx))      # a plain int: no connection repr
     assert added == 0
 

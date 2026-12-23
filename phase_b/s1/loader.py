@@ -223,8 +223,8 @@ def _refuse_deferred(m: _Model) -> None:
     if t.calendar.type in ("4-4-5", "4-5-4", "5-4-4"):
         raise _refuse("deferred_feature:retail_calendar", field="calendar.type",
                       value=t.calendar.type)
-    if t.min_group_size > 1:
-        raise _refuse("deferred_feature:k_anonymity", field="min_group_size")
+    if t.min_group_size > 1 and (code := capabilities.setting("min_group_size")):
+        raise _refuse(code, field="min_group_size")
     for mid, ext in m.field_ext.items():
         if ext["dimension"] is not None and ext["dimension"].pii in ("mask", "allow_aggregate_only"):
             code = capabilities.setting(f"pii:{ext['dimension'].pii}")

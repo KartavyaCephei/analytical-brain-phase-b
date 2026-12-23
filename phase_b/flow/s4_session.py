@@ -66,7 +66,8 @@ class SessionStoreImpl:
                 "label": c.question_span, "base": followup.base_of(final, ctx) if final else None,
                 "irs": [r.ir.model_dump(mode="json") for r in runs if r.ir is not None],
                 "runs": [{"run_id": r.run_id, "sql": r.sql, "params": encode_params(r.params)
-                          if r.params is not None else None} for r in runs]})
+                          if r.params is not None else None} for r in runs],
+                **({"data_problems": [p.model_dump() for p in c.data_problems]} if c.data_problems else {})})
         payload = {"turn_id": turn_id, "saved_at": self._now().isoformat(), "cards": cards,
                    "model_version": ctx.model_version, "policy_hash": ctx.user.policy_hash}
         conn = self._connect()

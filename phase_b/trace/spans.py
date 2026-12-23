@@ -21,14 +21,14 @@ ALLOWED_FIELDS = frozenset({
     "latency_ms", "ms", "status", "route", "member_ids", "tokens_in", "tokens_out", "cost_usd", "error_code",
     "error", "model_version", "cards", "statements", "saved", "index", "outcome", "code", "reason",
     "not_covered", "run_count", "llm_calls", "dropped_fields", "dropped_count",
-    "candidates", "top_cosine", "mode", "notes", "partial_reason", "edits", "steps", "plans", "notice", "model", "attempt", "usage_unknown"})
+    "candidates", "top_cosine", "mode", "notes", "partial_reason", "edits", "steps", "plans", "notice", "model", "attempt", "usage_unknown", "ignored"})
 _TEXT = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")             # an id (turn, sub-question, run, step)
 _FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MEMBER = re.compile(r"^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$")      # "<dataset>.<name>"
 _MAX_LIST = 50
 _NUMERIC = frozenset({"latency_ms", "ms", "tokens_in", "tokens_out", "cost_usd", "cards", "statements", "index",
                       "run_count", "model_version", "llm_calls", "edits", "steps", "plans", "dropped_count", "attempt",
-                      "candidates", "top_cosine"})
+                      "candidates", "top_cosine", "ignored"})
 _FLAGS = frozenset({"saved", "not_covered", "usage_unknown"})
 _ENUMS = {"status": ALL_STATUSES, "route": ALL_ROUTES}
 _CODES = frozenset({"error_code", "error", "reason", "code", "outcome"})        # lower-case codes / class names

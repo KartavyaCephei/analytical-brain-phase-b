@@ -93,6 +93,14 @@
       "default": null,
       "title": "Clarify State Id"
      },
+     "data_problems": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/CardProblem"
+      },
+      "title": "Data Problems",
+      "type": "array"
+     },
      "definitions": {
       "default": [],
       "items": {
@@ -828,6 +836,31 @@
      "status"
     ],
     "title": "BlockResult",
+    "type": "object"
+   },
+   "CardProblem": {
+    "additionalProperties": false,
+    "description": "A known problem of the data behind a card (HON-20).",
+    "properties": {
+     "severity": {
+      "enum": [
+       "critical",
+       "warning",
+       "info"
+      ],
+      "title": "Severity",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "severity",
+     "text"
+    ],
+    "title": "CardProblem",
     "type": "object"
    },
    "Cell": {
