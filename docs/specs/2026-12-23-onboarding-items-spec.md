@@ -192,11 +192,11 @@ Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Se
 - Each refusal gives the same text for a person who exists and one who does not.
 - A model without protected columns gives the same Cube model, byte for byte.
 
-## 6. Blocks C to F
+## 7. Blocks C to F: see `2026-12-23-onboarding-items-block-C.md` and `-block-D.md`
 
 Written before each block starts. The requirements in section 2 already bind them.
 
-## 6. Block C, task 4: new search method (review corrections)
+## 6. Task 4: new search method
 
 23 Dec 2026. Scope is plan section 4b and the Dev 1 round 1 brief.
 A name means a member. An area means a view. Section 2 applies.
