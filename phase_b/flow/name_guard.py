@@ -146,7 +146,7 @@ def protected_names(info, shaped, question: str, user) -> frozenset[str]:
     views the user may see (labels, approved synonyms). A spelling of the question counts only for such a name."""
     allowed = policy.allowed_members(info, user)
     found = {display_name(info, m) for m in allowed}
-    found |= {s for m in allowed for s in _synonyms(info.field(m) or {})}
+    found |= {s for m in allowed for s in [*_synonyms(info.field(m) or {}), *info.glossary_names(m)]}
     columns = [c for sr in shaped for c in sr.columns]
     found |= {c.name for c in columns}
     for sr in shaped:

@@ -98,7 +98,10 @@ def default_notes_of(resolved) -> dict[str, str]:
     applied = list(getattr(resolved, "applied", None) or [])
     t = getattr(resolved, "time", None)
     start, end = getattr(t, "start", None), getattr(t, "end", None)
-    return default_notes(applied, f"{start} to {end}" if start and end else "all time")
+    out = default_notes(applied, f"{start} to {end}" if start and end else "all time")
+    if dated := getattr(resolved, "date_notes", None):
+        out[f"{NOTE}date_notes"] = " ".join(dated)
+    return out
 
 
 def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dict[str, str]:
@@ -108,7 +111,7 @@ def merged(plan_notes: dict[int, dict[str, str]], indices: Iterable[int]) -> dic
         for k, v in plan_notes.get(i, {}).items():
             if v not in out.setdefault(k, []):
                 out[k].append(v)
-    return {k: ", ".join(v) for k, v in out.items()}
+    return {k: (" " if k == f"{NOTE}date_notes" else ", ").join(v) for k, v in out.items()}
 
 
 def side_ir_labels(irs: list[IRv1], side_indices: list[int]) -> dict[str, str]:

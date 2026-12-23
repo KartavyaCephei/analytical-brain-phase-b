@@ -19,7 +19,7 @@ from typing import Protocol, Sequence
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import Filter
-from phase_b.contracts.plan import DistinctValuesRequest
+from phase_b.contracts.plan import TERM_PREFIX, DistinctValuesRequest
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun, RowsMeta, TableSpec, VisualData
 from phase_b.contracts.user import UserContext
@@ -127,7 +127,20 @@ def _definition_text(d: dict, names: dict[str, str]) -> str:
         parts.append(f"Additivity: {d['additivity']}.")
     if d["dimensions"]:
         parts.append("Dimensions: " + ", ".join(names[m] for m in d["dimensions"]) + ".")
+    if d.get("rules"):
+        rules = "; ".join(r.strip().removesuffix(".") for r in d["rules"])
+        parts.append(f"Business rules: {rules}" + ("" if rules.endswith(("!", "?")) else "."))
     return " ".join(parts)
+
+
+def _term_text(info: policy.ModelInfo, user, asked: str) -> str | None:
+    """"<Term>: <meaning>" for "term:<word>" when the user may see the term, else None (SRP-33, SRP-34)."""
+    word = asked.removeprefix(TERM_PREFIX).strip().casefold()
+    for t in info.visible_terms(user):
+        if word in (w.casefold() for w in (t.term, *t.other_words)):
+            also = f" (also: {', '.join(t.other_words)})" if t.other_words else ""
+            return f"{t.term}{also}: {t.meaning}"
+    return None
 
 
 def explain(ctx: LoadedContext, members: Sequence[str], *, sub_question_id: str = "sq_1",
@@ -136,16 +149,19 @@ def explain(ctx: LoadedContext, members: Sequence[str], *, sub_question_id: str 
     Owner decision (1): when any asked member is not allowed (unknown, or known but hidden), the
     whole card is refused, with the card of an unknown member: no partial view, no existence
     oracle. B7 writes the audit row for a hidden member; this route writes none."""
-    allowed = policy.allowed_members(policy.get_model(ctx.manifest), ctx.user)
-    defs = explain_definitions(ctx, members) if all(m in allowed for m in members) else []
-    if not defs:
+    info = policy.get_model(ctx.manifest)
+    allowed = policy.allowed_members(info, ctx.user)
+    terms = [_term_text(info, ctx.user, m) for m in dict.fromkeys(members) if m.startswith(TERM_PREFIX)]
+    fields = [m for m in members if not m.startswith(TERM_PREFIX)]
+    ok = all(terms) and all(m in allowed for m in fields)
+    defs = explain_definitions(ctx, fields) if ok else []
+    if not ok or not (defs or terms):
         return _card("explain", "not_covered", sub_question_id, question_span,
                      narrative=NO_DEFINITION_TEXT, not_covered_reason="no_matching_member")
-    info = policy.get_model(ctx.manifest)
     names = member_names(info, [m for d in defs for m in (d["name"], *d["dimensions"])],
                          policy.member_views(info, ctx.user))
     return _card("explain", "ok", sub_question_id, question_span,
-                 narrative="\n".join(_definition_text(d, names) for d in defs))
+                 narrative="\n".join([*terms, *(_definition_text(d, names) for d in defs)]))
 
 
 # ---------- distinct_values ----------

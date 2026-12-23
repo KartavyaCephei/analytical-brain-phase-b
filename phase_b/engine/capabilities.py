@@ -392,7 +392,7 @@ MODEL_SETTINGS: dict[str, Cell] = {
 # a declaration of a model that changes how a question must be calculated or disclosed (GEN-5) -> None when it is
 # built, else the code that refuses the question (flow/b7_gates.py). Change the entry in the commit that builds it.
 DECLARATIONS: dict[str, str | None] = {
-    "measure.date": DATE_NOT_SUPPORTED,
+    "measure.date": None,
     "calculated_rules": None,
     "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
     "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,

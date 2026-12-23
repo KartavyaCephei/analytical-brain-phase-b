@@ -180,6 +180,24 @@ class _MissingSetting(Exception):
     pass
 
 
+# lines for a model that has the item; without it the prompt is as before
+_TERM_LINE = "- A question about the meaning of a glossary term: route explain, explain_members = term:<term>."
+_LEVEL_LINES = ("- Follow-up: 'one level down' or 'go deeper' is the edit level_down.",
+                "- 'Go deeper in <value>' is two edits: replace_filter on the level of that value, then level_down.")
+_DATE_LINE = "- Put the period in time, not in filters. Set time_dim only when the question names that date."
+
+
+def _item_lines(ctx: LoadedContext) -> str:
+    info = policy.get_model(ctx.manifest)
+    lines = [_TERM_LINE] if info.visible_terms(ctx.user) else []
+    if info.visible_levels(ctx.user):
+        lines += _LEVEL_LINES
+    if any((ext := info.metric_ext(m)) is not None and ext.date
+           for m in policy.allowed_members(info, ctx.user)):
+        lines.append(_DATE_LINE)
+    return "".join(f"{line}\n" for line in lines)
+
+
 def _system_prompt(ctx: LoadedContext) -> str:
     """Calendar settings come from the tenant settings only: no silent defaults."""
     settings = ctx.settings or {}
@@ -195,7 +213,7 @@ def _system_prompt(ctx: LoadedContext) -> str:
         lookup_per_extra=LIMITS.lookup_per_extra, lookup_max=LIMITS.lookup_max,
         calendar_type=cal["type"], fiscal_year_start_month=cal["fiscal_year_start_month"],
         fiscal_year_label=cal["fiscal_year_label"], week_start=cal["week_start"], timezone=tz,
-        limits=_limits(ctx))
+        limits=_limits(ctx)) + _item_lines(ctx)
 
 
 _RULE_HELP = """
@@ -233,6 +251,12 @@ def _context_body(pack: ContextPack, ctx: LoadedContext) -> dict:
               "period": r.per, "areas": areas} for r, areas in _visible_rules(ctx)]
     if rules:
         body["rules"] = rules
+    info = policy.get_model(ctx.manifest)
+    if terms := info.visible_terms(ctx.user):
+        body["glossary"] = [{"term": t.term, "meaning": t.meaning, "other_words": list(t.other_words)}
+                            for t in terms]
+    if levels := info.visible_levels(ctx.user):
+        body["levels"] = [{"name": name, "members": members} for name, members in levels]
     kpis = b4_extras.default_kpi_pack(ctx)
     if kpis is not None:
         body["default_kpis"] = kpis

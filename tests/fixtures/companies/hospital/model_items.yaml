@@ -230,7 +230,7 @@ nonportable_extensions:
   data:
     tenant:
       locale: {babel_locale: en_GB, decimal_places: 1, null_display_label: "(not recorded)"}
-      calendar: {type: fiscal_month, fiscal_year_start_month: 4, fiscal_year_label: start_year,
+      calendar: {type: fiscal_month, fiscal_year_start_month: 4, fiscal_year_label: start_year, week_start: mon,
                  timezone: Europe/London}
       warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
       default_view: casualty
