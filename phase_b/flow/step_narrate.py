@@ -11,6 +11,7 @@ from phase_b.config import LIMITS, Limits
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
 from phase_b.contracts.s1_ext import LocaleConfig
+from phase_b.engine.hidden import Hidden
 from phase_b.flow.b12_narrate import narrate_card, summarize_turn
 from phase_b.flow.b10_shape import split_derived_key
 from phase_b.flow.b13_check import (CheckFailure, CheckResult, _any_word, _numbers, check_card, check_text, is_count,
@@ -56,12 +57,39 @@ def _question_numbers(question: str, names: Iterable[str], locale: LocaleConfig)
     return [abs(n.value) for n in _numbers(protect(question, frozenset(names)), locale, set()) if n.bare and n.value is not None]
 
 
+def _without_hidden(text: str, sources: list[ShapedRun]) -> str:
+    """The text without "fewer than N" where the result says so (PRV-18), so that its N is not read as a number.
+    Spaces keep every place. A sentence that names only groups with a number keeps the words, and fails."""
+    groups: dict[str, list[set[str]]] = {}
+    known: set[str] = set()
+    for s in sources:
+        dims = [c.key for c in s.columns if c.kind == "dimension"]
+        for row in s.rows:
+            names = {str(row[k]).casefold() for k in dims if row.get(k) is not None}
+            known |= names
+            for v in {str(v) for v in row.values() if isinstance(v, Hidden)}:
+                groups.setdefault(v, []).append(names)
+        for v in {str(v) for v in s.run.derived_labels.values() if isinstance(v, Hidden)}:
+            groups.setdefault(v, []).append(set())
+    for words, where in groups.items():
+        for start, end in sentence_spans(text):
+            sentence = text[start:end].casefold()
+            named = {n for n in known if n in sentence}
+            if named and not any(not g or g & named for g in where):
+                continue
+            part = re.sub(rf"(?<!\w){re.escape(words)}(?!\w|[.,]\d)", lambda m: " " * len(m[0]), text[start:end],
+                          flags=re.IGNORECASE)
+            text = text[:start] + part + text[end:]
+    return text
+
+
 def _check_result(text: str, sources: list[ShapedRun], ctx: LoadedContext, question: str = "") -> CheckResult:
     """The full B13 result (ok + failures): B12 logs the failure codes of a rejected attempt.
 
     A result with described columns is checked against its typed facts, also when it has none: then no number is right
     (for example two currencies). Results without columns (the steps of a "why" card) are checked against their values.
     A text over both kinds (the turn summary) needs each sentence to pass one of the two."""
+    text = _without_hidden(text, sources)
     described = [s for s in sources if s.columns]
     others = [s for s in sources if not s.columns and (s.rows or s.run.derived_metrics)]
     if not described:

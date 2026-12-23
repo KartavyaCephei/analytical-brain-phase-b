@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from phase_b.contracts.beside import DataProblem
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
 from phase_b.index import policy
@@ -26,6 +27,7 @@ class LoadedContext:
     settings: dict
     allowed_views: set[str]
     session_turns: list[dict]
+    data_problems: list[DataProblem] = field(default_factory=list)      # HON-04: for the cards only
 
 
 def _grant(g) -> dict:
@@ -85,23 +87,41 @@ def _explicit_settings(manifest: dict) -> dict:
     return settings
 
 
+# PUG-7: the one place for "which version is served". The latest version that passed the publish gate (a logged override
+# counts). The first version of a tenant has nothing to replay against: it is served as is, but only when the tenant had
+# no confirmed number at the time that this version was loaded (PUG-1; a retired number counts, the state is not visible
+# to the runtime role).
+_SERVED = """SELECT mv.version FROM phase_b.model_versions mv WHERE mv.tenant_id = %(tenant)s AND (
+  EXISTS (SELECT 1 FROM phase_b.publish_log pl WHERE pl.tenant_id = mv.tenant_id AND pl.to_version = mv.version
+          AND pl.outcome IN ('published', 'overridden'))
+  OR (mv.version = (SELECT min(version) FROM phase_b.model_versions WHERE tenant_id = mv.tenant_id)
+      AND NOT EXISTS (SELECT 1 FROM phase_b.confirmed_numbers cn WHERE cn.tenant_id = mv.tenant_id
+                      AND cn.created_at <= mv.created_at)))
+ORDER BY mv.version DESC LIMIT 1"""
+
+
+def served_version(conn, tenant_id: str) -> int | None:
+    """The live version of a tenant, or None. `conn` is inside the scope of this tenant."""
+    row = conn.execute(_SERVED, {"tenant": tenant_id}).fetchone()
+    return None if row is None else row[0]
+
+
 def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedContext:
     with connect.tenant_scope(conn, user.tenant_id):
-        row = conn.execute(
-            # the latest version that passed the publish gate (a logged override counts); the
-            # first version of a tenant has nothing to replay against and is served as is
-            "SELECT mv.version, mv.manifest FROM phase_b.model_versions mv "
-            "WHERE mv.tenant_id = %s AND (mv.version = (SELECT min(version) FROM "
-            "phase_b.model_versions WHERE tenant_id = mv.tenant_id) OR EXISTS (SELECT 1 FROM "
-            "phase_b.publish_log pl WHERE pl.tenant_id = mv.tenant_id AND pl.to_version = "
-            "mv.version AND pl.outcome IN ('published', 'overridden'))) "
-            "ORDER BY mv.version DESC LIMIT 1", (user.tenant_id,)).fetchone()
+        version = served_version(conn, user.tenant_id)
+        row = None if version is None else conn.execute(
+            "SELECT version, manifest FROM phase_b.model_versions WHERE tenant_id = %s AND version = %s",
+            (user.tenant_id, version)).fetchone()
         turns: list[dict] = []
         if row is not None and session_id is not None:
             turns = [r[0] for r in conn.execute(
                 "SELECT payload FROM phase_b.session_turns WHERE tenant_id = %s AND session_id = %s "
                 "AND user_id = %s ORDER BY created_at, turn_id",
                 (user.tenant_id, session_id, user.user_id))]
+        records = [] if row is None else [
+            DataProblem(**dict(zip(DataProblem.model_fields, r))) for r in conn.execute(
+                f"SELECT {', '.join(DataProblem.model_fields)} FROM phase_b.data_problems WHERE tenant_id = %s "
+                "ORDER BY affected_start NULLS FIRST, target, text", (user.tenant_id,))]
     if row is None:
         raise LoadRefused("no_published_model")
     version, manifest = row
@@ -112,4 +132,5 @@ def load(conn, user: UserContext, *, session_id: str | None = None) -> LoadedCon
     digest = policy_hash(user.tenant_id, version, manifest, user)
     return LoadedContext(user=user.model_copy(update={"policy_hash": digest}),
                          tenant_id=user.tenant_id, model_version=version, manifest=manifest,
-                         settings=settings, allowed_views=views, session_turns=turns)
+                         settings=settings, allowed_views=views, session_turns=turns,
+                         data_problems=records)

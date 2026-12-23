@@ -9,6 +9,8 @@ import math
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+from phase_b.engine.hidden import NOT_SHOWN, Hidden
+
 Op = Literal["diff", "abs_diff", "pct_diff", "ratio", "sum"]
 Grain = Literal["day", "week", "month", "quarter", "year"]
 
@@ -90,6 +92,8 @@ def apply_op(op: Op, a: float | None, b: float | None, *, unit_a: str | None = N
     """One op of 7A.2 on two engine values; `b` is the baseline. A None side gives a None value."""
     if op not in ("diff", "abs_diff", "pct_diff", "ratio", "sum"):
         raise ValueError(f"unknown op: {op!r}")
+    if isinstance(a, Hidden) or isinstance(b, Hidden):      # PRV-16: the result would give the hidden number away
+        return Derived(None, NOT_SHOWN)
     if op == "pct_diff":
         return pct_diff(a, b, negative_baseline_mode=negative_baseline_mode, change_unit=change_unit)
     if a is None or b is None:
@@ -133,8 +137,13 @@ def share_top_n(rows: list[tuple[object, float | None]], total: float | None, n:
                 truncated: bool = False) -> list[ShareRow]:
     """Share of the full `total` (computed before the cut), then the Top N cut, then the remainder row.
     The remainder value is None (so is its share) when the measure is not additive, when the rows were cut by a
-    limit (`truncated`), or when every dropped value is None."""
+    limit (`truncated`), or when every dropped value is None. One hidden value or total hides every share (PRV-16): the
+    total and the other shares would give the hidden value by a subtraction."""
+    hidden = isinstance(total, Hidden) or any(isinstance(v, Hidden) for _, v in rows)
+
     def share(v: float | None) -> float | None:
+        if hidden:
+            return NOT_SHOWN
         return v / total if v is not None and total else None
 
     kept = rows if n is None else rows[:n]
@@ -142,7 +151,8 @@ def share_top_n(rows: list[tuple[object, float | None]], total: float | None, n:
     dropped = rows[len(kept):]
     if remainder_row and dropped:
         real = [v for _, v in dropped if v is not None]
-        rest = sum(real) if real and additive and not truncated else None
+        rest = NOT_SHOWN if any(isinstance(v, Hidden) for v in real) else \
+            sum(real) if real and additive and not truncated else None
         out.append(ShareRow(remainder_label, rest, share(rest), is_remainder=True))
     return out
 

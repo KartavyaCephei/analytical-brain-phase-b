@@ -49,6 +49,12 @@ def phrases(info, mid: str) -> list[tuple[str, ...]]:
     return out
 
 
+def _with_glossary(info, mid: str) -> list[tuple[str, ...]]:
+    """`phrases` and the glossary words of the measure (SRP-31: the rule gate uses `phrases` only)."""
+    words = (tuple(tokens(w)) for w in info.glossary_names(mid))
+    return list(dict.fromkeys([*phrases(info, mid), *(t for t in words if t)]))
+
+
 def contains(hay: tuple[str, ...] | list[str], needle: tuple[str, ...]) -> bool:
     n = len(needle)
     return n > 0 and any(tuple(hay[i:i + n]) == needle for i in range(len(hay) - n + 1))
@@ -74,7 +80,7 @@ def detect(info, user, question: str) -> Ambiguity:
     mviews = policy.member_views(info, user)
     measures = [m for m in mviews if info.kinds.get(m) == "measure"]
     q = tokens(question)
-    ph = {m: phrases(info, m) for m in measures}
+    ph = {m: _with_glossary(info, m) for m in measures}
     found = [(len(p), p) for m in measures for p in ph[m] if contains(q, p)]
     if not found:
         return Ambiguity(False, reason="no measure term")
@@ -208,7 +214,7 @@ def apply(plan: PlanOutput, question: str, ctx, *, session_view: str | None = No
     # closest first, so the cap below cuts the farthest phrases: an exact phrase is the shortest phrase that
     # contains a core term; then longer containing phrases; model order breaks ties (sorted is stable)
     def closeness(m: str) -> int:
-        return min((len(p) for p in phrases(info, m) if any(contains(p, c) for c in res.core)), default=1_000)
+        return min((len(p) for p in _with_glossary(info, m) if any(contains(p, c) for c in res.core)), default=1_000)
 
     ordered = sorted(res.candidates, key=closeness)
     docs = {cand: doc for cand in ordered if (doc := _option_ir(info, mviews, ir, old, cand)) is not None}

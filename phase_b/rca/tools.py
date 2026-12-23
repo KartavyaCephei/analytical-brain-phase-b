@@ -16,9 +16,12 @@ from phase_b.contracts.plan import CrossFactCombine
 from phase_b.contracts.run import QueryRun
 from phase_b.engine import calc, crossview, unit_guard
 from phase_b.engine.cube.engine import CubeEngine
+from phase_b.engine.hidden import NOT_SHOWN, Hidden, number, shown
 from phase_b.engine.period_sides import split_compare
 from phase_b.flow import b6_resolve
+from phase_b.flow.disclosures import NOTE
 from phase_b.flow.b1_load import LoadedContext
+from phase_b.flow.notes import rule_note
 from phase_b.gateway.gateway import GatewayContext
 from phase_b.index import policy
 from phase_b.llm.tools import ToolSpec
@@ -80,8 +83,7 @@ def _dimension_allowed(rc: RcaContext, dim: str) -> bool:
     info = policy.get_model(rc.ctx.manifest)
     if info.kinds.get(dim) != "dimension" or not _allowed(rc, dim):
         return False
-    ext = info.dim_ext.get(dim)
-    return ext is None or ext.pii == "allow"
+    return info.personal.kind(dim) == "allow"
 
 
 def _sides(rc: RcaContext, measures: list[str], dims: list[str]) -> list[IRv1] | None:
@@ -96,7 +98,8 @@ def _sides(rc: RcaContext, measures: list[str], dims: list[str]) -> list[IRv1] |
         return None
     if rcmp.current is None or rcmp.previous is None:
         return None
-    ir = IRv1(view=b.view, measures=measures, dimensions=dims, time=b.time, filters=b.filters, compare=b.compare)
+    ir = IRv1(view=b.view, measures=measures, dimensions=dims, time=b.time, filters=b.filters, compare=b.compare,
+              rules=b.rules)
     return split_compare(ir, rcmp)[0]
 
 
@@ -105,19 +108,29 @@ def periods_of(rc: RcaContext) -> list[TimeRange]:
     return [side.time for side in _sides(rc, rc.baseline.measures, []) or ()]
 
 
-def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None) -> int:
+def _record(rc: RcaContext, ir: IRv1, status: str, *, sql=None, statements=0, code=None, notes=()) -> int:
     """params are never kept: a deny-rule value is a bind parameter and must not reach the answer card.
     Returns the index of the run, so that the tool can add the observation numbers (_numbers)."""
     rc.runs.append(QueryRun(run_id=f"rca_{len(rc.runs) + 1}", sub_question_id="rca", purpose="rca_step", ir=ir,
                             sql=sql, params=None, statements=statements, rows_meta=None, shape=None,
-                            status=status, error_code=code))
+                            status=status, error_code=code, derived_labels=rule_note(notes)))
     return len(rc.runs) - 1
 
 
 def _numbers(rc: RcaContext, i: int, values: dict) -> None:
-    """The numbers of the observation on run i (derived_metrics), so that the number check can see them."""
-    rc.runs[i] = rc.runs[i].model_copy(update={"derived_metrics": {
-        **rc.runs[i].derived_metrics, **{str(k): _num(v) for k, v in values.items()}}})
+    """The numbers of the observation on run i (derived_metrics), so that the number check can see them. A hidden
+    number has no value there, only its text."""
+    run = rc.runs[i]
+    rc.runs[i] = run.model_copy(update={
+        "derived_metrics": {**run.derived_metrics, **{str(k): _num(number(v)) for k, v in values.items()}},
+        "derived_labels": {**run.derived_labels, **_hidden_labels(rc, values)}})
+
+
+def _hidden_labels(rc: RcaContext, values: dict) -> dict[str, str]:
+    """The text of each hidden number, and the note that says why (PRV-18)."""
+    found = {str(k): v for k, v in values.items() if isinstance(v, Hidden)}
+    n = policy.get_model(rc.ctx.manifest).personal.smallest_group
+    return found | {f"{NOTE}small_groups": str(n)} if found else {}
 
 
 def _error(rc: RcaContext, code: str | None) -> dict:
@@ -127,8 +140,13 @@ def _error(rc: RcaContext, code: str | None) -> dict:
     return {"error": code}
 
 
-def _num(v) -> float | None:
-    return None if v is None else float(v)
+def _num(v) -> float | Hidden | None:
+    return v if v is None or isinstance(v, Hidden) else float(v)
+
+
+def _diff(a, b, **kw):
+    d = calc.apply_op("diff", a, b, **kw)
+    return shown(d.value, d.label)
 
 
 async def _totals(rc: RcaContext, sides: list[IRv1]):
@@ -154,7 +172,7 @@ def compare_periods(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     a, b = _totals_of(res, [m])[m]
@@ -165,12 +183,12 @@ def compare_periods(rc: RcaContext, args: dict) -> dict:
     kw = {"unit_a": ext.unit, "unit_b": ext.unit, "change_unit": ext.change_unit,
           "negative_baseline_mode": ext.negative_baseline_mode}
     pct = calc.apply_op("pct_diff", a, b, **kw)
-    diff = calc.apply_op("diff", a, b, **kw).value
-    _numbers(rc, ri, {"a": a, "b": b, "diff": diff, "pct_diff": pct.value})
+    diff, change = _diff(a, b, **kw), shown(pct.value, pct.label)
+    _numbers(rc, ri, {"a": a, "b": b, "diff": diff, "pct_diff": change})
     ta, tb = (s.time for s in sides)
     return {"measure": m, "period_a": [ta.start.isoformat(), ta.end.isoformat()],
             "period_b": [tb.start.isoformat(), tb.end.isoformat()], "a": a, "b": b,
-            "diff": diff, "pct_diff": pct.value, "pct_label": pct.label}
+            "diff": diff, "pct_diff": change, "pct_label": pct.label}
 
 
 def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
@@ -187,21 +205,23 @@ def slice_by_dimension(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, crossview.run_crossview(rc.engine, sides, combine, rc.ctx.user, rc.gctx, today=rc.today))
     if res is None:
         return {"error": "timeout"}
-    si = _record(rc, sides[0], res.status, sql=res.sql, statements=res.statements, code=res.error_code)
+    si = _record(rc, sides[0], res.status, sql=res.sql, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     if not res.rows:
         return {"result": "empty"}
     # a stitched row: key, a, b, in_a, in_b, diff; ranked by ABS(delta) over the complete stitched result
     rows = [{"value": r[0], "a": _num(r[1]), "b": _num(r[2]), "delta": _num(r[-1])} for r in res.rows]
-    rows.sort(key=lambda r: -abs(r["delta"] or 0.0))
+    rows.sort(key=lambda r: -abs(number(r["delta"]) or 0.0))
     tot = _call(rc, _totals(rc, totals))
     if tot is None:
         return {"error": "timeout"}
-    _record(rc, totals[0], tot.status, statements=tot.statements, code=tot.error_code)
+    _record(rc, totals[0], tot.status, statements=tot.statements, code=tot.error_code, notes=tot.notes)
     if tot.status not in ("ok", "empty"):
         return _error(rc, tot.error_code)
-    total_a, total_b = _totals_of(tot, [m])[m]
+    # the total and the other rows would give one hidden count by a subtraction
+    total_a, total_b = (NOT_SHOWN if any(isinstance(r[k], Hidden) for r in rows) else v
+                        for k, v in zip("ab", _totals_of(tot, [m])[m]))
     _numbers(rc, si, {**{f"delta:{r['value']}": r["delta"] for r in rows[:n]},
                       **{f"a:{r['value']}": r["a"] for r in rows[:n]},
                       **{f"b:{r['value']}": r["b"] for r in rows[:n]}, "total_a": total_a, "total_b": total_b})
@@ -227,13 +247,13 @@ def decompose_metric(rc: RcaContext, args: dict) -> dict:
     res = _call(rc, _totals(rc, sides))
     if res is None:
         return {"error": "timeout"}
-    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code)
+    ri = _record(rc, sides[0], res.status, statements=res.statements, code=res.error_code, notes=res.notes)
     if res.status not in ("ok", "empty"):
         return _error(rc, res.error_code)
     if res.status == "empty":
         return {"result": "empty"}
     vals = _totals_of(res, drivers)
-    comps = [{"member": d, "a": a, "b": b, "delta": calc.apply_op("diff", a, b).value}
+    comps = [{"member": d, "a": a, "b": b, "delta": _diff(a, b)}
              for d, (a, b) in vals.items()]
     _numbers(rc, ri, {f"{k}:{c['member']}": c[k] for c in comps for k in ("a", "b", "delta")})
     paired = []

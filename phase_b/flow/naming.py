@@ -42,7 +42,11 @@ def _label(info, member_id: str) -> str | None:
 
 
 def display_name(info, member_id: str) -> str:
-    """NAM-2: the approved label, else the raw name made readable."""
+    """NAM-2: the approved label, else the raw name made readable. An area ("view:<name>") has its own label."""
+    if member_id.startswith("view:"):
+        view = info.views.get(_raw_name(member_id))
+        if view is not None and view.ext.label:
+            return view.ext.label
     return _label(info, member_id) or readable(_raw_name(member_id))
 
 
@@ -188,7 +192,7 @@ def _column(info, irs: list[IRv1], key: str) -> tuple[ColumnInfo, str | None]:
         return made(base, f"{display_name(info, base)} ({grain})", None, "time", ir)
     if member.startswith("in_") and len(member) == 4 and ord(member[3]) - ord("a") < len(irs):
         of = irs[ord(member[3]) - ord("a")]
-        where = f"in {readable(of.view)}" if len({i.view for i in irs}) == len(irs) else f"on side {member[3]}"
+        where = f"in {display_name(info, 'view:' + of.view)}" if len({i.view for i in irs}) == len(irs) else f"on side {member[3]}"
         return made(None, f"Present {where}", None, "derived", of)
     unit = fixed_unit(info, irs[0].measures[0]) if member in _SAME_UNIT_OPS else None
     return made(None, readable(member), unit, "derived", None)
@@ -211,7 +215,7 @@ def describe_columns(info, run: QueryRun, columns: list[str], irs: list[IRv1]) -
     for n, (c, view) in enumerate(found):
         views, periods = (set(x) for x in zip(*of_member.get(c.member_id, {(view, c.period)})))
         if split_side(c.key)[0] and len(periods) > 1:
-            line = f" ({readable(view)})" if len(views) > 1 else ""
+            line = f" ({display_name(info, 'view:' + view)})" if len(views) > 1 else ""
             found[n] = (replace(c, name=f"{c.name}{line} ({period_text(c.period)})"), view)
     names = unique_names([(c.name, view, f"side {c.key[0]}" if _SIDE.fullmatch(c.key) else c.member_id)
                           for c, view in found])

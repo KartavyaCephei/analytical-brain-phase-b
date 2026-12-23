@@ -241,7 +241,7 @@ def test_child_environment_is_an_allowlist_without_any_admin_dsn(monkeypatch, fi
     monkeypatch.setenv("PHASE_B_CANARY_SECRET", "canary")
     with CubeProcess(fixture_alpha) as p:
         env = p.child_env()
-        assert set(env) <= set(ENV_ALLOWLIST) | {k for k in env if k.startswith("CEPHEI_") or k == "CUBEJS_LOG_LEVEL"}
+        assert set(env) <= set(ENV_ALLOWLIST) | {k for k in env if k.startswith("CEPHEI_") or k in ("CUBEJS_LOG_LEVEL", "CUBEJS_DB_QUERY_LIMIT")}
         assert "STORE_DSN" not in env and "PHASE_B_CANARY_SECRET" not in env
         assert config.ADMIN_DSN not in env.values()
         from psycopg.conninfo import conninfo_to_dict

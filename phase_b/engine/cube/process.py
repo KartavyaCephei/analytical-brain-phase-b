@@ -102,6 +102,7 @@ class CubeProcess:
             "CEPHEI_ENGINE": self.engine, "CEPHEI_MODEL_DIR": str(self.model_dir),
             "CEPHEI_CUBE_PORT": str(self.port), "CEPHEI_CUBE_SECRET": self._secret,
             "CEPHEI_POOL_SIZE": str(self.pool_size), "CUBEJS_LOG_LEVEL": "warn",
+            "CUBEJS_DB_QUERY_LIMIT": str(LIMITS.rule_inner_cap),       # the most rows a query may ask for
         })
         if self.engine == "postgres":
             r = self._reader

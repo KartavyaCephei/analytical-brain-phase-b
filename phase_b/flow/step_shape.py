@@ -150,13 +150,15 @@ class _GatewaySource:
 
     def grand_total(self, run: QueryRun, *, scope: str = "filtered") -> dict:
         ir = run.ir
+        if ir.rules and ir.time_grain is not None:      # RUL-32: the whole time is longer than the period of the rule
+            return {}
         measures = list(ir.measures)
         if ir.share is not None and ir.share.measure not in measures:
             measures.append(ir.share.measure)
         # of a comparison: the total of the asked side; its segment filter would go with the compare
         filters = [*ir.filters, *(ir.compare.filter_left if ir.compare else ())]
         q = _strip(ir, measures=measures, filters=filters, dimensions=[], time_grain=None, order_by=[], limit=None,
-                   having=[])
+                   having=[], benchmark=None)
         res = self._run(q, slice_filters=scope != "unfiltered")
         if res.error_code in CODES:             # two currencies in the total: the card is refused, not only its total
             raise GuardRefusal(res.error_code)
@@ -173,7 +175,9 @@ class _GatewaySource:
         ir = run.ir
         keep = default_filters(ir, self.resolved, self.info)
         grain = "year" if not ir.dimensions and self.resolved.time.start is not None else None
-        q = _strip(ir, filters=keep, time_grain=grain, order_by=[], limit=1, having=[])
+        if ir.rules:                            # RUL-33: a rule has a number only for its own period
+            grain = ir.time_grain
+        q = _strip(ir, filters=keep, time_grain=grain, order_by=[], limit=1, having=[], benchmark=None)
         res = self._run(q)
         if res.error_code in CODES:             # refused for what the rows hold: there are rows; no number is shown
             return _Diagnosis(True)
@@ -181,8 +185,8 @@ class _GatewaySource:
             return _Diagnosis(None)
         if not res.rows:
             return _Diagnosis(False)
-        if grain is None and not ir.dimensions and all(v is None for v in res.rows[0]):
-            return _Diagnosis(False)
+        if grain is None and not ir.dimensions and all(v is None or ir.rules and v == 0 for v in res.rows[0]):
+            return _Diagnosis(False)            # a count over nobody is 0
         return _Diagnosis(True)
 
 

@@ -109,6 +109,8 @@ class GatewayDistinctSource:
             raise ValueError("unknown distinct-values dimension")
         if dimension not in info.view_members(view):
             raise ValueError("distinct-values dimension is not in the view")
+        if any(info.personal.kind(m) != "allow" for m in (dimension, *(f.member for f in filters))):
+            raise ValueError("distinct-values of personal data are not available")          # PRV-9, behind the route
         dataset = info.dataset_of(dimension)
         expression = self._expression(dimension, dataset)
         marker = "?" if self._dialect == "tsql" else "%s"

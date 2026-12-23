@@ -20,7 +20,9 @@ from phase_b.contracts.ir import IRv1, Rank
 from phase_b.contracts.run import QueryRun, RowsMeta
 from phase_b.engine import calc as real_calc
 from phase_b.engine.bucket_position import bucket_calendar
+from phase_b.engine.calculated_rules import complete_periods
 from phase_b.engine.crossview import _op_kwargs
+from phase_b.engine.hidden import Hidden, number
 from phase_b.engine.ranking import _sorted_nulls_last, rank_rows
 from phase_b.engine.unit_guard import GuardRefusal, needs_one_unit
 from phase_b.flow.b1_load import LoadedContext
@@ -40,6 +42,7 @@ RANK_BY_NOT_IN_ROWS = "rank_by_not_in_rows"                  # owner: name (prov
 ROWS_TRUNCATED = "rows_truncated"                             # note code (B14 sentence: disclosures)
 # empty-result messages (code-built, no LLM; owner decision 19 Dec 2026)
 FILTERS_REMOVED_ALL_ROWS = "The filters removed all rows."
+FILTERS_AND_RULE_REMOVED_ALL_ROWS = "The filters and the rule removed all rows."
 NO_DATA_IN_TIME_RANGE = "No data in this time range."
 NO_ROWS_MATCHED = "No rows matched the question."     # the diagnostic was refused or failed
 
@@ -212,6 +215,8 @@ class Shaper:
             labels = {**labels, f"{NOTE}total_before_group_filter": ""}
         if meta.truncated:      # B2: a cut result is disclosed (B14 shows the note), never shown as complete
             labels = {**labels, f"{NOTE}{ROWS_TRUNCATED}": str(len(rows))}
+        if any(isinstance(v, Hidden) for r in rows for v in r.values()):                  # PRV-18
+            labels = {**labels, f"{NOTE}small_groups": str(self.info.personal.smallest_group)}
         if meta.ties_extend_beyond_n:
             labels = {**labels, f"{NOTE}rank_ties": str(ir.rank.n)}
         if ir.rank is not None and ir.time_grain is not None:
@@ -273,7 +278,7 @@ class Shaper:
                         raise
                     return meta, rows       # each row is valid alone (for example one per currency): no total
                 aux.append(self._aux(run, "grand_total", "gt"))
-                meta = meta.model_copy(update={"grand_total": total})
+                meta = meta.model_copy(update={"grand_total": self._known(total)})
             return meta, rows
         if share.share_scope == "unfiltered":
             total = self._statement(self.source.grand_total, run, scope="unfiltered")
@@ -283,12 +288,14 @@ class Shaper:
         else:                                  # missing or NULL on the run: fetch one total
             total = self._statement(self.source.grand_total, run, scope="filtered")
             aux.append(self._aux(run, "grand_total", "gt"))
-            meta = meta.model_copy(update={"grand_total": total})
+            meta = meta.model_copy(update={"grand_total": self._known(total)})
         denominator = (total or {}).get(share.measure)
         if denominator is None:
             raise _NoDenominator
         label = self.info.tenant.locale.remainder_label
         m, dim = share.measure, share.by
+        if any(isinstance(r[m], Hidden) for r in rows) and meta.grand_total:      # total - shown rows = hidden count
+            meta = meta.model_copy(update={"grand_total": {**meta.grand_total, m: None}})
         ext = self.info.metric_ext(m)
         shares = self.calc.share_top_n(
             [(r[dim], r[m]) for r in rows], denominator, meta.row_count if ir.rank else None,
@@ -302,6 +309,11 @@ class Shaper:
                         and rows[i][dim] == item.key else {})
             out.append({**original, dim: item.key, m: item.value, "share": item.share})
         return meta, out
+
+    @staticmethod
+    def _known(total: dict) -> dict:
+        """A total that is a hidden count is no number."""
+        return {m: number(v) for m, v in total.items()}
 
     @staticmethod
     def _group_of(rank: Rank, row: dict) -> tuple:
@@ -372,6 +384,9 @@ class Shaper:
         if ir.time_grain is None or ir.share is not None or rng.start is None or rng.end is None:
             return rows, meta, []   # a share run is not a time series (rows may lack the bucket)
         calendar = bucket_calendar(ir, self.info.tenant.calendar)
+        if ir.rules:                # the periods that the rule leaves out have no number: never filled with 0 (RUL-11)
+            whole = complete_periods(rng.start, rng.end, ir.time_grain, calendar, resolved.today)
+            rng = rng if whole is None else replace(rng, start=whole[0], end=whole[1])
         calendar_kwargs = dict(week_start=calendar.week_start,
                                fiscal_year_start_month=calendar.fiscal_year_start_month)
         # Gap fill runs per series (one per combination of dimension values) and per measure.
@@ -383,7 +398,9 @@ class Shaper:
             self.info.views[ir.view].ext.default_time_dim
         joined = any(split_side(k)[0] for k in rows[0])         # "a:<measure>": no single measure to fill
         cut = meta.truncated or ir.limit is not None and len(rows) >= ir.limit
-        if joined or cut or ir.having or ir.rank is not None or any(
+        # people with the same masked text are not one series (PRV-6)
+        masked = any(self.info.personal.protected(d) for d in ir.dimensions)
+        if joined or cut or masked or ir.having or ir.rank is not None or any(
                 f.member == main and f.op != "is_not_null" for f in ir.filters):
             # a bucket that is not in the rows may have been removed (filter, rank, limit): filling shows a false 0
             keys = [self._bucket_key(r[TIME_KEY]) for r in rows]
@@ -505,7 +522,12 @@ class Shaper:
         if share is not None:
             parts.append(f"share of {share.share_scope} total")
         if run.data_as_of is not None:
-            parts.append(f"data as of {Shaper._as_of_date(run, resolved).isoformat()}")
+            # HON-52: the day in the zone of the area, else of the client; the zone of the user never moves it
+            inst = run.data_as_of if run.data_as_of.utcoffset() is not None \
+                else run.data_as_of.replace(tzinfo=timezone.utc)
+            view = self.info.views.get(run.ir.view) if run.ir is not None else None
+            zone = (view.ext.timezone if view else None) or self.info.tenant.calendar.timezone
+            parts.append(f"data as of {local_today(inst, zone).isoformat()}")
         return " | ".join(parts)
 
     # ------------------------------------------------------------ empty result
@@ -522,9 +544,9 @@ class Shaper:
             diag = self._statement(self.source.diagnose, run)
             aux.append(self._aux(run, "diagnostic", "dg"))
             if diag.has_rows is True:
-                message = FILTERS_REMOVED_ALL_ROWS
+                message = FILTERS_AND_RULE_REMOVED_ALL_ROWS if ir.rules else FILTERS_REMOVED_ALL_ROWS
                 suggestions = self._suggest(ir, resolved)
-            elif diag.has_rows is False:
+            elif diag.has_rows is False and not ir.rules:       # with a rule: there may be data, but nobody is kept
                 message = NO_DATA_IN_TIME_RANGE
         except _Cap:
             notices.append(CAP_CODE)

@@ -97,6 +97,19 @@ class Share(Contract):
     remainder_row: bool = True
 
 
+# The planner writes only names; the limit, the period and the target come from the model (SHR-3). No docstrings here:
+# they would become part of the schema the LLM gets.
+class RuleUse(Contract):
+    name: str                              # the name of a calculated rule, as the AI context shows it
+    keep: Literal["yes", "no"] = "yes"     # yes: those the rule holds for; no: the others
+
+
+class BenchmarkUse(Contract):
+    kind: Literal["benchmark", "usual_change"] = "benchmark"
+    asked: Literal["any", "target", "threshold", "earlier_period"] = "any"     # what the question asks for
+    name: str | None = None                # only when the question gives the name
+
+
 class IRv1(Contract):
     ir_version: Literal["1"] = "1"
     view: str
@@ -112,3 +125,5 @@ class IRv1(Contract):
     share: Share | None = None
     order_by: list[tuple[str, Literal["asc", "desc"]]] = []
     limit: int | None = None
+    rules: list[RuleUse] = []
+    benchmark: BenchmarkUse | None = None

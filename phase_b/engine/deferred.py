@@ -16,7 +16,7 @@ def deferred_code(ir: IRv1, manifest: dict, dialect: str = "postgres") -> str | 
 
 
 def single_view_code(ir: IRv1, manifest: dict, dialect: str = "postgres") -> str | None:
-    code = capabilities.refusal(ir, None, manifest, dialect)
+    code = capabilities.refusal(ir, None, manifest, dialect) or capabilities.not_built(ir)
     return capabilities.SINGLE_VIEW_COMPARE if code is None and ir.compare is not None else code
 
 
@@ -28,7 +28,7 @@ def cross_view_code(ir: IRv1, combine: CrossFactCombine, manifest: dict, dialect
     if card and ir.compare is not None:
         return capabilities.SINGLE_VIEW_COMPARE
     if case == 2:
-        return capabilities.refusal(ir, combine, manifest, dialect, paths=("cross_rows",))
+        return capabilities.refusal(ir, combine, manifest, dialect, paths=("cross_rows",)) or capabilities.not_built(ir)
     if not card:
         ir = ir.model_copy(update={"limit": None, "order_by": []})
-    return capabilities.refusal(ir, combine, manifest, dialect, paths=("cross_totals",))
+    return capabilities.refusal(ir, combine, manifest, dialect, paths=("cross_totals",)) or capabilities.not_built(ir)

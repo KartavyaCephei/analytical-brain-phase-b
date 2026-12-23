@@ -1,0 +1,138 @@
+# Made-up orders for the tests of the business rules. No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_rules_world
+description: Orders of a made-up company
+datasets:
+- name: r_orders
+  source: {kind: table, identifier: [wh_r, r_orders]}
+  primary_key: [order_id]
+  fields:
+  - {name: order_id, expression: {sql: order_id}, datatype: Integer}
+  - {name: order_value, expression: {sql: order_value}, datatype: Decimal}
+  - {name: currency_code, expression: {sql: currency_code}, datatype: String}
+  - name: customer_ref
+    expression: {sql: customer_ref}
+    datatype: String
+    display_name: Customer
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: customer_name
+    expression: {sql: customer_name}
+    datatype: String
+    display_name: Customer name
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: region
+    expression: {sql: region}
+    datatype: String
+    display_name: Region
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: status_word
+    expression: {sql: status_word}
+    datatype: String
+    display_name: Status
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: status_code
+    expression: {sql: status_code}
+    datatype: String
+    display_name: Stored status
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: channel
+    expression: {sql: channel}
+    datatype: String
+    display_name: Channel
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: order_date
+    expression: {sql: order_date}
+    datatype: Date
+    display_name: Order date
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: delivery_date
+    expression: {sql: delivery_date}
+    datatype: Date
+    display_name: Delivery date
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  metrics:
+  - name: order_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Number of orders
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: customer_count
+    expression: {sql: COUNT(DISTINCT customer_ref)}
+    datatype: Integer
+    display_name: Customers
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive}}]
+  - name: ticket_count
+    expression: {sql: COUNT(DISTINCT order_id)}
+    datatype: Integer
+    display_name: Tickets
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive}}]
+  - name: value_total
+    expression: {sql: SUM(order_value)}
+    datatype: Decimal
+    display_name: Order value
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, currency_column: currency_code}}]
+  - name: value_average
+    expression: {sql: AVG(order_value)}
+    datatype: Decimal
+    display_name: Average order value
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive, currency_column: currency_code}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_r, r_orders]}, grain_keys: [order_id]}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: en_US}
+      calendar: {type: gregorian, fiscal_year_start_month: 1, fiscal_year_label: end_year, week_start: mon, timezone: UTC}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: orders
+      roles:
+      - {name: manager, access_scope: all_rows}
+      - {name: north, access_scope: grants}
+      - {name: no_customer, access_scope: all_rows, column_blocks: [r_orders.customer_ref]}
+      row_grants:
+      - {role: north, dataset: {parts: [wh_r, r_orders]}, column: region, op: eq, value_source: literal, values: [North]}
+    calculated_rules:
+    - {name: active customers, other_words: [engaged accounts], labels: [current buyers, lapsed buyers],
+       description: Customers who order often, kind: classification, entity: r_orders.customer_ref,
+       measure: r_orders.order_count, op: gte, value: 3, per: month}
+    - {name: rare guests, description: Customers who order seldom, kind: threshold, entity: r_orders.customer_ref,
+       measure: r_orders.order_count, op: lte, value: 2, per: month}
+    - {name: small spenders, description: Customers with a low value, kind: threshold, entity: r_orders.customer_ref,
+       measure: r_orders.value_total, op: lte, value: 50, per: month}
+    - {name: steady shoppers, description: Customers of a quarter, kind: classification, entity: r_orders.customer_ref,
+       measure: r_orders.order_count, op: gte, value: 3, per: quarter}
+    - {name: giant accounts, description: Nobody in this data, kind: classification, entity: r_orders.customer_ref,
+       measure: r_orders.order_count, op: gte, value: 99, per: month}
+    views:
+    - name: orders
+      datasets: [r_orders]
+      measures: [r_orders.order_count, r_orders.customer_count, r_orders.ticket_count, r_orders.value_total,
+                 r_orders.value_average]
+      dimensions: [r_orders.customer_ref, r_orders.customer_name, r_orders.region, r_orders.status_word,
+                   r_orders.status_code, r_orders.channel]
+      time_dimensions: [r_orders.order_date, r_orders.delivery_date]
+      ext: {default_time_dim: r_orders.order_date, alternate_time_dims: [r_orders.delivery_date]}
+    - name: web_orders
+      datasets: [r_orders]
+      measures: [r_orders.order_count, r_orders.customer_count]
+      dimensions: [r_orders.customer_ref, r_orders.region, r_orders.status_word, r_orders.channel]
+      time_dimensions: [r_orders.order_date]
+      ext:
+        default_time_dim: r_orders.order_date
+        default_filters: [{filter: {member: r_orders.channel, op: eq, values: [web]}, overridable: true}]
+    - name: counter
+      datasets: [r_orders]
+      measures: [r_orders.order_count]
+      dimensions: [r_orders.region]
+      time_dimensions: [r_orders.order_date]
+      ext: {default_time_dim: r_orders.order_date}

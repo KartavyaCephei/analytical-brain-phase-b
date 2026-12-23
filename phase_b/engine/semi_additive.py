@@ -42,7 +42,8 @@ _DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _PER_ENTITY = ("last", "first")
 _PK_DAY, _PK_N = "pk__day", "pk__n"
 _INNER, _PICK, _LIMITED = "cq__inner", "cq__pick", "cq__limited"
-_GUARD_AGG = {"lo": "MIN", "hi": "MAX", "blank": "SUM"}       # unit_guard.PARTS over the picked rows
+_GUARD_AGG = {"lo": "MIN", "hi": "MAX", "blank": "SUM",       # unit_guard.PARTS over the picked rows
+              "mask": "MIN"}                                  # personal_rows: the masked text of one person
 
 
 class SemiRefusal(Exception):

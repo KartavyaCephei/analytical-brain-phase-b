@@ -204,8 +204,11 @@ class Limits:
     # meant only in the first N days of a period and only when the question names no year
     open_period_clarify_days: int = 7
     # semi-additive inner query row cap (engine, step 3c); provisional; owner to confirm. Must not exceed Cube's
-    # maximum row limit (CUBEJS_DB_QUERY_LIMIT, default 50000), or Cube rejects the inner query.
+    # maximum row limit (CUBEJS_DB_QUERY_LIMIT = rule_inner_cap), or Cube rejects the inner query.
     semi_additive_inner_cap: int = 50_000
+    # rows of each inner query of a calculated rule: one for each entity and period; they stay in the database. Cube's
+    # own maximum is set to the same number (engine/cube/process.py). Provisional; owner to confirm.
+    rule_inner_cap: int = 1_000_000
     # data-proof runner (scripts/run_proofs.py): scan queries on large tables need more time
     proof_query_timeout_seconds: int = 300
     proof_total_statements: int = 200
