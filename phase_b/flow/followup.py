@@ -116,6 +116,7 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
             raise EditRefused("measure")
         d["order_by"] = [(e.measure if m == d["measures"][0] else m, x) for m, x in d["order_by"]]
         d["measures"] = [e.measure]
+        d["benchmark"] = None                            # SHR-7: a benchmark belongs to its measure
     elif e.op == "set_period":
         d["time"] = e.time
     elif e.op == "period_before":
@@ -143,7 +144,9 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         raise EditRefused("level")                       # level_down is not built yet
     elif e.op == "set_order":
         d["order_by"], d["limit"] = list(e.order_by), e.limit
-    else:                                                # set_rule, remove_rule, set_benchmark (SHR-7)
+    elif e.op == "set_benchmark":                        # SHR-7 (step 9): the benchmark stays in the saved plan
+        d["benchmark"] = e.benchmark
+    else:                                                # set_rule, remove_rule: built with the rules (step 10)
         raise EditRefused("invalid_plan")
 
 

@@ -63,6 +63,7 @@ rule_kind_not_supported rule_period_required period_invalid period_not_closed
 publish_blocked join_type_inner_undecided
 value_meaning_empty value_meaning_character value_meaning_wrong_type value_meaning_on_key
 rule_measure_not_supported rule_value_invalid rule_members_apart benchmark_limits_reversed'''.split())
+FLOW_CODES = FLOW_CODES | {"judging_word"}        # step 9 (BEN-3): a judging word that no fact of code gave
 LOADER_CODES = LOADER_CODES | frozenset('''deferred_feature:retail_calendar
 deferred_feature:k_anonymity deferred_feature:max_bytes_scanned
 deferred_feature:entitlement_rls deferred_feature:pii_mask

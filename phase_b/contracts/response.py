@@ -54,6 +54,8 @@ class AnswerCard(Contract):
     follow_ups: list[str] = []
     verdict_target_id: str
     partial: bool = False
+    # step 9 (BEN-T1 to BEN-T9): what code says about a benchmark of the number, and the dated notices of its period
+    notices: list[str] = []
 
 
 class TurnMetrics(Contract):

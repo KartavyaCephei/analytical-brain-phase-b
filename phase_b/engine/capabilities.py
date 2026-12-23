@@ -395,7 +395,7 @@ DECLARATIONS: dict[str, str | None] = {
     "measure.date": DATE_NOT_SUPPORTED,
     "calculated_rules": RULE_NOT_SUPPORTED,
     "dimension.dirty_value_map": MEANING_NOT_SUPPORTED,
-    "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
+    "measure.benchmarks": None,         # built in step 9 (BEN-47); kinds not built are refused by BEN-7
 }
 
 

@@ -52,7 +52,7 @@ from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_gates, b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
-from phase_b.flow import dates
+from phase_b.flow import benchmarks, dates, notices
 from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -220,6 +220,7 @@ class _Turn:
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
     choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
     question: str = ""              # for the writer, its check and the B7 gates
+    guard_units: dict = field(default_factory=dict)     # run_id -> currencies / units of its rows (step 9, BEN-23)
     spans: tuple[str, ...] = ()     # question_span of every card of the turn, for the B7 gates
 
     async def span(self, step: str, **kw) -> None:
@@ -256,6 +257,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
     engine_notes += res.notes
     if res.status not in _OK_RUN:
         return run, None
+    if ir is not None and ir.benchmark is not None:        # step 9 (BEN-23): the currencies / units of the number, for its target
+        t.guard_units[run.run_id] = res.guard_units
     # B2: the engine's cut flag reaches B10, which discloses it (owner, 21 Dec 2026)
     run = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(res.rows), truncated=res.truncated,
                                                        grand_total=None)})
@@ -828,11 +831,47 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
         empty_notes = list(dict.fromkeys(sr.message for sr in shaped.values() if sr.message))
         if empty_notes:
             card = card.model_copy(update={"narrative_notice": " ".join(empty_notes)})
+    judgement = None
+    if status in ("ok", "partial") and sq.combine is None and len(irs) == 1 and irs[0].benchmark is not None:
+        judgement = await _judge(t, irs[0], resolved[0], runs[0].run_id, shaped)
+        if judgement is not None and judgement.refused:                    # BEN-27: merge_key_ambiguous
+            return _status_card(sq, "not_covered", judgement.refused, None,
+                                narrative_notice=disclosures.NOT_SUPPORTED.get(judgement.refused)), runs
+        if judgement is not None and judgement.facts:
+            labels = {f"{disclosures.NOTE}benchmark": " ".join(judgement.facts)}
+            runs = [notes.with_notes(r, labels) if r.run_id == runs[0].run_id else r for r in runs]
+            shaped = {k: dataclasses.replace(v, run=notes.with_notes(v.run, labels)) for k, v in shaped.items()}
     if status in ("ok", "partial", "empty"):
         t.shaped.update(shaped)
         card = await _visuals(t, card, shaped)
+        extra = list(judgement.texts) if judgement is not None else []
+        if status in ("ok", "partial") and irs:
+            extra += await _notices(t, sq, irs[0], resolved[0])
+        if extra:
+            card = card.model_copy(update={"notices": [*card.notices, *extra]})
+        if judgement is not None and judgement.table is not None:
+            card = card.model_copy(update={"tables": [*card.tables, judgement.table]})
         card = await _narrate(t, card, runs, shaped)
     return card, runs
+
+
+async def _judge(t: _Turn, ir: IRv1, resolved, run_id: str, shaped: dict[str, ShapedRun]):
+    """Step 9: the comparison with the benchmark that the plan asks for (flow/benchmarks.py). None: no rows."""
+    sr = shaped.get(run_id)
+    if sr is None:
+        return None
+    return await benchmarks.judge(t.deps.engine, t.ctx, t.gctx, ir, resolved, sr,
+                                  guard_units=t.guard_units.get(run_id))
+
+
+async def _notices(t: _Turn, sq: PlannedSubQuestion, ir: IRv1, resolved) -> list[str]:
+    """Step 9 (BEN-41 to BEN-45): the dated notices of the period of a data card. A notice is extra information: when
+    the events cannot be read, the card keeps its data and the trace keeps the error class."""
+    try:
+        return await t.db(notices.for_card, t.ctx, ir, resolved.time.start, resolved.time.end)
+    except Exception as e:      # noqa: BLE001 - the data stays; the notices are lost and traced
+        await t.span("notices_error", sub_question_id=sq.sub_question_id, **_exc_fields(e))
+        return []
 
 
 def _without_values(response: TurnResponse) -> TurnResponse:
@@ -870,6 +909,10 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
     t.narrations.append(narration)
     text = narration.text if narration.text and narration.text.strip() else None
+    given = " ".join(r.derived_labels.get(f"{disclosures.NOTE}benchmark", "") for r in runs)
+    if text is not None and _judges_without_a_fact(text, given):      # BEN-3: facts of code reach the writer as notes
+        await t.span("b13", sub_question_id=sq_id, status="fail", ms=0, error_code="judging_word")
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     await t.span("b12", sub_question_id=sq_id, status="ok" if text else "no_text", ms=_ms(started),
                  llm_calls=narration.llm_calls, error_code=narration.reason or (None if text else "no_text"))
     if text is None:            # nothing for B13 to check
@@ -889,6 +932,15 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     if not good:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     return card.model_copy(update={"narrative": text})
+
+
+_JUDGING = re.compile(r"\b(" + "|".join(benchmarks.JUDGING) + r")\b", re.IGNORECASE)
+
+
+def _judges_without_a_fact(text: str, facts: str) -> bool:
+    """BEN-3: a judging word in the text that no fact of code gave to the writer."""
+    allowed = {m.group(1).lower() for m in _JUDGING.finditer(facts)}
+    return any(m.group(1).lower() not in allowed for m in _JUDGING.finditer(text))
 
 
 def _ms(started: float) -> int:

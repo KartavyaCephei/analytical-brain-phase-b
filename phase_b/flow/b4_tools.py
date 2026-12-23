@@ -51,11 +51,17 @@ def _definition(info: policy.ModelInfo, member_id: str, user) -> dict:
         for m in info.view_members(view):
             if info.kinds.get(m) in _DIM_KINDS and view in mviews.get(m, []) and m not in dims:
                 dims.append(m)
-    return {"name": member_id,
-            "description": ent.get("description") or None,
-            "unit": getattr(ext, "unit", None),
-            "additivity": getattr(ext, "additivity", None),
-            "dimensions": dims}
+    out = {"name": member_id,
+           "description": ent.get("description") or None,
+           "unit": getattr(ext, "unit", None),
+           "additivity": getattr(ext, "additivity", None),
+           "dimensions": dims}
+    if ext is not None and ext.benchmarks:
+        from phase_b.flow import benchmarks              # local: step 9 module, not needed for other members
+        listed = benchmarks.listed(info, user, member_id)
+        if listed:                                       # SHR-4: only those the user may see, each with its kind
+            out["benchmarks"] = listed
+    return out
 
 
 # public name for other flow modules (the routes); `_definition` stays for existing callers

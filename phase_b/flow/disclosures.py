@@ -12,6 +12,7 @@ SIDE_IR = "side_ir:"          # key prefix on the cross run: the IR (JSON) of ea
 DISCLOSURE = "disclosure:"     # key prefix in HowMade.definitions (B14 -> response); never shown to a user
 
 TEXTS = {
+    "benchmark": "{v}",          # step 9: the comparison with a benchmark, made by code (flow/benchmarks.py)
     "filter_dropped": "{v} was not found and was left out",
     "remainder": "The remainder row is the sum of the dropped rows",
     "remainder_not_added": "The remainder row has no value, because the values of this measure cannot be added together",
