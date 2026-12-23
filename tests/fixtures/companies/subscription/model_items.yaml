@@ -118,7 +118,7 @@ nonportable_extensions:
   data:
     tenant:
       locale: {babel_locale: en_US, decimal_places: 2, currency_symbol: "$", currency_placement: prefix}
-      calendar: {type: gregorian, fiscal_year_start_month: 1, week_start: sun, timezone: America/New_York}
+      calendar: {type: gregorian, fiscal_year_start_month: 1, week_start: sun, fiscal_year_label: end_year, timezone: America/New_York}
       warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
       default_view: memberships
       roles:

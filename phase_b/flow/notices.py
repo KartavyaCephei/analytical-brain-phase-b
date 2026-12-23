@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from phase_b.contracts.beside import Event
 from phase_b.contracts.ir import IRv1
+from phase_b.contracts.response import Notice
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
 from phase_b.index import policy
@@ -75,8 +76,9 @@ def _place_visible(info, user: UserContext, view: str, member: str, value: str) 
     return True
 
 
-def chosen(events: Sequence[Event], info, user: UserContext, ir: IRv1, start: date, end: date) -> list[str]:
-    """The notice texts of a card with the period [start, end) (BEN-41 to BEN-45)."""
+def chosen(events: Sequence[Event], info, user: UserContext, ir: IRv1, start: date, end: date
+           ) -> tuple[list[Notice], str | None]:
+    """The notices of a card with the period [start, end) (BEN-41 to BEN-45), and "and <n> more" for the notes."""
     last = end - timedelta(days=1)
     shown = []
     for e in events:
@@ -89,19 +91,20 @@ def chosen(events: Sequence[Event], info, user: UserContext, ir: IRv1, start: da
                 continue
         shown.append(e)
     shown.sort(key=lambda e: (e.start, e.name))
-    texts = [(TEXT_PLACE if e.place else TEXT).format(name=e.name, start=e.start.isoformat(), end=e.end.isoformat(),
-                                                    place=e.place.value if e.place else "")
-             for e in shown[:MAX_SHOWN]]
-    if len(shown) > MAX_SHOWN:
-        texts.append(MORE.format(n=len(shown) - MAX_SHOWN))
-    return texts
+    out = [Notice(title=e.name, period_text=f"{e.start.isoformat()} to {e.end.isoformat()}",
+                  text=(TEXT_PLACE if e.place else TEXT).format(name=e.name, start=e.start.isoformat(),
+                                                               end=e.end.isoformat(),
+                                                               place=e.place.value if e.place else ""))
+           for e in shown[:MAX_SHOWN]]
+    more = MORE.format(n=len(shown) - MAX_SHOWN) if len(shown) > MAX_SHOWN else None
+    return out, more
 
 
-def for_card(conn, ctx, ir: IRv1, start: date | None, end: date | None) -> list[str]:
-    """The notices of one data card. No period (all time) gives none."""
+def for_card(conn, ctx, ir: IRv1, start: date | None, end: date | None) -> tuple[list[Notice], str | None]:
+    """The notices of one data card, and "and <n> more". No period (all time) gives none."""
     if start is None or end is None:
-        return []
+        return [], None
     events = _read(conn, ctx.tenant_id)
     if not events:
-        return []
+        return [], None
     return chosen(events, policy.get_model(ctx.manifest), ctx.user, ir, start, end)

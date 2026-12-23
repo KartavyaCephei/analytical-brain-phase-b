@@ -79,7 +79,7 @@ def _names(rc: RcaContext) -> dict[str, str]:
     measures = [m for b in rc.baseline.measures for m in (b, *(getattr(info.metric_ext(b), "drivers", None) or ()))]
     ids = [m for m in measures if m in seen]
     ids += [m for m in info.view_members(view) if m in seen and info.kinds.get(m) == "dimension"
-            and (info.dim_ext.get(m) is None or info.dim_ext[m].pii == "allow")]
+            and info.personal.kind(m) == "allow"]
     return member_names(info, ids, {m: [view] for m in ids})
 
 

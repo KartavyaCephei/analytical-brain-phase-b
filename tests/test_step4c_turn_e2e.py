@@ -48,6 +48,7 @@ from phase_b.flow.steps import (FakeAnswer, FakeCardVisuals, FakeNarrate, FakeNu
 from phase_b.index import s2
 from phase_b.index.s2 import StubLiveLookup
 from phase_b.llm.fake_adapter import RecordedLLM
+from phase_b.s1.errors import ReadOnlyViolation
 from tests.conftest import FIXTURES
 from tests.fixtures import helpers as h
 from tests.fixtures import world4a as w4
@@ -1016,6 +1017,31 @@ def test_b6_a_live_lookup_resolution_statement_counts_in_the_turn_counter(hx, mo
     assert uniq.replace("_", "\\_") in " ".join(str(p) for p in look[0].params)     # LIKE-escaped term
     assert len(look) == 1 and look[0].ctx.turn_id == resp.turn_id
     assert len(hx.gw_calls) == 2 and resp.metrics.warehouse_statements == 2
+
+
+@pytest.mark.parametrize("tool", [False, True], ids=["filter", "tool"])
+def test_b6_a_failed_lookup_is_an_error_card_never_no_value(hx, monkeypatch, tool):
+    """Task 2, fault 1: the lookup of a filter value times out: the card is the error card of a failed query, with the
+    code in the trace; no data statement runs. In a B4 tool the planner gets the code, not an empty list."""
+    monkeypatch.setattr(s2, "route", lambda *a, **k: "live")
+    hx.live_for = live_lookup.live_for(hx.world.eng)
+    real = hx.world.runner.run
+
+    def failing(sql, params=None, **kw):
+        if "SUM(" in sql.upper():
+            return real(sql, params, **kw)
+        raise ReadOnlyViolation("statement_timeout")
+    monkeypatch.setattr(hx.world.runner, "run", failing)
+    if tool:
+        call = _lookup_call("zz")
+        call["args"]["dimension_id"] = hx.text_dim()
+        hx.run(sq(1, plans=[hx.ir(time=_uniq_time())]), tool_calls=[call], llm_cls=ThreadedLLM)
+        assert hx.llm.tool_results == [{"error": "statement_timeout"}]
+        return
+    c = cards(hx.run(sq(1, plans=[hx.ir(filters=[*hx.base_filters(), _eq(hx, "some_value")])])))["sq_1"]
+    assert c.status == "error" and c.narrative_notice is None
+    assert not any("SUM(" in str(g.sql).upper() for g in hx.gw_calls)
+    assert any("statement_timeout" in repr(e) for e in hx.trace.events)
 
 
 def _insert_session_row(hx, session_id: str, uid: str) -> None:

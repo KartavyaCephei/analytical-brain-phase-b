@@ -59,7 +59,8 @@ def test_split_returns_the_card_unchanged():
     """SRP-01."""
     from phase_b.flow import dates
     sq = _data_sq()
-    assert dates.split(policy.get_model(w.doc_of("alpha")), sq) is sq
+    user = w.ctx_of(w.doc_of("alpha"), w.W["alpha"].all_rows_role).user
+    assert dates.split(policy.get_model(w.doc_of("alpha")), user, sq) is sq
 
 
 @pytest.mark.parametrize("hidden", [False, True], ids=["allowed_plan", "hidden_measure"])
@@ -67,7 +68,7 @@ def test_a_refusal_of_split_comes_after_the_policy_check(hidden, audit, monkeypa
     """SRP-01: the refusal is shown only when the B7 check on the given plan passes; B6 does not run."""
     from phase_b.flow import dates
     text = "Those two cannot be calculated together."
-    monkeypatch.setattr(dates, "split", lambda info, sq: b7_gates.Refused("declared_date_not_supported", text))
+    monkeypatch.setattr(dates, "split", lambda info, user, sq: b7_gates.Refused("declared_date_not_supported", text))
     monkeypatch.setattr(b6_resolve, "resolve_ir", lambda *a, **k: pytest.fail("B6 ran"))
     x = w.W["alpha"]
     doc = w.doc_of("alpha")
@@ -122,8 +123,7 @@ def test_the_base_drops_the_declared_date_once_it_is_built(built, time_dim, save
     """SRP-03."""
     x = w.W["alpha"]
     doc = _date_doc("alpha")
-    if built:
-        monkeypatch.setitem(cap.DECLARATIONS, "measure.date", None)
+    monkeypatch.setitem(cap.DECLARATIONS, "measure.date", None if built else cap.DATE_NOT_SUPPORTED)
     names = {"declared": _alt("alpha"), "other": _default_date("alpha"), None: None}
     ir = IRv1(view=x.view, measures=[x.measure], time=TimeRange(kind="all_time", time_dim=names[time_dim]))
     end = date(2025, 4, 1) if start else None

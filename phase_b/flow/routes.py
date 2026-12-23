@@ -7,7 +7,7 @@ B7 (b7_validate) runs before the route and applies the same policy and PII rules
 re-checks them as defence in depth, with the same rules: a member (or filter member) must be
 visible in the view (a plain dataset field in a filter counts when the user's dataset access
 allows it, as in B7); `pii: hide` is policy_denied; `pii: mask` is not_covered
-(deferred_feature:pii_mask). Owner decision (3): an id that is not in the model (view, dimension
+(personal_data_no_filter). Owner decision (3): an id that is not in the model (view, dimension
 or filter member) is refused quietly (no audit row); a known member the user may not see is
 policy_denied with exactly one security_audit event (SEC-8) that holds known ids only. Both show
 the same card."""
@@ -19,7 +19,7 @@ from typing import Protocol, Sequence
 
 from phase_b.config import LIMITS
 from phase_b.contracts.ir import Filter
-from phase_b.contracts.plan import DistinctValuesRequest
+from phase_b.contracts.plan import TERM_PREFIX, DistinctValuesRequest
 from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun, RowsMeta, TableSpec, VisualData
 from phase_b.contracts.user import UserContext
@@ -127,7 +127,20 @@ def _definition_text(d: dict, names: dict[str, str]) -> str:
         parts.append(f"Additivity: {d['additivity']}.")
     if d["dimensions"]:
         parts.append("Dimensions: " + ", ".join(names[m] for m in d["dimensions"]) + ".")
+    if d.get("rules"):
+        rules = "; ".join(r.strip().removesuffix(".") for r in d["rules"])
+        parts.append(f"Business rules: {rules}" + ("" if rules.endswith(("!", "?")) else "."))
     return " ".join(parts)
+
+
+def _term_text(info: policy.ModelInfo, user, asked: str) -> str | None:
+    """"<Term>: <meaning>" for "term:<word>" when the user may see the term, else None (SRP-33, SRP-34)."""
+    word = asked.removeprefix(TERM_PREFIX).strip().casefold()
+    for t in info.visible_terms(user):
+        if word in (w.casefold() for w in (t.term, *t.other_words)):
+            also = f" (also: {', '.join(t.other_words)})" if t.other_words else ""
+            return f"{t.term}{also}: {t.meaning}"
+    return None
 
 
 def explain(ctx: LoadedContext, members: Sequence[str], *, sub_question_id: str = "sq_1",
@@ -136,16 +149,19 @@ def explain(ctx: LoadedContext, members: Sequence[str], *, sub_question_id: str 
     Owner decision (1): when any asked member is not allowed (unknown, or known but hidden), the
     whole card is refused, with the card of an unknown member: no partial view, no existence
     oracle. B7 writes the audit row for a hidden member; this route writes none."""
-    allowed = policy.allowed_members(policy.get_model(ctx.manifest), ctx.user)
-    defs = explain_definitions(ctx, members) if all(m in allowed for m in members) else []
-    if not defs:
+    info = policy.get_model(ctx.manifest)
+    allowed = policy.allowed_members(info, ctx.user)
+    terms = [_term_text(info, ctx.user, m) for m in dict.fromkeys(members) if m.startswith(TERM_PREFIX)]
+    fields = [m for m in members if not m.startswith(TERM_PREFIX)]
+    ok = all(terms) and all(m in allowed for m in fields)
+    defs = explain_definitions(ctx, fields) if ok else []
+    if not ok or not (defs or terms):
         return _card("explain", "not_covered", sub_question_id, question_span,
                      narrative=NO_DEFINITION_TEXT, not_covered_reason="no_matching_member")
-    info = policy.get_model(ctx.manifest)
     names = member_names(info, [m for d in defs for m in (d["name"], *d["dimensions"])],
                          policy.member_views(info, ctx.user))
     return _card("explain", "ok", sub_question_id, question_span,
-                 narrative="\n".join(_definition_text(d, names) for d in defs))
+                 narrative="\n".join([*terms, *(_definition_text(d, names) for d in defs)]))
 
 
 # ---------- distinct_values ----------
@@ -156,8 +172,8 @@ def _denied(text: str, sub_question_id: str, question_span: str) -> DistinctValu
 
 
 def _pii(info: policy.ModelInfo, member: str) -> str | None:
-    ext = info.dim_ext.get(member)
-    return ext.pii if ext is not None and ext.pii in ("hide", "mask") else None
+    kind = info.personal.kind(member)
+    return None if kind == "allow" else kind
 
 
 def _hash(value: object) -> str:
@@ -188,7 +204,7 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
        not in the model is also asked, the card is the one of 1 (a hidden id at that spot stops
        at 1), so the card does not tell unknown from hidden; the audit row stays pii_hidden;
     3. an id that is not in the model -> the same card as 1, no audit row (owner decision 3);
-    4. a member is `pii: mask` -> not_covered (deferred_feature:pii_mask);
+    4. a member is protected personal data (s1/personal.py) -> not_covered (personal_data_no_filter);
     5. the dimension is a measure -> error (distinct_values_not_a_dimension), no audit row.
     With a view that is not in the model, a known member is hidden when no allowed view shows it."""
     info = policy.get_model(ctx.manifest)
@@ -237,10 +253,10 @@ def distinct_values(conn, ctx: LoadedContext, req: DistinctValuesRequest,
                     pii_hide, [req.view] if view_known else [])
     if unknown:
         return refused                              # quiet: no audit row, same card as 1
-    if any(_pii(info, m) == "mask" for m in members):
+    if any(_pii(info, m) is not None for m in members):
         card = _card("distinct_values", "not_covered", sub_question_id, question_span,
                      narrative=PII_TEXT, not_covered_reason="deferred_feature",
-                     not_covered_detail=capabilities.PII_MASK)
+                     not_covered_detail=f"deferred_feature:{capabilities.NO_PERSONAL_FILTER}")
         return DistinctValuesResult(card=card, run=None)
     if info.kinds.get(dim) not in _DIM_KINDS:       # visible, but a measure: a shape error
         card = _card("distinct_values", "error", sub_question_id, question_span,

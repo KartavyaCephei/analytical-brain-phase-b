@@ -8,9 +8,11 @@ import pytest
 
 from phase_b.config import LIMITS
 from phase_b.engine.cube import live_lookup
-from phase_b.engine.cube.engine import CubeEngine
+from phase_b.engine.cube.engine import CubeEngine, EngineRefusal
 from phase_b.engine.cube.live_lookup import CubeLiveLookup
 from phase_b.engine.cube.process import CubeProcess
+from phase_b.index import s2
+from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
 from tests.fixtures import helpers as h
 from tests.step3b_common import ctx, doc, engine_for, gateway, new_tenant, ref, user
 
@@ -124,6 +126,46 @@ def test_a_user_without_access_or_a_blocked_dimension_gets_nothing(proc, pb_db, 
     lk, u, runner = _lookup(proc, pb_db, fixture_alpha, doc("alpha"), "unknown_role")
     assert lk.lookup("events_a.region_code", "code", u) == []
     runner.close()
+
+
+@pytest.mark.parametrize("error,code", [
+    (ReadOnlyViolation("statement_timeout"), "statement_timeout"), (LoaderRefusal("fabric_connect_failed"), "fabric_connect_failed")])
+def test_a_failed_statement_is_an_error_with_its_code_never_no_value(proc, pb_db, error, code):
+    class Failing(_FakeRunner):
+        def run(self, sql, params=None, *, budget=None, timeout_seconds=None):
+            raise error
+    eng = CubeEngine(proc, gateway(Failing(), pb_db))
+    tenant = new_tenant()
+    eng.register(tenant, 1, doc("alpha"))
+    with pytest.raises(s2.LookupFailed) as e:
+        CubeLiveLookup(eng, ctx(tenant)).lookup("segments_a.seg_name", "seg", user(tenant, "role_all"))
+    assert e.value.code == code
+
+
+@pytest.mark.parametrize("codes,expected", [
+    ({"a": ("policy_denied", "no_access")}, ["segment_1"]),             # this area is closed to the user: the other counts
+    ({"a": ("policy_denied", "no_access"), "b": ("policy_denied", "no_access")}, "no_access"),
+    ({"b": ("error", "sec3_check_failed")}, "sec3_check_failed")], ids=["one_closed", "all_closed", "not_compiled"])
+def test_an_area_that_cannot_be_read(proc, pb_db, monkeypatch, codes, expected):
+    eng = CubeEngine(proc, gateway(_FakeRunner(), pb_db))
+    tenant = new_tenant()
+    eng.register(tenant, 1, doc("alpha"))
+    lk, u, dim = CubeLiveLookup(eng, ctx(tenant)), user(tenant, "role_all"), "segments_a.seg_name"
+    [(view, query), *_] = lk._queries(dim, "seg", u)
+    monkeypatch.setattr(lk, "_queries", lambda *a: [("a", query), ("b", query)])
+    real = eng.compile_query
+
+    def compile_query(q, name, *args):
+        if name in codes:
+            raise EngineRefusal(*codes[name])
+        return real(q, view, *args)
+    monkeypatch.setattr(eng, "compile_query", compile_query)
+    if isinstance(expected, list):
+        assert lk.lookup(dim, "seg", u) == expected
+        return
+    with pytest.raises(s2.LookupFailed) as e:
+        lk.lookup(dim, "seg", u)
+    assert e.value.code == expected
 
 
 def test_it_works_when_called_inside_a_running_loop(proc, pb_db, fixture_alpha):

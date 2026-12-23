@@ -26,6 +26,8 @@ TEXTS = {
     "total_before_group_filter": "The total was taken before the filter on the value, so it includes the groups that "
                                  "are not shown",
     "rows_truncated": "Only the first {v} rows are shown; the data has more",
+    "small_groups": "Groups with fewer than {v} people are not shown with their number, and neither is a value "
+                    "calculated from it",
     "rank_ties": "Rows with the same value share a place in the ranking, so there are more than {v}",
     "rank_periods": "Periods without any data are not in the ranking",
     "periods_differ": "The two periods do not have the same number of {v}s, so a {v} that is only in the longer one "
@@ -34,7 +36,11 @@ TEXTS = {
     "uneven_buckets": "The first or the last {v} has a different number of days on the two sides, so its change is not "
                       "like for like",
     "change_of_first_measure": "The filter, the ranking or the order by a change uses the change of {v}",
+    "business_rule": "{v}",                 # whole sentences (calculated_rules.py)
     "default_measure": "Your words fit more than one measure, so the approved default was used: {v}",
+    "date_notes": "{v}",                # the finished sentences of B6, made from the two below
+    "date_of_measure": "{measure} is dated by {date}.",
+    "date_asked": "{measure} is normally dated by {declared}. As asked, {asked} was used.",
 }
 # REQ-2: the sentence of each refusal code, from the capability table
 NOT_SUPPORTED = capabilities.SENTENCES

@@ -13,11 +13,11 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from phase_b.contracts.ir import BenchmarkUse, Filter, IRv1, TimeRange
+from phase_b.contracts.response import BenchmarkNote
 from phase_b.contracts.run import TableSpec, VisualData
 from phase_b.contracts.s1_ext import Benchmark
 from phase_b.contracts.user import UserContext
 from phase_b.engine import merge_keys
-from phase_b.flow.b10_shape import TIME_KEY
 from phase_b.index import policy
 
 # ---- texts (BEN-T1 to BEN-T8)
@@ -37,6 +37,12 @@ _KIND_ASKED = {"target": "target", "threshold": "threshold", "earlier_period": "
 _NOT_BUILT = ("seasonal_baseline", "peer")               # BEN-7: refused by B7, never compared here
 _MONTHS_OF = {"month": 1, "quarter": 3, "year": 12}
 _OSSIE = {"higher_is_better": "increase", "lower_is_better": "decrease"}
+
+
+def _time_key() -> str:
+    """B10's row key of a time bucket (local import: b10_shape -> b6_resolve -> dates -> b7_gates -> this module)."""
+    from phase_b.flow.b10_shape import TIME_KEY
+    return TIME_KEY
 
 
 def _word(text) -> str:
@@ -62,10 +68,13 @@ def direction(info, measure: str) -> str | None:
 def members(info, measure: str, b: Benchmark) -> list[str]:
     """Every member that a benchmark names (SHR-4): its measure, target measure, peer column, splits, filter columns
     and the members of its rule."""
-    from phase_b.flow.b7_gates import rule_members      # local: b7_gates imports this module
+    from phase_b.engine import calculated_rules         # local: keeps the import of this module light
     out = [x for x in (measure, b.measure, b.by, *b.splits, *(f.member for f in b.filters)) if x]
     if b.rule:
-        out += [x for r in info.rules if _word(r.name) == _word(b.rule) for x in rule_members(info, r)]
+        rule = calculated_rules.find(info, b.rule)
+        if rule is not None:
+            views = info.member_views.get(measure, [])              # the area of the measure (its rule date)
+            out += calculated_rules.members(info, rule, views[0] if views else None)
     return out
 
 
@@ -106,10 +115,25 @@ class Judgement:
     facts: list[str] = field(default_factory=list)      # for the writer: the only place of a judging word
     table: TableSpec | None = None           # the number beside its benchmark value
     refused: str | None = None               # merge_key_ambiguous (BEN-27)
+    status: str = "no_match"                 # compared | no_match (spec EF 5.1.2)
+    name: str | None = None                  # the benchmark that was compared
+    tone: str | None = None                  # better | worse | neutral: one number, judged by code
+
+    def note(self) -> BenchmarkNote:
+        """The benchmark block of the card. The number texts (target, difference, change) come later."""
+        return BenchmarkNote(status=self.status, name=self.name, tone=self.tone, words=" ".join(self.texts) or None)
 
 
 def _not_judged(target: bool = False) -> Judgement:
     return Judgement([T3_TARGET if target else T3])
+
+
+def _tone(words: list[str]) -> str | None:
+    """The tone of ONE judged number: only from a judging word that code made (BEN-3)."""
+    if len(words) != 1:
+        return None
+    w = words[0]
+    return "better" if "better than" in w else "worse" if "worse than" in w else None
 
 
 # ================================================================ small helpers
@@ -304,8 +328,8 @@ async def _target(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark, guard
     if not _units_agree(info, measure, b.measure, guard_units, res.guard_units):           # BEN-23
         return _not_judged(True)
     trend = ir.time_grain is not None
-    own_keys = ([TIME_KEY] if trend else []) + [d for d, _ in by_dim]
-    mine = [tuple([_day(r.get(TIME_KEY))] if trend else []) + tuple(r.get(d) for d, _ in by_dim)
+    own_keys = ([_time_key()] if trend else []) + [d for d, _ in by_dim]
+    mine = [tuple([_day(r.get(_time_key()))] if trend else []) + tuple(r.get(d) for d, _ in by_dim)
             + (r.get(measure),) for r in sr.rows]
     cols = list(res.columns)
     time_col = next((c for c in cols if c not in dims and c != b.measure), None) if trend else None
@@ -339,7 +363,9 @@ async def _target(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark, guard
     if no_data and not limited_any:
         texts.append(T5.format(n=no_data))
     columns = [*own_keys, measure, b.measure, "difference", "difference_pct", "against_target"]
-    return Judgement(texts, texts + facts, _table(sr.run.run_id, f"Against {b.name}", columns, rows))
+    judged = [r[-1] for r in rows if r[-1] != NO_TARGET]
+    return Judgement(texts, texts + facts, _table(sr.run.run_id, f"Against {b.name}", columns, rows),
+                     status="compared", name=b.name, tone=_tone(judged) if len(rows) == 1 else None)
 
 
 # ---------------------------------------------------------------- earlier period (BEN-11 to BEN-13)
@@ -386,7 +412,9 @@ async def _earlier(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark) -> J
         facts.append(f"{label}: {_text(value)} is {words} ({_text(prev)}).")
     texts = [T1.format(name=b.name, source=b.source)]
     columns = [*keys, measure, "earlier_period", "difference", "difference_pct", "against_earlier_period"]
-    return Judgement(texts, texts + facts, _table(sr.run.run_id, f"Against {b.name}", columns, rows))
+    judged = [r[-1] for r in rows if r[-1]]
+    return Judgement(texts, texts + facts, _table(sr.run.run_id, f"Against {b.name}", columns, rows),
+                     status="compared", name=b.name, tone=_tone(judged) if len(rows) == 1 else None)
 
 
 # ---------------------------------------------------------------- threshold (BEN-14 to BEN-17)
@@ -416,13 +444,13 @@ def _threshold(ctx, info, ir, resolved, sr, b: Benchmark) -> Judgement:
         value = _num(r.get(measure))
         if value is None:
             continue
-        label = _day(r.get(TIME_KEY)) or "the period"
+        label = _day(r.get(_time_key())) or "the period"
         if dirn is None:                                                                    # BEN-16
             parts = [_against(value, _num(lim), None, _text(_num(lim))) for lim in (b.warn, b.bad) if lim is not None]
             texts.append(f"{label}: {_text(value)} is {' and '.join(parts)}.")
         else:
             texts.append(f"{label}: {_text(value)} is {limit_word(value, b.warn, b.bad, dirn)}.")
-    return Judgement(texts, list(texts))
+    return Judgement(texts, list(texts), status="compared", name=b.name)
 
 
 # ---------------------------------------------------------------- usual monthly change (BEN-34 to BEN-39)
@@ -460,4 +488,5 @@ async def _usual(engine, ctx, gctx, info, ir, resolved, sr) -> Judgement:
             texts.append(T8.format(month=_cal.month_name[month], kind="high"))
         elif month in ext.low_months:
             texts.append(T8.format(month=_cal.month_name[month], kind="low"))
-    return Judgement(texts, texts + [f"{_text(current)} against {_text(prev)} in the month before."])
+    return Judgement(texts, texts + [f"{_text(current)} against {_text(prev)} in the month before."],
+                     status="compared", name="usual monthly change")

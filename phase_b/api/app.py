@@ -11,58 +11,24 @@ Two factories, one resume path each:
 from __future__ import annotations
 
 import asyncio
-import logging
-import time
 from datetime import UTC, datetime
-from typing import Callable, Literal
+from typing import Callable
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
-from pydantic import model_validator
 
-from phase_b.api import spans
+from phase_b.api import routes_conversations, routes_evidence, routes_me, routes_progress
+from phase_b.api.common import UNAUTHORIZED, Api, AskBody, ClarifyBody, HttpError as _Http, VerdictBody
 from phase_b.api.fake_turn import fake_continue_clarify, fake_run_turn
-from phase_b.contracts.base import Contract
 from phase_b.contracts.response import TurnResponse
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
-from phase_b.flow import b0_auth, b1_load
+from phase_b.flow import b1_load, viewer
 from phase_b.flow import b5_clarify as b5
 from phase_b.offline import verdict as verdicts
-from phase_b.flow import disclosures
-from phase_b.tenant_tag import tenant_tag
 
-log = logging.getLogger(__name__)
-UNAUTHORIZED = {"detail": "unauthorized"}
-
-
-class AskBody(Contract):
-    question: str
-    session_id: str | None = None
-
-
-class ClarifyBody(Contract):
-    clarify_state_id: str
-    option_index: int | None = None
-    option_label: str | None = None
-    free_text: str | None = None
-    session_id: str | None = None          # used by the real resume_turn (4c) to load the session
-
-    @model_validator(mode="after")
-    def _one(self):
-        b5.ClarifyAnswer(option_index=self.option_index, option_label=self.option_label,
-                         free_text=self.free_text)          # raises unless exactly one is given
-        return self
-
-
-class VerdictBody(Contract):
-    turn_id: str
-    verdict_target_id: str
-    verdict: Literal["correct", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
-                     "policy_leak", "not_covered_ok", "not_covered_wrong"]
-    note: str | None = None
-    turn_rating: int | None = None
+__all__ = ["AskBody", "ClarifyBody", "VerdictBody", "UNAUTHORIZED", "create_app", "create_test_app"]
+_FEATURES = (routes_me, routes_evidence, routes_progress, routes_conversations)     # one router file per feature
 
 
 def create_app(*, dbname: str, public_key: str, turn_deps,
@@ -91,7 +57,7 @@ def create_app(*, dbname: str, public_key: str, turn_deps,
         return resp
 
     app = _build_app(dbname=dbname, public_key=public_key, span_exporter=span_exporter,
-                     ask_turn=ask_turn, clarify_turn=clarify_turn)
+                     ask_turn=ask_turn, clarify_turn=clarify_turn, turn_deps=turn_deps)
     app.state.turn_deps = turn_deps
     return app
 
@@ -133,58 +99,12 @@ def create_test_app(*, dbname: str, public_key: str,
 def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], None] | None,
                ask_turn: Callable[[str, UserContext, AskBody], TurnResponse],
                clarify_turn: Callable[[str, UserContext, ClarifyBody], TurnResponse],
-               title: str = "Phase B API") -> FastAPI:
+               title: str = "Phase B API", turn_deps=None) -> FastAPI:
     """The routes, auth and spans shared by both factories. /ask calls `ask_turn`, /clarify calls
     `clarify_turn`: one function each, so there is exactly one resume path per app."""
     app = FastAPI(title=title, docs_url=None, redoc_url=None, openapi_url=None)
-    export = span_exporter or spans.jsonl_exporter()
-
-    def parse(model, raw: bytes):
-        """Validate the body AFTER authentication, so an anonymous caller learns nothing."""
-        try:
-            return model.model_validate_json(raw)
-        except ValueError:
-            raise _Http(422, "invalid_request") from None
-
-    def authenticate(request: Request) -> tuple[str, UserContext]:
-        """Bearer token only. No token -> an empty string, which B0 refuses and audits."""
-        auth = request.headers.get("authorization", "")
-        token = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
-        conn = connect.connect_app(dbname)
-        try:
-            return token, b0_auth.verify_token(token, public_key=public_key, audit_conn=conn)
-        finally:
-            conn.close()
-
-    def handle(step: str, request: Request, work: Callable[[str, UserContext], tuple[dict, dict]]):
-        """Run `work(token, user)`; emit one allowlisted span; map errors to fixed bodies."""
-        t0, span, status_code, body = time.monotonic(), {"step": step}, 200, None
-        try:
-            token, user = authenticate(request)
-            body, extra = work(token, user)
-            span.update(extra, status="ok")
-        except b0_auth.AuthRefused:
-            status_code, body = 401, UNAUTHORIZED
-            span.update(status="refused", error_code="unauthorized")
-        except b0_auth.AuthConfigError:
-            status_code, body = 503, {"detail": "server_misconfigured"}
-            span.update(status="error", error_code="auth_config")
-        except _Http as e:
-            status_code, body = e.status, {"detail": e.code}
-            span.update(status="refused" if e.status in (403, 409) else "error", error_code=e.code)
-        except Exception as e:
-            log.error("api error in %s: %s", step, type(e).__name__)   # class only: a message can hold a DSN or text
-            status_code, body = 500, {"detail": "internal_error"}
-            span.update(status="error", error_code="internal_error")
-        span["latency_ms"] = int((time.monotonic() - t0) * 1000)
-        export(spans.export_span(span))
-        return JSONResponse(body, status_code=status_code)
-
-    def turn_span(resp: TurnResponse, user: UserContext) -> dict:
-        members = sorted({m for a in resp.answers if a.how_made for m in disclosures.public_definitions(a.how_made)})
-        return {"route": ",".join(sorted({a.route for a in resp.answers})), "member_ids": members,
-                "tokens_in": resp.metrics.tokens_in, "tokens_out": resp.metrics.tokens_out,
-                "cost_usd": resp.metrics.cost_usd, "tags": [tenant_tag(user.tenant_id)]}
+    api = Api(dbname=dbname, public_key=public_key, span_exporter=span_exporter, turn_deps=turn_deps)
+    parse, handle = api.parse, api.handle
 
     @app.post("/ask")
     async def ask(request: Request):
@@ -192,7 +112,7 @@ def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], 
 
         def work(token, user):
             resp = ask_turn(token, user, parse(AskBody, raw))
-            return resp.model_dump(mode="json"), turn_span(resp, user)
+            return viewer.for_viewer(resp.model_dump(mode="json"), user), api.turn_span(resp, user)
         return await run_in_threadpool(handle, "api.ask", request, work)
 
     @app.post("/clarify")
@@ -201,7 +121,7 @@ def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], 
 
         def work(token, user):
             resp = clarify_turn(token, user, parse(ClarifyBody, raw))
-            return resp.model_dump(mode="json"), turn_span(resp, user)
+            return viewer.for_viewer(resp.model_dump(mode="json"), user), api.turn_span(resp, user)
         return await run_in_threadpool(handle, "api.clarify", request, work)
 
     @app.post("/verdict")
@@ -226,10 +146,6 @@ def _build_app(*, dbname: str, public_key: str, span_exporter: Callable[[dict], 
             return {"ok": True}, {"route": body.verdict}
         return await run_in_threadpool(handle, "api.verdict", request, work)
 
+    for feature in _FEATURES:
+        app.router.routes.extend(feature.router(api).routes)     # flat: include_router hides the paths from app.routes
     return app
-
-
-class _Http(Exception):
-    def __init__(self, status: int, code: str):
-        super().__init__(code)
-        self.status, self.code = status, code

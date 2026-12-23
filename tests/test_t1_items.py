@@ -34,7 +34,6 @@ import re
 import yaml
 
 from phase_b.config import ADMIN_DSN
-from phase_b.s1.errors import LoaderRefusal
 from phase_b.s1.loader import load
 from phase_b.s1.runner import ReadOnlyRunner
 from tests.fixtures.companies import NAMES, ROOT, warehouse
@@ -185,12 +184,7 @@ def test_item_sql_matches_expected(item_companies, name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_the_real_loader_takes_the_model(item_companies, name):
-    """The hospital has protected columns: it is refused until personal data (step 3) is built."""
+    """Also the hospital, which has protected columns (spec 5)."""
     doc = item_companies[name].model_items
     with warehouse(name, ADMIN_DSN) as dsn:
-        if name == "hospital":
-            with pytest.raises(LoaderRefusal) as exc:
-                load(doc, ReadOnlyRunner(dsn, budget=500))
-            assert exc.value.code in ("deferred_feature:pii_mask", "deferred_feature:pii_count_only")
-        else:
-            assert load(doc, ReadOnlyRunner(dsn, budget=500)).blockers == []
+        assert load(doc, ReadOnlyRunner(dsn, budget=500)).blockers == []

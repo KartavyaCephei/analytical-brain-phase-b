@@ -44,10 +44,10 @@ from sqlglot import exp
 
 from phase_b.contracts.ir import Filter, Having, IRv1, TimeRange
 from phase_b.contracts.s1_ext import DefaultFilter, TenantExt
-from phase_b.engine import unit_guard
+from phase_b.engine import capabilities, personal_rows, unit_guard
 from phase_b.engine.bucket_position import align_range, bucket_calendar
 from phase_b.index import policy
-from phase_b.s1 import measure_shapes
+from phase_b.s1 import measure_shapes, personal
 
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
@@ -249,6 +249,59 @@ def _guard_measures(col: str, field_sql: str, pk: list[str], dialect: str) -> li
             {"name": blank, "type": "count", "filters": [{"sql": f"{here}{value} IS NULL"}], "public": False}]
 
 
+def _keyed(p: personal.Personal, view) -> list[str]:
+    """The protected dimensions of a view with a key of the person: a mask can be a split, and each can be the entity of
+    a business rule (RUL-23)."""
+    return [mid for mid in view.dimensions if p.protected(mid) and p.person_key(mid) is not None]
+
+
+def person_member(info: policy.ModelInfo, view: str, mid: str) -> str:
+    """The Cube member that names one person of a protected column. Its values never leave the engine."""
+    p, (ds, name) = info.personal, mid.split(".", 1)
+    if p.person_key(mid) is not None:
+        return f"{view}.{personal_rows.key_name(ds, name)}"
+    if mid in p.keys:
+        return f"{view}.{member_name(ds, name)}"
+    raise UnsupportedMember(capabilities.MASK_NEEDS_KEY, mid)
+
+
+def _mask_text(p: personal.Personal, m, mid: str, dialect: str) -> str:
+    """The masked text of one row (PRV-1, PRV-7). NULL for a blank name and for a row that names no person."""
+    ds, name = mid.split(".", 1)
+    raw = _cubeify(m.fields[mid]["expression"]["sql"], dialect)
+    key = _cubeify(m.fields[p.person_key(mid)]["expression"]["sql"], dialect)
+    text = f"LTRIM(RTRIM(CAST({raw} AS NVARCHAR(4000))))" if dialect == "tsql" else f"TRIM(CAST({raw} AS TEXT))"
+    dots = "N'•••'" if dialect == "tsql" else "'•••'"
+    shown = dots if not p.first_letter(mid) else f"LEFT({text}, 1) {'+' if dialect == 'tsql' else '||'} {dots}"
+    return f"CASE WHEN {key} IS NULL OR NULLIF({text}, '') IS NULL THEN NULL ELSE {shown} END"
+
+
+def _personal_members(b: _Build, cubes: dict[str, dict], dialect: str) -> None:
+    """The hidden members of masked splits. The text is made in the cube of the name; its smallest value is a measure of
+    the FIRST dataset of the view: a measure of the joined table would make Cube read that table a second time, outside
+    the row security of the statement (sql_checks)."""
+    p, m = personal.of(b.m), b.m
+    done: set[tuple[str, str]] = set()
+    for v in m.views:
+        root = v.datasets[0]
+        for mid in _keyed(p, v):
+            ds, name = mid.split(".", 1)
+            key = p.person_key(mid)
+            text = f"{personal_rows.PREFIX}__{name}__text"
+            if ("", mid) not in done:
+                hidden = cubes[ds].setdefault("dimensions", [])
+                hidden.append({"name": personal_rows.key_name(ds, name),
+                               "sql": _cubeify(m.fields[key]["expression"]["sql"], dialect),
+                               "type": DTYPE.get(m.fields[key].get("datatype"), "string"), "public": False})
+                if p.kind(mid) == "mask":
+                    hidden.append({"name": text, "sql": _mask_text(p, m, mid, dialect), "type": "string", "public": False})
+            if p.kind(mid) == "mask" and (root, mid) not in done:
+                cubes[root].setdefault("measures", []).append(
+                    {"name": personal_rows.mask_name(ds, name), "type": "min", "public": False,
+                     "sql": "{" + ("CUBE" if root == ds else ds) + "." + text + "}"})
+            done |= {("", mid), (root, mid)}
+
+
 def _policy_columns(info: policy.ModelInfo) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for src in (info.grants_by_ds, info.deny_by_ds):
@@ -304,6 +357,9 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
                 raise TranslateError("guard_column_not_found", f"{ds}.{col}")
             cube["measures"].extend(_guard_measures(col, f["expression"]["sql"], pk, dialect))
         cubes[ds] = cube
+    people = personal.of(m)
+    if people.active:
+        _personal_members(b, cubes, dialect)
 
     edges: dict[str, list[str]] = {}
     for r in m.doc.get("relationships", []):
@@ -346,6 +402,18 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
         for g in unit_guard.columns_of(info, [x for x in v.measures if x in b.kind]):
             for part in unit_guard.PARTS:
                 add(g.dataset, unit_guard.guard_name(g.column, part), unit_guard.view_name(g.dataset, g.column, part))
+        if people.active:
+            for mid in _keyed(people, v):
+                ds, nm = mid.split(".", 1)
+                add(ds, personal_rows.key_name(ds, nm), personal_rows.key_name(ds, nm))
+                if people.kind(mid) == "mask":
+                    add(root, personal_rows.mask_name(ds, nm), personal_rows.mask_name(ds, nm))
+            for mid in v.measures:
+                found = people.counts(mid)
+                if found is not None and not found.direct and mid in b.kind:
+                    ds, nm = mid.split(".", 1)
+                    for i in found.parts:
+                        add(ds, f"agg__{nm}__{i}", personal_rows.count_name(ds, nm, i))
         for ds in v.datasets:
             for col in pol_cols.get(ds, []):
                 add(ds, rls_name(ds, col), rls_name(ds, col))
@@ -464,7 +532,7 @@ def _default_filters(info: policy.ModelInfo, view: str, ir_members: set[str]) ->
 
 def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, *, today: date | None = None,
                      slice_filters: bool = True, timezone: str | None = None,
-                     dialect: str = "postgres") -> dict:
+                     dialect: str = "postgres", person: str | None = None) -> dict:
     """The Cube query for one IR (the base query; compare / rank / share are Step 3c).
 
     - raises SchemaDrift for a member that is not in the compiled model of the view;
@@ -472,7 +540,9 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
       a non-overridable one always) and the view's default time range when the IR has no time;
     - `slice_filters=False` drops the IR's own filters only (SEC-9: the unfiltered share denominator keeps
       the time range, also as a date filter on its field, the view's non-overridable default filters and, in the
-      engine, the RLS predicate)."""
+      engine, the RLS predicate);
+    - `person`: a protected split that the caller reads by its key inside one statement and never returns (the entity of
+      a business rule, RUL-23)."""
     info = policy.get_model(manifest)
     tenant = tenant or info.tenant
     if ir.view not in info.views:
@@ -481,8 +551,19 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     skipped = dict(built.skipped)
     avail = {mid for mid in info.view_members(ir.view) if mid in built.kind}
     view = ir.view
+    people = personal.of(info._m)
 
-    def ref(mid: str) -> str:
+    def ref(mid: str, *, split: bool = False) -> str:
+        if split and mid == person and mid in avail and people.protected(mid):
+            return person_member(info, view, mid)
+        if people.protected(mid):               # its value is in no filter, order or column (PRV-6, PRV-8, PRV-9)
+            code = (capabilities.NO_PERSONAL_FILTER if not split else capabilities.COUNT_ONLY
+                    if people.kind(mid) != "mask" else
+                    capabilities.MASK_NEEDS_KEY if people.person_key(mid) is None else None)
+            if code is not None:
+                raise UnsupportedMember(code, mid)
+            if mid in avail:
+                return f"{view}.{personal_rows.key_name(*mid.split('.', 1))}"
         if mid not in avail:
             if mid in skipped:
                 raise UnsupportedMember(skipped[mid], mid)
@@ -493,7 +574,7 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     from phase_b.flow import b6_resolve
     tr = ir.time or b6_resolve.dates_of_filters(ir, info.views[view].ext) or info.views[view].ext.default_time_range
     time_dim = (tr.time_dim if tr is not None and tr.time_dim else None) or info.views[view].ext.default_time_dim
-    q: dict[str, Any] = {"measures": [ref(x) for x in ir.measures], "dimensions": [ref(x) for x in ir.dimensions]}
+    q: dict[str, Any] = {"measures": [ref(x) for x in ir.measures], "dimensions": [ref(x, split=True) for x in ir.dimensions]}
     ir_filters = [f for f in ir.filters if slice_filters or f.member == time_dim]       # its dates are the time range
     filters: list[dict] = []
     for f in [*_default_filters(info, view, {f.member for f in ir.filters}), *ir_filters]:

@@ -223,8 +223,8 @@ def _refuse_deferred(m: _Model) -> None:
     if t.calendar.type in ("4-4-5", "4-5-4", "5-4-4"):
         raise _refuse("deferred_feature:retail_calendar", field="calendar.type",
                       value=t.calendar.type)
-    if t.min_group_size > 1:
-        raise _refuse("deferred_feature:k_anonymity", field="min_group_size")
+    if t.min_group_size > 1 and (code := capabilities.setting("min_group_size")):
+        raise _refuse(code, field="min_group_size")
     for mid, ext in m.field_ext.items():
         if ext["dimension"] is not None and ext["dimension"].pii in ("mask", "allow_aggregate_only"):
             code = capabilities.setting(f"pii:{ext['dimension'].pii}")
@@ -307,6 +307,24 @@ def _not_found(**detail) -> LoaderRefusal:
     return LoaderRefusal("member_not_found", detail)
 
 
+def _check_page(m: _Model, v) -> None:
+    """PAGE-2 to PAGE-5: a named member is in the area and has the right kind; a dimension has no personal data."""
+    page = v.ext.page
+    if page is None:
+        return
+    if page.main_measure is not None and page.main_measure not in v.measures:
+        raise _not_found(view=v.name, page_setting="main_measure", member=page.main_measure)
+    for setting in ("ranking_dimension", "split_dimension", "filter_dimension"):
+        mid = getattr(page, setting)
+        if mid is None:
+            continue
+        if mid not in v.dimensions:
+            raise _not_found(view=v.name, page_setting=setting, member=mid)
+        ext = m.field_ext[mid]["dimension"]
+        if ext is not None and ext.pii != "allow":
+            raise _refuse("personal_data_not_allowed_here", view=v.name, page_setting=setting, member=mid)
+
+
 def _refuse_inconsistent(m: _Model) -> None:
     for mid, ext in m.metric_ext.items():
         for col in (ext.currency_column, ext.unit_column):
@@ -369,6 +387,7 @@ def _refuse_inconsistent(m: _Model) -> None:
         for mid in v.ext.default_kpis:
             if mid not in v.measures:
                 raise _refuse("default_kpi_not_a_measure", view=v.name, member=mid)
+        _check_page(m, v)
     t = m.tenant
     if t.default_view is not None and t.default_view not in view_names:
         raise _not_found(default_view=t.default_view)

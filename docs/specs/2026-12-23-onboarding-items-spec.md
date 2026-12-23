@@ -144,6 +144,86 @@ Checked in `b7_validate`, after policy and personal data, for the routes that as
 - The full test suite passes, with no old test changed, except tests that pin a list of codes or settings.
 - The 46 hidden-company questions give the same results as before.
 
+## 4b. Block B, step 2: confirmed numbers
+
+Task 2, Dev 4. Status: **reviewed by the lead, 23 Dec 2026: go**. The answers and corrections of the review are in the text; 4b.7 keeps the decisions.
+
+### 4b.1 The plan runner (`offline/engine_runner.py`)
+
+It replaces `refusing_runner` where an approved question or a confirmed number exists. It implements the `PlanRunner` interface of `offline/replay.py`.
+
+| ID | Requirement |
+|---|---|
+| PRN-1 | `EngineRunner(engine, store_connect, role=None).run(tenant_id, model_version, payload, as_of_date)` runs `payload["plan"]`, a stored `PlannedSubQuestion` of route `data`, on **exactly** the stored model version that is asked for, also when that version is not live. It returns `{"columns": [...], "rows": [[...]]}`. No AI is called. |
+| PRN-2 | It uses the same steps as a question: dates and defaults (B6), checks (B7), then the engine and the gateway. A plan with one query, with a comparison (`compare`) and with several sides (`combine`) gives the same values as the question flow. The dates of the measures are split before B6 (`flow/dates.split`), as in a question; a split into several plans is refused with `date_split_not_supported` until its form is decided. |
+| PRN-3 | `as_of_date` is "today" in the time zone of the area, for every time zone. The clock of the computer is never read. |
+| PRN-4 | Every warehouse statement goes through the gateway: read-only, with an audit row. Each run has its own turn id. The result cache is not used. |
+| PRN-5 | The check user has one role of that model version that sees all rows: `access_scope: all_rows`, all areas, no deny rule, no blocked and no masked column. `role` names it; without it the first such role by name is used. No such role, or a named role that is not one: refused with `no_full_access_role`. |
+| PRN-6 | It fails closed. `PlanRunRefused(code)` for: no stored plan (`no_stored_plan`), a version that is not stored (`version_not_loaded`), a B6 or B7 refusal (its full code, for example `deferred_feature:having_derived`), an engine status that is not ok or empty (its code), a cut result (`result_truncated`). The error has a code and never a value. This includes a B7 refusal for a declared date, rule, value meaning or benchmark that is not built yet. B7 gets no question text; the question text of a made plan is neutral. A lookup of a filter value that fails or is refused is refused with its code; it is never "no value matches" (the same holds in a question: the card is the error card of a failed query). A limit of the question itself (not a ranking) is removed, because with equal values at the cut its rows are not fixed: all rows are compared, and only the row limit of the engine gives `result_truncated`. |
+| PRN-7 | The values can be compared: a decimal number is a number, a date is ISO text, and the rows have a fixed order that does not depend on the warehouse. Empty is a result with no rows; a total without data can also be one row with an empty value. |
+| PRN-7b | Form of the rows. One query: the split values (sorted), then the measures. A comparison: the split values, then current, before and each asked difference, as in `to_compare_rows`. Several sides without a split: one row with the total of each side. |
+| PRN-8 | The stored plan is in its own column, `approved_questions.plan`. It is not in `payload`, because the search gives `payload` to the AI. `create_candidate(..., plan=None)` stores it; `replay` adds it to the payload for the runner only. An approved question without a plan blocks the replay. `propose_from_verdict` takes the plan from the saved turn, which holds it only for a card with one query and no comparison. The runtime role can add a plan with a new question, but cannot change one. |
+| PRN-8b | A question that the runner refuses is stored with its id, code and version; the others still run, and the replay is blocked. A question with no data on both versions is not compared: it is counted apart ("empty on both sides"). A replay that compared nothing is blocked, also without approved questions; `allow_empty` with a name and a reason lets it pass, and both are stored. |
+| PRN-9 | Command line: `--runner phase_b.offline.engine_runner:RUNNER`. It is built on first use from the settings of the warehouse. A missing setting: `PlanRunRefused` with the name of the setting only, exit code 2. |
+
+### 4b.2 Storing confirmed numbers (`offline/confirmed.py`)
+
+| ID | Requirement |
+|---|---|
+| CNF-1 | `store(conn, tenant_id, number)` keeps one `ConfirmedNumber` (PLC-15) and returns its id. `retire(conn, tenant_id, number_id)` stops its use; nothing is deleted. The period is checked by `check_period(record)` of `phase_b.s1.beside`, not here: a period that is not finished at the data cutoff is refused with `period_not_closed` (CHK-21). `data_cutoff` is the last complete day, inclusive; `end` is exclusive, so it may be at most one day after the cutoff. The value is a `Decimal` and is never made a float: it is stored and compared exactly. A value beyond 10^100 is refused with `value_out_of_range`. |
+| CNF-2 | Tables: `confirmed_numbers` and `confirmed_runs`, with forced row security. Only the admin connection writes them. The runtime role can read only `tenant_id` and `created_at` of `confirmed_numbers`: it needs them for PUG-1, and never sees a value. "Delete a client" removes both. |
+| CNF-3 | A confirmed value is never in `confirmed_runs`, `publish_log`, a log line, an error text, the normal output of the command, or the model. |
+
+### 4b.3 The check
+
+| ID | Requirement |
+|---|---|
+| CNF-4 | `check(conn, tenant_id, version, runner)` calculates every active number of the client on that version, for its exact period, at the date `data_cutoff`. It returns a `CheckRun`: `run_id`, `status`, `results`. |
+| CNF-5 | A result has: number id, measure, area, period, data cutoff, expected, found, status. `ok`: \|found − expected\| ≤ \|expected\| × `tolerance_pct` / 100. The limit itself is inside. The noise of decimal numbers (the same limit as in `replay`) comes on top, so with tolerance 0 only the noise is allowed. |
+| CNF-6 | `wrong`: outside the limit, or no data was found. `not_run`: the runner refused; the result has the code. One failed number does not stop the others. |
+| CNF-7 | `status` of the run: `passed` when every result is ok; `blocked` when one is not; `nothing_checked` when the client has no active number. The run is stored with ids, areas, states and codes only, and with the ids of the numbers that it calculated. |
+| CNF-8 | The number is calculated in the areas that have the measure and all members of the filters, on the date of the measure (PLC-11), else on the main date of the area. No such area: `not_run` with `member_not_found`. Several areas: the number must be right in each one, with the default filters of that area; there is one result for each area. |
+| CNF-9 | Command line: `confirm-add --tenant --file`, `confirm-retire --tenant --number`, `confirm-check --tenant --version --runner --out`. The screen shows ids, states and counts. The full report (measure, area, period, cutoff, expected, found, inside or not) goes only to `--out`. Inside the repository, `--out` and `--file` may only be in `tenants/`, `logs/` or `exports/`; outside it, any path is allowed. Another clone or worktree of this project has the same rule, and a path inside any other repository is refused (found by `.git` in a parent folder). Git is not called. When the live version was never checked (a run without numbers is not a check), `confirm-add` prints its number and the command that checks it, without a value. Without numbers the screen says "no confirmed numbers: nothing was checked". Exit code 3 when blocked. `replay --allow-empty --reason R` is decision 5 of 4b.7; the name is the login user. |
+
+### 4b.4 The gate
+
+| ID | Requirement |
+|---|---|
+| PUG-1 | **First version.** The lowest version of a client is served without a gate (as today) only when the client had no confirmed number at the time that this version was loaded. A number that is retired later, or before, still counts here (the runtime role cannot see the state). Else it waits for `publish`. So a version that is live today stays live, also when numbers are added later. The runtime role cannot choose the time of a version, and no version is below 1. A number and a version of one client are stored under the same lock, with the time of the insert, so their order is always clear. |
+| PUG-2 | While no version is served, the answer is `no_published_model`, as today. |
+| PUG-3 | `publish(conn, tenant, 0, N)` publishes a version when the client has no live version. It needs no replay, because there is nothing to compare with. When a version is live, `0` is refused. In every other case `from` must be the live version, and the new version must be higher. |
+| PUG-4 | Every `publish` of a client with active confirmed numbers needs a check run of that version, made after the version was loaded. The latest such run counts, and the numbers that it calculated must be the same set as the active numbers now: a number that was stored or retired during or after the check was not calculated by it, so the check must run again. A missing or old run cannot be overridden. This comes in addition to the replay. |
+| PUG-5 | A `blocked` check run stops the version, and the live version keeps serving. An `Override` with name and reason accepts it; the log keeps `overridden`, the name and the reason, as today, and how many numbers were wrong and how many could not run (a number counts once; wrong in one area is wrong). An empty name or reason is refused. The refusal and the result of an override show every reason of the replay and of the check, with the counts (wrong; could not run, by code). |
+| PUG-6 | A client without active confirmed numbers: the gate of today, nothing more. |
+| PUG-7 | The rule "which version is served" is in one place, `b1_load`. |
+
+### 4b.5 The engine check (`offline/engine_check.py`)
+
+| ID | Requirement |
+|---|---|
+| ECK-1 | `run_cases(cases, runner, ...)` runs fixed made-up cases (a stored plan, a date, the expected rows) and compares them as in CNF-5, with tolerance 0. It needs no published version and no confirmed number of a client. |
+| ECK-2 | Cases: total of a closed period, total with a filter, breakdown, ratio, stock at the last day, comparison with the period before, numbers of two areas. The expected values come from hand-written SQL. |
+| ECK-3 | It runs in the normal test suite, so on every engine change. |
+| ECK-4 | A mistake in the engine that a test puts in on purpose (a period one day too long; a filter that is lost) is found, and the report names the case. |
+
+### 4b.6 Finished when
+
+Every ID above has a passing test that failed first, no old test is changed (except tests that pin a list of tables), and the measures hold: a wrong number stops a first and a second version; a right one passes; an old live version keeps serving; an accepted one is logged with name and reason.
+
+### 4b.7 Decisions of the lead (23 Dec 2026)
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Number of the migration (two tables, the column `approved_questions.plan`, the read right of CNF-2) | 010, one file |
+| 2 | `ConfirmedNumber` has no area, but one measure can be in several areas with other default filters | CNF-8: right in every area that fits. The default filters of the area apply, as in a question. If the client counted without them, the number is reported as wrong. Accepted; the report names the area |
+| 3 | PUG-1 depends on the order: the numbers of a new client must be stored **before** its first version is loaded. If not, that version is live at once, unchecked, as today. A stricter rule would hold the first version of every new client, but then a client without numbers does not work as today | The order rule. Also: `confirm-add` says when the live version was never checked |
+| 4 | The approved questions that are stored today have no full plan, only area, members and filters, so no runner can run them | Accepted: a new column that the AI never sees; an old entry blocks the replay |
+| 5 | A second version of a client without approved questions is blocked by the replay (`no_approved_questions`), also when all confirmed numbers are right | Accepted, no change: `allow_empty` with name and reason, as today |
+| 6 | A number that could not be calculated (`not_run`): may a person accept it? | Yes, with name and reason. The log says how many were wrong and how many could not run |
+| 7 | The brief says "when the engine changes". The repository has no automatic test run, so ECK-3 works only when somebody runs the tests | In the normal test suite. The lead runs it before each merge |
+| 8 | A data cutoff is a date. Is that day complete? | Changed: yes, the cutoff is the last complete day. `end` (exclusive) may be at most one day after it: cutoff 31 March, `end` 1 April is right |
+| 9 | `scripts/e2e_live_target.py` has its own copy of the rule "which version is served". It is not my file | Accepted. The lead changes the script after the merge |
+
 ## 5. Block B, step 3: personal data (item 18)
 
 Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Security hotspot: the strongest review.
@@ -177,13 +257,24 @@ Draft of the lead, 23 Dec 2026. Work starts after the owner approves block A. Se
 | ID | Requirement |
 |---|---|
 | PRV-13 | **Protected count:** a COUNT(DISTINCT) of a protected column or of a `person_key`. |
-| PRV-14 | **Smallest group N:** `min_group_size` when the client sets it. Else 5 when the model has a protected column (open: owner decision 2 of the plan). Else 1, as today. |
+| PRV-14 | **Smallest group N:** `min_group_size` when it is greater than 1. Else 5 when the model has a protected column (the lead continues with 5; the owner can change it). Else 1, as today. |
 | PRV-15 | A protected count from 1 to N-1 is replaced by "fewer than N" directly after the query, before an answer, the store, a log or an AI prompt. 0 stays 0. |
 | PRV-16 | Each value calculated from a replaced count (difference, change, ratio, share) is replaced too. A chart shows no point for it. |
 | PRV-17 | A filter on a protected count with a limit that separates groups below N ("towns with exactly 1 customer") is refused, `small_group_filter`. |
 | PRV-18 | The answer says that small groups are not shown. The writer gets the text "fewer than N", never the number. |
+| PRV-19 | Result cache: the raw rows of a statement with a `person_key` or a protected count are never cached. |
+| PRV-20 | COUNT(*), and a count of the row key, on a table whose row key is a `person_key`, is a protected count too. A column joined by a declared relationship to a `person_key` is a `person_key` too. |
+| PRV-21 | A `person_key` that is also a split is protected like `allow_aggregate_only`. |
+| PRV-22 | Load check: a second field that reads a protected column must be protected too. A row right, a deny rule, a currency column or a unit column cannot use a protected column. Else `personal_data_not_allowed_here`. A row right on the `person_key` stays allowed. |
+| PRV-23 | PRV-3 in detail: the protected column is the direct argument of COUNT or COUNT(DISTINCT), or the THEN value of a CASE without ELSE inside it. It is never in the condition of a CASE. `COUNT(DISTINCT CASE WHEN status = 'open' THEN person_key END)` is allowed and is a protected count. |
+| PRV-24 | PRV-17 in detail: a filter on a protected count is refused when its result is not the same for every count from 1 to N-1. Sorting and ranking by a protected count are allowed. |
+| PRV-25 | A ratio or average that uses a protected count from 1 to N-1 is hidden (PRV-16). |
+| PRV-26 | A blank name shows "(no value)". The order of masked rows never follows the real name or the key, also not for equal numbers. |
+| PRV-27 | A refusal of this section is a card `not_covered`: the detail names the code, the text is in the notice. A replaced count is the text "fewer than N" in its cell; a value calculated from it is empty in the numbers and shown as "not shown". |
 
 **Known limit:** a user can sometimes find a small group by subtracting two totals. Code makes this harder, not impossible.
+
+**Known limits, accepted:** a sum of a group with one person shows the value of that person; a masked list with a filter on a town shows one row for each person of the town; a name that the user types is in the question, so it reaches the planner and the stored chat; the order of small groups is visible when a ranking uses a protected count.
 
 ### 5.4 Tests
 

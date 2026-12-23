@@ -33,6 +33,14 @@ class LookupRefused(Exception):
         super().__init__(f"{code}: {dimension_id}")
 
 
+class LookupFailed(Exception):
+    """The values could not be read (a statement failed or was refused). Never the same as "no value matches"."""
+
+    def __init__(self, code: str, dimension_id: str):
+        self.code, self.dimension_id = code, dimension_id
+        super().__init__(f"{code}: {dimension_id}")
+
+
 # ---------- normalisation ----------
 def _norm_chars(text: str) -> tuple[str, list[int]]:
     """NFKD, accents removed, casefolded, runs of white space collapsed to one space.
@@ -62,13 +70,15 @@ def _static_route(info: policy.ModelInfo, dimension_id: str) -> Route:
     ext = info.dim_ext.get(dimension_id)
     if ext is None or info.kinds.get(dimension_id) != "dimension":
         return "excluded"
-    if ext.pii in ("mask", "hide"):
+    if info.personal.kind(dimension_id) != "allow":
         return "excluded"
     if ext.lookup_mode == "live":
         return "live"
     ds = info.dataset_of(dimension_id)
     if info.deny_by_ds.get(ds):
         return "live"
+    if any(info.personal.protected(f"{ds}.{g.column}") for g in info.grants_by_ds.get(ds, [])):
+        return "live"                       # PRV-11: the policy tags of the index would hold person keys
     if any(g.op in policy.NON_EQUALITY_OPS for g in info.grants_by_ds.get(ds, [])):
         return "live"
     return "indexed"

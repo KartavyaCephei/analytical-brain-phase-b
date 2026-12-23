@@ -1,5 +1,6 @@
-"""B7 gates for the declarations of a model that are not built yet (spec 3.5, GAT-1..4, GEN-3..6). A question that a
-declaration would change is refused; other questions run. Which declaration is still refused: capabilities.DECLARATIONS.
+"""B7 gates for the declarations of a model (spec 3.5, GAT-1..4, GEN-3..6). A question that a declaration would change is
+refused while that is not built (capabilities.DECLARATIONS); other questions run. `rule_use`, `benchmark_use`: what the
+question names, and the plan does not use or cannot use.
 
 The text for the user names the rule, date, column or benchmark by its business name. When the user may not see a
 member of the declaration, the refusal is the general one, without any name (GEN-6)."""
@@ -7,14 +8,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Collection, Sequence
 
 from phase_b.config import ENGLISH_STOP_WORDS
 from phase_b.contracts.ir import Filter, IRv1
 from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.s1_ext import Benchmark
 from phase_b.contracts.user import UserContext
-from phase_b.engine import capabilities
+from phase_b.engine import calculated_rules, capabilities
 from phase_b.flow import b4_ambiguity, benchmarks
 from phase_b.flow.naming import display_name
 from phase_b.index import policy, s2
@@ -126,23 +127,11 @@ def _dimensions_used(info, sq: PlannedSubQuestion) -> list[str]:
 
 
 # ---------------------------------------------------------------- what a user may see
-UNKNOWN = (None,)               # the members of a rule that does not exist: no user sees them (SHR-5)
+_hidden = calculated_rules.hidden
 
 
-def _hidden(info, user: UserContext, members: Sequence[str | None]) -> bool:
-    allowed = policy.allowed_members(info, user)
-    return any(x not in allowed or (info.dim_ext.get(x) is not None and info.dim_ext[x].pii == "hide")
-               for x in members)
-
-
-def rule_members(info, rule) -> list[str]:
-    """Every member that a calculated rule names (SHR-4)."""
-    date = info.metric_ext(rule.measure).date
-    return [rule.entity, rule.measure, *([date] if date is not None else [])]
-
-
-def _rule_text(rule) -> str:
-    return f"The question uses the business rule \"{rule.name}\". A calculation with this rule is not supported yet."
+def _area(plans: Sequence[IRv1]) -> str | None:
+    return plans[0].view if plans else None
 
 
 def _named_benchmarks(info, sq, *, plans, question, spans):
@@ -152,10 +141,11 @@ def _named_benchmarks(info, sq, *, plans, question, spans):
             if not isinstance(b, Benchmark) or not _in_text(b.name, sq, question, spans):
                 continue
             members = [x for x in (mid, b.measure, b.by, *b.splits, *(f.member for f in b.filters)) if x]
-            yield members + [x for r in info.rules if r.name == b.rule for x in rule_members(info, r)], b
+            yield members + [x for r in info.rules if r.name == b.rule
+                             for x in calculated_rules.members(info, r, _area(plans))], b
 
 
-# ---------------------------------------------------------------- the four gates
+# ---------------------------------------------------------------- the gates
 def _date(info, sq, *, plans, **_):
     for ir in plans:
         for mid in _used_measures(info, [ir]):
@@ -165,17 +155,42 @@ def _date(info, sq, *, plans, **_):
                                "A calculation by that date is not supported yet.")
 
 
-def _rule(info, sq, *, plans, question, spans):
-    for use in (use for ir in plans for use in ir.rules):           # the field, also when the text does not say it
-        rule = next((r for r in info.rules if _word(r.name) == _word(use.name)), None)
-        yield (UNKNOWN, "") if rule is None else (rule_members(info, rule), _rule_text(rule))
-    own = [phrase for mid in _used_measures(info, plans) for phrase in b4_ambiguity.phrases(info, mid)]
-    phrases = [{_stem(t) for t in phrase} for phrase in own]
+def _words_of(rule) -> tuple[str, ...]:
+    return rule.name, *rule.other_words, *(rule.labels or [])
+
+
+def rule_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: str | None = None, spans: Sequence[str] = (),
+             options: Sequence[IRv1] | None = None, removed: Collection[str] = ()) -> Refused | None:
+    """RUL-9, RUL-22, RUL-24, SHR-5: a rule that this plan cannot use, or that the question names and no query plan uses.
+    `options`: the plans that the answer to a question back can give; then each of them must use it.
+    `removed`: the rules that a follow-up takes away on purpose; the text may name them."""
+    plans = sq.query_plans if options is None else options
+    general = Refused(GENERAL, capabilities.SENTENCES[GENERAL])
+    used: list[set[str]] = []                                       # by plan: the names of its rules
+    phrases = [{_stem(t) for t in phrase} for mid in _used_measures(info, plans)
+               for phrase in b4_ambiguity.phrases(info, mid)]
+    for ir in plans:
+        found = [calculated_rules.find(info, use.name) for use in ir.rules]
+        if any(r is None or _hidden(info, user, calculated_rules.members(info, r, ir.view)) for r in found):
+            return general
+        for code, refused in ((capabilities.RULE_ONLY_ONE, len(found) > 1),
+                              (capabilities.RULE_WITH_SHARE, found and ir.share is not None)):
+            if refused:
+                return Refused(code, capabilities.user_text(code))
+        used.append({r.name for r in found})
+        phrases += [_content(words) for r in found for words in _words_of(r)]   # "new active customers" has "active customers"
+    enough = any if options is None else all
+    gone = {_word(name) for name in removed}
     for rule in info.rules:
-        for words in (rule.name, *rule.other_words, *(rule.labels or [])):
-            if _in_text(words, sq, question, spans) and not any(_content(words) <= p for p in phrases):
-                yield rule_members(info, rule), _rule_text(rule)
-                break
+        if _word(rule.name) in gone or plans and enough(rule.name in names for names in used):
+            continue
+        if any(_in_text(words, sq, question, spans) and (options is not None and any(rule.name in n for n in used)
+                                                         or not any(_content(words) <= p for p in phrases))
+               for words in _words_of(rule)):
+            if _hidden(info, user, calculated_rules.members(info, rule, _area(plans))):
+                return general
+            return Refused("rule_not_used", capabilities.user_text("rule_not_used", rule=rule.name))
+    return None
 
 
 def _meaning(info, sq, **_):
@@ -217,10 +232,10 @@ def benchmark_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: 
     return None
 
 
-_GATES = (("measure.date", _date), ("calculated_rules", _rule), ("dimension.dirty_value_map", _meaning),
+_GATES = (("measure.date", _date), ("dimension.dirty_value_map", _meaning),
           ("measure.benchmarks", _benchmark))
 # the gates that read the text: they also run before a question back, whose answer keeps only the part of the card
-TEXT_GATES = frozenset({"calculated_rules", "measure.benchmarks"})
+TEXT_GATES = frozenset({"measure.benchmarks"})
 
 
 def check(info, user: UserContext, sq: PlannedSubQuestion, *, question: str | None = None,

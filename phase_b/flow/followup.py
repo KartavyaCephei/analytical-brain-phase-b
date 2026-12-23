@@ -116,7 +116,7 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
             raise EditRefused("measure")
         d["order_by"] = [(e.measure if m == d["measures"][0] else m, x) for m, x in d["order_by"]]
         d["measures"] = [e.measure]
-        d["benchmark"] = None                            # SHR-7: a benchmark belongs to its measure
+        d["benchmark"] = None                            # it belongs to the measure (SHR-7)
     elif e.op == "set_period":
         d["time"] = e.time
     elif e.op == "period_before":
@@ -144,9 +144,15 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         raise EditRefused("level")                       # level_down is not built yet
     elif e.op == "set_order":
         d["order_by"], d["limit"] = list(e.order_by), e.limit
+    elif e.op == "set_rule":
+        d["rules"] = [e.rule]                            # one rule for each query plan (RUL-9)
+    elif e.op == "remove_rule":
+        if not d["rules"]:
+            raise EditRefused("no_such_rule")
+        d["rules"] = []
     elif e.op == "set_benchmark":                        # SHR-7 (step 9): the benchmark stays in the saved plan
         d["benchmark"] = e.benchmark
-    else:                                                # set_rule, remove_rule: built with the rules (step 10)
+    else:
         raise EditRefused("invalid_plan")
 
 
@@ -159,6 +165,15 @@ def apply_edits(base: IRv1, edits: list[FollowUpEdit]) -> IRv1:
         return IRv1.model_validate(IRv1.model_construct(**d).model_dump(mode="json"))
     except ValidationError:
         raise EditRefused("invalid_plan") from None
+
+
+def removed_rules(follow_up: FollowUp, turns: list[dict]) -> frozenset[str]:
+    """The rules of the earlier answers that this follow-up takes away (SHR-7): its text may name them ("without the active
+    customers"), and the new plan does not use them."""
+    if not any(e.op == "remove_rule" for e in follow_up.edits):
+        return frozenset()
+    cards = [c for c in active_cards(turns) if follow_up.card in (None, c["sub_question_id"])]
+    return frozenset(r["name"] for c in cards for r in (c.get("base") or {}).get("rules") or [])
 
 
 # ---------------------------------------------------------------- the planned card

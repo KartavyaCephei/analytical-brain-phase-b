@@ -21,16 +21,17 @@ OVERFETCH = 10      # candidates read per returned example, before the literal c
 
 
 def add_candidate(conn, tenant_id: str, question_id: str, question_text: str, payload: dict,
-                  embed_fn: EmbedFn, as_of_date: date | None = None) -> None:
+                  embed_fn: EmbedFn, as_of_date: date | None = None, plan: dict | None = None) -> None:
+    """`plan`: the stored plan for the offline runner. It has its own column: `payload` goes to the AI."""
     vec = embed_fn([question_text])
     check_dim(vec)
     with scoped(conn, tenant_id):
         conn.execute(
             "INSERT INTO phase_b.approved_questions (tenant_id, question_id, status, payload,"
-            " as_of_date, question_text, embedding) VALUES (%s, %s, 'active', %s, %s, %s,"
-            " %s::vector)",
+            " as_of_date, question_text, embedding, plan) VALUES (%s, %s, 'active', %s, %s, %s,"
+            " %s::vector, %s)",
             (tenant_id, question_id, Jsonb({**payload, "approved": False}), as_of_date,
-             question_text, vec_text(vec[0])))
+             question_text, vec_text(vec[0]), None if plan is None else Jsonb(plan)))
 
 
 def approve(conn, tenant_id: str, question_id: str) -> None:

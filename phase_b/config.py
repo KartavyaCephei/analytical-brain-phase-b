@@ -97,6 +97,8 @@ AUDIT_HMAC_KEY_MIN_BYTES = 32
 # "bad_tenant_id". No ':' so the `{tenant_id}:` thread-id prefix (plan, Step 0) stays unambiguous.
 TENANT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 JWT_PUBLIC_KEY = os.environ.get("PHASE_B_JWT_PUBLIC_KEY")
+# PAGE-7: address of the onboarding screens; unset: the UI shows no link
+ONBOARDING_URL = os.environ.get("PHASE_B_ONBOARDING_URL") or None
 
 
 # v1 is English-only (owner decision). Used by the S2 short-code rule (spec 5.2 step 4).
@@ -219,6 +221,18 @@ class Limits:
     # get_dimension_values) need at least this pg_trgm similarity
     max_share_slices: int = 7
     suggestion_min_similarity: float = 0.3
+    # new UI (spec block EF, UI-15 and Q-6)
+    history_page_size: int = 20
+    turn_page_size: int = 10
+    max_blocks_per_board: int = 12
+    max_boards: int = 50
+    max_watch_rules: int = 20
+    heatmap_max_columns: int = 31
+    heatmap_max_rows: int = 12
+    scatter_min_points: int = 3
+    search_max_chars: int = 200
+    board_title_max_chars: int = 50
+    verdict_note_max_chars: int = 500
 
 
 LIMITS = Limits()

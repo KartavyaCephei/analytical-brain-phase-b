@@ -29,7 +29,7 @@ from phase_b.engine.base import CompiledQuery
 from phase_b.engine.cube.engine import CubeEngine, EngineRefusal
 from phase_b.engine.cube.translate import member_name
 from phase_b.gateway.gateway import GatewayContext
-from phase_b.index import policy
+from phase_b.index import policy, s2
 
 
 class CubeLiveLookup:
@@ -54,18 +54,29 @@ class CubeLiveLookup:
         return out
 
     async def alookup(self, dimension_id: str, search_term: str, user: UserContext) -> list[str]:
+        """The values. Raises s2.LookupFailed with the code when an area could not be read: a value that is not found
+        then proves nothing. An area whose rows are closed to this user gives no value, unless every area is closed."""
         values: list[str] = []
+        closed, read = None, False
         self.last = []
         for view, query in self._queries(dimension_id, search_term, user):
             try:
                 cq = await asyncio.to_thread(self._engine.compile_query, query, view, user, self._ctx)
-            except EngineRefusal:
-                continue                              # fail closed: a view that cannot be compiled gives no value
+            except EngineRefusal as e:
+                if e.status != "policy_denied":
+                    raise s2.LookupFailed(e.code, dimension_id) from None
+                closed = closed or e.code
+                continue
             self.last.append(cq)
             res = await self._engine.execute(cq, self._ctx)
+            if res.status not in ("ok", "empty"):
+                raise s2.LookupFailed(res.error_code or res.status, dimension_id)
+            read = True
             values += [str(r[0]) for r in res.rows if r[0] is not None and str(r[0]) not in values]
             if len(values) >= LIMITS.live_lookup_limit:
                 break
+        if closed is not None and not read:
+            raise s2.LookupFailed(closed, dimension_id)
         return values[:LIMITS.live_lookup_limit]
 
     def lookup(self, dimension_id: str, search_term: str, user: UserContext) -> list[str]:
