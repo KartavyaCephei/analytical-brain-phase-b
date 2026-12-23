@@ -26,7 +26,7 @@ const content: Record<CaseId, string[]> = {
   partial: ["Only a part of your question was found", "Not found: store visitors"],
   error: ["Something went wrong", "Try again"],
   "no-access": ["I cannot answer this with your access"],
-  "several-answers": ["Summary", "Parts that were not answered"],
+  "several-answers": ["Summary", "Parts that were not answered", "I cannot forecast future values"],
   "text-left-out": ["The text was left out because a number did not match", "€1,200,000"],
   notes: ["December is not finished", "has no region", "no value for this period"],
   "old-data": ["This data is old", "30 November 2026"],

@@ -65,10 +65,13 @@ export function Table({
   label,
   head,
   rows,
+  textColumns = [],
 }: {
   label: string;
   head: string[];
   rows: { key: string; cells: ReactNode[] }[];
+  /** Columns after the first one that hold text: left-aligned. Numbers stay on the right. */
+  textColumns?: number[];
 }) {
   return (
     <div className="overflow-auto rounded-lg" role="region" aria-label={label} tabIndex={0}>
@@ -76,8 +79,8 @@ export function Table({
         <caption className="sr-only">{label}</caption>
         <thead>
           <tr>
-            {head.map((h) => (
-              <th key={h} scope="col">
+            {head.map((h, i) => (
+              <th key={h} scope="col" data-text={textColumns.includes(i) || undefined}>
                 {h}
               </th>
             ))}
@@ -87,7 +90,9 @@ export function Table({
           {rows.map((r) => (
             <tr key={r.key}>
               {r.cells.map((c, i) => (
-                <td key={i}>{c}</td>
+                <td key={i} data-text={textColumns.includes(i) || undefined}>
+                  {c}
+                </td>
               ))}
             </tr>
           ))}

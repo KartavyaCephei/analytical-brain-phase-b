@@ -141,6 +141,7 @@ export function Masked() {
         <Table
           label="Top 5 customers, names masked"
           head={["Row", "Customer", "Orders", "Net sales"]}
+          textColumns={[1]}
           rows={masked.map((m, i) => ({
             key: String(i + 1),
             cells: [i + 1, m.name, num(m.orders), euro(m.value)],

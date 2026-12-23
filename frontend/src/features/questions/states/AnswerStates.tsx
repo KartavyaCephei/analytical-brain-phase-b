@@ -252,7 +252,7 @@ export function SeveralAnswers() {
   const [units, show] = useState(false);
   const orders = total(ordersNov);
   return (
-    <Turn q="For November: net sales, number of orders, why sales fell, and units by product range">
+    <Turn q="For November: net sales, number of orders, a forecast for next month, and units by product range">
       <section className="box space-y-2" aria-label="Summary">
         <div className="cap">Summary</div>
         <p className="copy">
@@ -288,7 +288,7 @@ export function SeveralAnswers() {
         }
       >
         <ul className="list-disc space-y-1 pl-5">
-          <li>“Why sales fell”: I do not explain causes.</li>
+          <li>“A forecast for next month”: I cannot forecast future values.</li>
           <li>“Units by product range”: too many parts in one message. Ask it on its own.</li>
         </ul>
       </Alert>
