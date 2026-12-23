@@ -1,0 +1,268 @@
+# Synthetic hospital (v1.1 companies). No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_hospital
+description: Casualty attendances and the daily number of open cases of a made-up hospital
+datasets:
+- name: wards
+  source: {kind: table, identifier: [wh_hosp, wards]}
+  primary_key: [ward_ref]
+  fields:
+  - name: ward_ref
+    expression: {sql: ward_ref}
+    datatype: Integer
+  - name: ward_name
+    expression: {sql: ward_name}
+    datatype: String
+    display_name: Ward
+    description: Name of the ward or unit
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {shared_dimension_id: sid_ward}}
+  - name: specialty
+    expression: {sql: specialty}
+    datatype: String
+    display_name: Specialty
+    description: Medical specialty of the ward, blank for a general ward
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_hosp, wards]}}
+- name: attendances
+  source: {kind: table, identifier: [wh_hosp, attendances]}
+  primary_key: [visit_no]
+  fields:
+  - name: visit_no
+    expression: {sql: visit_no}
+    datatype: Integer
+  - name: ward_ref
+    expression: {sql: ward_ref}
+    datatype: Integer
+  - name: arrived_on
+    expression: {sql: arrived_on}
+    datatype: Date
+    display_name: Arrival date
+    description: Day the patient arrived
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: seen_on
+    expression: {sql: seen_on}
+    datatype: Date
+    display_name: Date first seen
+    description: Day a clinician first saw the patient, blank while the patient is waiting
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: arrival_mode
+    expression: {sql: arrival_mode}
+    datatype: String
+    display_name: Arrival mode
+    description: How the patient came to the hospital
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {field: {row_filterable: true}, dimension: {}}
+  - name: wait_minutes
+    expression: {sql: wait_minutes}
+    datatype: Decimal
+  metrics:
+  - name: visit_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Attendances
+    description: Number of patient arrivals
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: wait_total
+    expression: {sql: SUM(wait_minutes)}
+    datatype: Decimal
+    display_name: Total waiting time
+    description: Waiting minutes of all patients who have been seen
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: minutes}}]
+  - name: waits_recorded
+    expression: {sql: COUNT(wait_minutes)}
+    datatype: Integer
+    display_name: Patients with a waiting time
+    description: Number of arrivals that have a recorded waiting time
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: wait_average
+    expression: {sql: "SUM(wait_minutes) / NULLIF(COUNT(wait_minutes), 0)"}
+    datatype: Decimal
+    display_name: Average waiting time
+    description: Total waiting minutes divided by the patients who have a waiting time
+    extended_metadata: {desired_direction: lower_is_better}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: non_additive, ratio: [wait_total, waits_recorded], unit: minutes, higher_is_better: false}
+  - name: longest_wait
+    expression: {sql: MAX(wait_minutes)}
+    datatype: Decimal
+    display_name: Longest waiting time
+    description: The largest waiting time of one patient
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive, unit: minutes}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_hosp, attendances]}
+      grain_keys: [visit_no]
+- name: open_case_census
+  source: {kind: table, identifier: [wh_hosp, open_case_census]}
+  primary_key: [ward_ref, census_date]
+  fields:
+  - name: ward_ref
+    expression: {sql: ward_ref}
+    datatype: Integer
+    display_name: Ward number
+    description: Internal number of the ward that was counted
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: census_date
+    expression: {sql: census_date}
+    datatype: Date
+    display_name: Census date
+    description: Day the open cases were counted
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: open_cases
+    expression: {sql: open_cases}
+    datatype: Integer
+  metrics:
+  - name: open_cases_now
+    expression: {sql: SUM(open_cases)}
+    datatype: Integer
+    display_name: Open cases
+    description: Open cases on the last counted day of each ward
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: semi_additive, semi_additive_rule: last}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_hosp, open_case_census]}
+      grain_keys: [ward_ref, census_date]
+      freshness_source: column_max
+      freshness_column: census_date
+- name: hosp_patients
+  source: {kind: table, identifier: [wh_hosp, hosp_patients]}
+  primary_key: [person_id]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_hosp, hosp_patients]}
+      grain_keys: [person_id]
+  fields:
+  - name: person_id
+    expression: {sql: person_id}
+    datatype: String
+    display_name: Person key
+    description: Approved key that counts distinct people, even when real names are identical
+  - name: full_name
+    expression: {sql: full_name}
+    datatype: String
+    display_name: Name
+    description: Real name held in the warehouse; the engine builds the masked form, never shown raw
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {pii: mask, person_key: person_id}}
+  - name: phone
+    expression: {sql: phone}
+    datatype: String
+    display_name: Phone
+    description: Phone number; may only be counted, never listed, filtered or searched by the real value
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {pii: allow_aggregate_only, person_key: person_id}}
+  - name: town
+    expression: {sql: town}
+    datatype: String
+    display_name: Town
+    description: Town where the patient lives
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  metrics:
+  - name: person_count
+    expression: {sql: COUNT(DISTINCT person_id)}
+    datatype: Integer
+    display_name: People
+    description: Number of distinct people, counted by the approved person key
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: non_additive}}]
+- name: hosp_visits2
+  source: {kind: table, identifier: [wh_hosp, hosp_visits2]}
+  primary_key: [visit_no]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_hosp, hosp_visits2]}
+      grain_keys: [visit_no]
+  fields:
+  - name: visit_no
+    expression: {sql: visit_no}
+    datatype: Integer
+  - name: person_id
+    expression: {sql: person_id}
+    datatype: String
+    display_name: Person
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: visit_date
+    expression: {sql: visit_date}
+    datatype: Date
+    display_name: Visit date
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  metrics:
+  - name: visit_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Visits
+    description: Number of patient visits
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+relationships:
+- {name: attendance_to_ward, from: attendances, to: wards,
+   from_columns: [ward_ref], to_columns: [ward_ref], cardinality: ManyToOne}
+- {name: census_to_ward, from: open_case_census, to: wards,
+   from_columns: [ward_ref], to_columns: [ward_ref], cardinality: ManyToOne}
+- {name: visits2_to_patient, from: hosp_visits2, to: hosp_patients,
+   from_columns: [person_id], to_columns: [person_id], cardinality: ManyToOne}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: en_GB, decimal_places: 1, null_display_label: "(not recorded)"}
+      calendar: {type: fiscal_month, fiscal_year_start_month: 4, fiscal_year_label: start_year,
+                 timezone: Europe/London}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: casualty
+      roles:
+      - {name: bed_manager, access_scope: all_rows, can_view_sql: true}
+      - {name: ward_clerk, access_scope: all_rows, allowed_views: [census]}
+      - name: research_reader
+        access_scope: all_rows
+        deny_rules:
+        - {role: research_reader, dataset: {parts: [wh_hosp, attendances]}, column: arrival_mode, op: eq,
+           value_source: literal, values: [police]}
+      row_grants: []
+    views:
+    - name: casualty
+      datasets: [attendances, wards]
+      measures: [attendances.visit_count, attendances.wait_total, attendances.waits_recorded,
+                 attendances.wait_average, attendances.longest_wait]
+      dimensions: [attendances.arrival_mode, wards.ward_name, wards.specialty]
+      time_dimensions: [attendances.arrived_on, attendances.seen_on]
+      ext:
+        default_time_dim: attendances.arrived_on
+        alternate_time_dims: [attendances.seen_on]
+        default_kpis: [attendances.wait_average]
+    - name: census
+      datasets: [open_case_census, wards]
+      measures: [open_case_census.open_cases_now]
+      dimensions: [open_case_census.ward_ref, wards.ward_name, wards.specialty]
+      time_dimensions: [open_case_census.census_date]
+      ext: {default_time_dim: open_case_census.census_date, default_kpis: [open_case_census.open_cases_now]}
+    - name: patient_visits
+      datasets: [hosp_visits2, hosp_patients]
+      measures: [hosp_visits2.visit_count, hosp_patients.person_count]
+      dimensions: [hosp_patients.full_name, hosp_patients.town]
+      time_dimensions: [hosp_visits2.visit_date]
+      ext: {default_time_dim: hosp_visits2.visit_date, default_kpis: [hosp_visits2.visit_count]}

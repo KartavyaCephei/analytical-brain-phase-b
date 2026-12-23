@@ -1,0 +1,42 @@
+# Records beside the model for task T1 (onboarding items 5 and 15). Not client data: they describe known
+# data problems and dated notices, kept beside the model (spec 3.2, beside.py).
+DataProblem:
+  - target: agreements.monthly_fee
+    kind: duplicate_fee
+    severity: warning
+    text: January duplicate fees were repaired
+    affected_start: 2024-01-01
+    affected_end: 2024-02-01          # exclusive: all of January
+    state: handled
+    repaired: true                    # true only because the affected dates are correct again
+    source: billing team
+    as_of: 2024-01-15                 # recorded after the problem started
+  - target: agreements.monthly_fee
+    kind: late_fee
+    severity: critical
+    text: March fees may be misstated
+    affected_start: 2024-03-01
+    affected_end: 2024-04-01          # exclusive: all of March
+    state: open
+    repaired: false
+    source: billing team
+    as_of: 2024-03-10
+  - target: agreements.monthly_fee
+    kind: blank_value
+    severity: info
+    text: Some fees are blank in mid-June
+    affected_start: 2024-06-10
+    affected_end: 2024-06-21          # exclusive: only part of a month (10-20 June)
+    state: open
+    repaired: false
+    source: membership team
+    as_of: 2024-06-15
+Event:
+  - name: Spring sale
+    kind: promotion
+    start: 2024-04-01
+    end: 2024-05-31                   # inclusive last day
+    place: {member: members.home_state, value: Lakeland}   # Lakeland exists in the old member data
+    expected_effect: increase
+    source: regional team
+    approved: true

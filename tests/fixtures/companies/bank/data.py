@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 SCHEMA = "wh_bank"
 FIRST_DAY = date(2025, 3, 10)
@@ -19,6 +20,12 @@ CREATE TABLE wh_bank.daily_position (
 CREATE TABLE wh_bank.loan_book (
   loan_ref text PRIMARY KEY, booking_branch text, paid_out_on date NOT NULL, principal numeric(14,2),
   loan_purpose text);
+-- New table for the onboarding items (task T1). Existing tables and rows are untouched,
+-- so every old expected.sql result stays unchanged.
+-- Levels: region, state, city. "Springfield" is one city name in two states (S1, S2), with different amounts.
+CREATE TABLE wh_bank.bank_locations (
+  branch_code text PRIMARY KEY, region text NOT NULL, state text NOT NULL, city text NOT NULL,
+  overdue_amount numeric(14,2) NOT NULL);
 """
 
 USERS = {
@@ -56,7 +63,15 @@ def rows() -> dict[str, list[tuple]]:
              ("LN-05", "BR-SUED", date(2025, 2, 3), None, "home"),
              ("LN-06", "BR-HAFEN", date(2025, 2, 14), 120000, "business"),
              ("LN-07", None, date(2025, 3, 1), 7000, "home")]
+    BANK_LOCATIONS = [
+        ("LOC-1", "Seeland", "S1", "Springfield", Decimal("1000.00")),
+        ("LOC-2", "Seeland", "S2", "Springfield", Decimal("2000.00")),
+        ("LOC-3", "Seeland", "S1", "Rivertown", Decimal("500.00")),
+        ("LOC-4", "Bergland", "S3", "Hilltop", Decimal("300.00")),
+    ]
+    # "Springfield" is one city name in two states (S1, S2) with different overdue amounts.
     return {"branch_office": BRANCHES,
             "deposit_account": [a[:3] for a in ACCOUNTS],
             "daily_position": positions,
-            "loan_book": loans}
+            "loan_book": loans,
+            "bank_locations": BANK_LOCATIONS}

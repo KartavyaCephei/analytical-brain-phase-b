@@ -1,0 +1,159 @@
+# Synthetic multi-country trading business (v1.1 companies). No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_multi_country
+description: Trade entries of a made-up business that trades in several countries and currencies
+datasets:
+- name: trade_entries
+  source: {kind: table, identifier: [wh_multi, trade_entries]}
+  primary_key: [entry_ref]
+  fields:
+  - name: entry_ref
+    expression: {sql: entry_ref}
+    datatype: String
+  - name: trade_day
+    expression: {sql: trade_day}
+    datatype: Date
+    display_name: Trade date
+    description: Day the trade was agreed
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: settled_day
+    expression: {sql: settled_day}
+    datatype: Date
+    display_name: Settlement date
+    description: Day the money moved, blank while the trade is open
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: market_name
+    expression: {sql: market_name}
+    datatype: String
+    display_name: Market
+    description: Country market of the trade, blank when not assigned
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {field: {row_filterable: true}, dimension: {}}
+  - name: desk_name
+    expression: {sql: desk_name}
+    datatype: String
+    display_name: Trading desk
+    description: Desk that made the trade
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: currency_code
+    expression: {sql: currency_code}
+    datatype: String
+    display_name: Currency
+    description: Currency of the trade amount
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {allow_short_codes: true}}}]
+  - name: gross_amount
+    expression: {sql: gross_amount}
+    datatype: Decimal
+  - name: lot_count
+    expression: {sql: lot_count}
+    datatype: Integer
+  metrics:
+  - name: trade_value
+    expression: {sql: SUM(gross_amount)}
+    datatype: Decimal
+    display_name: Traded value
+    description: Sum of the trade amounts in their own currency
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: additive, currency_column: currency_code,
+             benchmarks: [{name: monthly target, kind: target, source: finance,
+                            measure: multi_targets.target_value, per: month,
+                            splits: [trade_entries.currency_code]}]}
+  - name: smallest_trade
+    expression: {sql: MIN(gross_amount)}
+    datatype: Decimal
+    display_name: Smallest trade
+    description: The lowest amount of one trade, in its own currency
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: non_additive, currency_column: currency_code}
+  - name: entry_count
+    expression: {sql: COUNT(*)}
+    datatype: Integer
+    display_name: Trade entries
+    description: Number of trades
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: lots_traded
+    expression: {sql: SUM(lot_count)}
+    datatype: Integer
+    display_name: Lots traded
+    description: Number of lots in the trades
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: lots}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_multi, trade_entries]}, grain_keys: [entry_ref],
+           freshness_source: column_max, freshness_column: trade_day,
+           label: Trade entries, when_to_use: "Use for trading analysis, not for tax reporting",
+           row_meaning: "One row = one trade"}
+- name: multi_targets
+  source: {kind: table, identifier: [wh_multi, multi_targets]}
+  primary_key: [month, currency_code]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_multi, multi_targets]}, grain_keys: [month, currency_code],
+           label: Sales targets}
+  fields:
+  - name: month
+    expression: {sql: month}
+    datatype: Date
+    display_name: Month
+    description: First day of the target month
+    dimension: {is_time: true}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {dimension: {}, time_dimension: {grain: month}}
+  - name: currency_code
+    expression: {sql: currency_code}
+    datatype: String
+    display_name: Currency
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: amount
+    expression: {sql: amount}
+    datatype: Decimal
+    display_name: Target amount
+  metrics:
+  - name: target_value
+    expression: {sql: SUM(amount)}
+    datatype: Decimal
+    display_name: Target value
+    description: Sales target for a month and a currency
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, currency_column: currency_code}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_multi, multi_targets]}, grain_keys: [month, currency_code]}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: en_IN, decimal_places: 2, remainder_label: "All other markets"}
+      calendar: {type: fiscal_month, fiscal_year_start_month: 4, timezone: Asia/Kolkata}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: trading
+      roles:
+      - {name: global_controller, access_scope: all_rows, can_view_sql: true}
+      - {name: market_analyst, access_scope: grants}
+      row_grants:
+      - {role: market_analyst, dataset: {parts: [wh_multi, trade_entries]}, column: market_name, op: in,
+         value_source: user_attribute, attribute: markets}
+    views:
+    - name: trading
+      datasets: [trade_entries]
+      measures: [trade_entries.trade_value, trade_entries.smallest_trade, trade_entries.entry_count,
+                 trade_entries.lots_traded]
+      dimensions: [trade_entries.market_name, trade_entries.desk_name, trade_entries.currency_code]
+      time_dimensions: [trade_entries.trade_day, trade_entries.settled_day]
+      ext: {default_time_dim: trade_entries.trade_day, alternate_time_dims: [trade_entries.settled_day],
+            default_kpis: [trade_entries.entry_count]}
+    # Item 3 (glossary): terms are extra names of linked numbers. "Turnover" fits both a traded value and
+    # a number of lots; "FX" is an abbreviation.
+    glossary:
+    - {term: FX, meaning: Foreign Exchange, kind: abbreviation, other_words: [], linked: []}
+    - {term: Turnover, meaning: Total traded value and number of lots traded, kind: concept,
+       other_words: [], linked: [trade_entries.trade_value, trade_entries.lots_traded]}

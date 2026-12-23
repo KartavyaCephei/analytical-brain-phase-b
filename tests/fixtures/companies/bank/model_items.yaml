@@ -1,0 +1,245 @@
+# Synthetic bank (v1.1 companies). No real entities. Ossie 0.3.0.dev0 + CEPHEI extension.
+version: 0.3.0.dev0
+name: model_bank
+description: Daily deposit balances and loans of a made-up bank with several branches
+datasets:
+- name: branch_office
+  source: {kind: table, identifier: [wh_bank, branch_office]}
+  primary_key: [branch_code]
+  fields:
+  - name: branch_code
+    expression: {sql: branch_code}
+    datatype: String
+  - name: branch_label
+    expression: {sql: branch_label}
+    datatype: String
+    display_name: Branch
+    description: Name of the branch office that books the business
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: region_name
+    expression: {sql: region_name}
+    datatype: String
+    display_name: Sales region
+    description: Region of the branch office, blank when not assigned
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_bank, branch_office]}}
+- name: deposit_account
+  source: {kind: table, identifier: [wh_bank, deposit_account]}
+  primary_key: [account_ref]
+  fields:
+  - name: account_ref
+    expression: {sql: account_ref}
+    datatype: String
+  - name: product_kind
+    expression: {sql: product_kind}
+    datatype: String
+    display_name: Account product
+    description: Kind of deposit account, such as current or savings
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: holder_group
+    expression: {sql: holder_group}
+    datatype: String
+    display_name: Holder group
+    description: Private or business holder of the account
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data: {ident: {parts: [wh_bank, deposit_account]}}
+- name: daily_position
+  source: {kind: table, identifier: [wh_bank, daily_position]}
+  primary_key: [account_ref, position_date]
+  fields:
+  - name: account_ref
+    expression: {sql: account_ref}
+    datatype: String
+    display_name: Account number
+    description: Reference of the deposit account
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: position_date
+    expression: {sql: position_date}
+    datatype: Date
+    display_name: Balance date
+    description: Calendar day of the closing balance
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: booking_branch
+    expression: {sql: booking_branch}
+    datatype: String
+    display_name: Booking branch code
+    description: Code of the branch that books the balance
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {field: {row_filterable: true}, dimension: {shared_dimension_id: sid_branch}}
+  - name: closing_balance
+    expression: {sql: closing_balance}
+    datatype: Decimal
+  metrics:
+  - name: balance_total
+    expression: {sql: SUM(closing_balance)}
+    datatype: Decimal
+    display_name: Deposit balance
+    description: Closing balance of all deposit accounts on the latest day that has data
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: semi_additive, semi_additive_rule: latest_snapshot, unit: EUR}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_bank, daily_position]}
+      grain_keys: [account_ref, position_date]
+      freshness_source: column_max
+      freshness_column: position_date
+- name: loan_book
+  source: {kind: table, identifier: [wh_bank, loan_book]}
+  primary_key: [loan_ref]
+  fields:
+  - name: loan_ref
+    expression: {sql: loan_ref}
+    datatype: String
+  - name: booking_branch
+    expression: {sql: booking_branch}
+    datatype: String
+    display_name: Lending branch code
+    description: Code of the branch that granted the loan
+    dimension: {}
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {field: {row_filterable: true}, dimension: {shared_dimension_id: sid_branch}}
+  - name: paid_out_on
+    expression: {sql: paid_out_on}
+    datatype: Date
+    display_name: Payout date
+    description: Day the loan amount was paid to the customer
+    dimension: {is_time: true}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {time_dimension: {grain: day}}}]
+  - name: loan_purpose
+    expression: {sql: loan_purpose}
+    datatype: String
+    display_name: Loan purpose
+    description: What the customer borrows for
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: principal
+    expression: {sql: principal}
+    datatype: Decimal
+  metrics:
+  - name: principal_total
+    expression: {sql: SUM(principal)}
+    datatype: Decimal
+    display_name: Lent amount
+    description: Total amount of the loans paid out
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: EUR}}]
+  - name: priced_loans
+    expression: {sql: COUNT(principal)}
+    datatype: Integer
+    display_name: Loans with an amount
+    description: Number of loans that have a recorded amount
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
+  - name: average_loan
+    expression: {sql: "SUM(principal) / NULLIF(COUNT(principal), 0)"}
+    datatype: Decimal
+    display_name: Average loan size
+    description: Lent amount divided by the number of loans that have an amount
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: non_additive, ratio: [principal_total, priced_loans], unit: EUR}
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_bank, loan_book]}
+      grain_keys: [loan_ref]
+- name: bank_locations
+  source: {kind: table, identifier: [wh_bank, bank_locations]}
+  primary_key: [branch_code]
+  nonportable_extensions:
+  - vendor_name: CEPHEI
+    data:
+      ident: {parts: [wh_bank, bank_locations]}
+      grain_keys: [branch_code]
+      label: Bank locations
+  fields:
+  - name: branch_code
+    expression: {sql: branch_code}
+    datatype: String
+  - name: region
+    expression: {sql: region}
+    datatype: String
+    display_name: Region
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: state
+    expression: {sql: state}
+    datatype: String
+    display_name: State
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: city
+    expression: {sql: city}
+    datatype: String
+    display_name: City
+    dimension: {}
+    nonportable_extensions: [{vendor_name: CEPHEI, data: {dimension: {}}}]
+  - name: overdue_amount
+    expression: {sql: overdue_amount}
+    datatype: Decimal
+    display_name: Overdue amount
+  metrics:
+  - name: overdue_amount_total
+    expression: {sql: SUM(overdue_amount)}
+    datatype: Decimal
+    display_name: Overdue amount
+    description: Total overdue amount; down is good (item 10)
+    nonportable_extensions:
+    - vendor_name: CEPHEI
+      data: {additivity: additive, desired_direction: decrease}
+relationships:
+- {name: position_to_account, from: daily_position, to: deposit_account,
+   from_columns: [account_ref], to_columns: [account_ref], cardinality: ManyToOne}
+- {name: position_to_branch, from: daily_position, to: branch_office,
+   from_columns: [booking_branch], to_columns: [branch_code], cardinality: ManyToOne}
+- {name: loan_to_branch, from: loan_book, to: branch_office,
+   from_columns: [booking_branch], to_columns: [branch_code], cardinality: ManyToOne}
+nonportable_extensions:
+- vendor_name: CEPHEI
+  data:
+    tenant:
+      locale: {babel_locale: de_DE, decimal_places: 2, currency_symbol: "EUR", currency_placement: suffix}
+      calendar: {type: gregorian, fiscal_year_start_month: 1, timezone: Europe/Berlin}
+      warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
+      default_view: deposits
+      roles:
+      - {name: treasury, access_scope: all_rows, can_view_sql: true}
+      - {name: branch_officer, access_scope: grants}
+      row_grants:
+      - {role: branch_officer, dataset: {parts: [wh_bank, daily_position]}, column: booking_branch, op: in,
+         value_source: user_attribute, attribute: branch}
+      - {role: branch_officer, dataset: {parts: [wh_bank, loan_book]}, column: booking_branch, op: in,
+         value_source: user_attribute, attribute: branch}
+    views:
+    - name: deposits
+      datasets: [daily_position, deposit_account, branch_office]
+      measures: [daily_position.balance_total]
+      dimensions: [daily_position.account_ref, daily_position.booking_branch, deposit_account.product_kind,
+                   deposit_account.holder_group, branch_office.branch_label, branch_office.region_name]
+      time_dimensions: [daily_position.position_date]
+      ext: {default_time_dim: daily_position.position_date, default_kpis: [daily_position.balance_total]}
+    - name: lending
+      datasets: [loan_book, branch_office]
+      measures: [loan_book.principal_total, loan_book.priced_loans, loan_book.average_loan]
+      dimensions: [loan_book.booking_branch, loan_book.loan_purpose, branch_office.branch_label,
+                   branch_office.region_name]
+      time_dimensions: [loan_book.paid_out_on]
+      ext: {default_time_dim: loan_book.paid_out_on, default_kpis: [loan_book.principal_total]}
+    # Item 7 (levels): region, state, city as dimension ids, top first. "Springfield" is in two states,
+    # so one lower value has several upper values and code groups by both levels.
+    levels:
+    - {name: bank_geo, kind: geography, members: [bank_locations.region, bank_locations.state,
+        bank_locations.city]}
