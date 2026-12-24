@@ -1,0 +1,227 @@
+"""Faults that "ask-flow" corrected and our version may lack: model, engine and index. Synthetic names only."""
+from __future__ import annotations
+
+import asyncio
+from contextlib import contextmanager
+
+import psycopg
+import pytest
+
+from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.db import connect
+from phase_b.engine.cube.process import CubeProcess
+from phase_b.index import policy, s2
+from phase_b.s1 import loader
+from phase_b.s1.errors import LoaderRefusal, ReadOnlyViolation
+from phase_b.s1.runner import LoaderBudgetExceeded, ReadOnlyRunner
+from tests.fixtures import gen_alpha
+from tests.fixtures import helpers as h
+from tests.step3b_common import admin_dsn_of, ctx, doc, engine_for, new_tenant, ref, user
+from tests.test_step1b_loader_tsql import FakeRunner
+
+
+def _load(d: dict, dsn: str) -> dict:
+    return loader.load(d, ReadOnlyRunner(dsn, budget=500)).model
+
+
+def _rows(rows) -> list[tuple]:
+    return sorted((str(r[0])[:10], round(float(r[1]), 2)) for r in rows)
+
+
+@pytest.fixture(scope="module")
+def proc(fixture_alpha):
+    p = CubeProcess(fixture_alpha, statement_log=True).start()
+    try:
+        yield p
+    finally:
+        p.stop()
+
+
+def _run(proc, dsn: str, pb_db: str, model: dict, ir: IRv1):
+    eng, runner = engine_for(proc, dsn, pb_db)
+    try:
+        tenant = new_tenant()
+        eng.register(tenant, 1, model)
+        return asyncio.run(eng.run(ir, user(tenant, "role_all"), ctx(tenant)))
+    finally:
+        runner.close()
+
+
+# ---------------------------------------------------------------- C1: T-SQL names at question time
+def _tsql_model(amount: str, tier: str) -> dict:
+    d = doc("alpha")
+    h.field(d, "events_a", "amount_a")["expression"]["sql"] = amount
+    h.field(d, "segments_a", "tier")["expression"]["sql"] = tier
+    h.metric(d, "events_a", "measure_a")["expression"]["sql"] = f"SUM({amount})"
+    h.metric(d, "events_a", "ratio_a")["expression"]["sql"] = f"SUM({amount}) / NULLIF(SUM(qty_a), 0)"
+    return loader.load(d, FakeRunner("tsql")).model
+
+
+@pytest.mark.parametrize("amount, tier, member", [
+    pytest.param("[amount_a]", "tier", "events_a.measure_a", id="control_measure"),
+    pytest.param("[amount_a]", "[tier]", "segments_a.tier", id="control_dimension"),
+    pytest.param("[net amount]", "tier", "events_a.measure_a", id="measure"),
+    pytest.param("[net amount]", "tier", "events_a.ratio_a", id="ratio_that_reads_it"),
+    pytest.param("[amount_a]", "[seg ref]", "segments_a.tier", id="dimension"),
+])
+def test_c1_a_tsql_name_with_a_space_is_visible_to_a_user(amount, tier, member):
+    """C1. A T-SQL column name with a space hides the measure or dimension from every user, also from all-rows."""
+    model = _tsql_model(amount, tier)
+    assert member in policy.allowed_members(model, user(new_tenant(), "role_all"))
+
+
+# ---------------------------------------------------------------- C4: a Date column and the server's time zone
+@contextmanager
+def _database_zone(dsn: str, zone: str):
+    admin = admin_dsn_of(dsn)
+    name = psycopg.conninfo.conninfo_to_dict(dsn)["dbname"]
+    with psycopg.connect(admin, autocommit=True) as conn:
+        conn.execute(f"ALTER DATABASE \"{name}\" SET timezone TO '{zone}'")
+    try:
+        yield
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute(f'ALTER DATABASE "{name}" RESET timezone')
+
+
+MARCH = ("SELECT date_trunc('{}', date_a::timestamp)::date, SUM(amount_a) FROM wh_a.events_a "
+         "WHERE date_a >= DATE '2025-03-01' AND date_a < DATE '2025-04-01' GROUP BY 1")
+
+
+@pytest.mark.parametrize("grain", ["month", "day"])
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Kolkata", "America/New_York"])
+def test_c4_march_of_a_date_column_on_a_server_in_another_time_zone(proc, pb_db, fixture_alpha, zone, grain):
+    """C4. On a server whose time zone is not UTC, a user gets sums in the wrong month or on the wrong days."""
+    model = _load(doc("alpha"), fixture_alpha)
+    ir = IRv1(view="view_a", measures=["events_a.measure_a"], time_grain=grain,
+              time=TimeRange(kind="absolute", start="2025-03-01", end="2025-04-01"))    # the end is exclusive
+    with _database_zone(fixture_alpha, zone):
+        assert ref(fixture_alpha, "SHOW timezone") == [(zone,)]
+        right = _rows(ref(fixture_alpha, MARCH.format(grain)))
+        res = _run(proc, fixture_alpha, pb_db, model, ir)
+    assert res.status == "ok", (res.status, res.error_code)
+    got = _rows(res.rows)
+    total = (round(sum(v for _, v in got), 2), round(sum(v for _, v in right), 2))
+    assert got == right, f"{zone}/{grain}: wrong={got[:4]} right={right[:4]} totals(wrong, right)={total}"
+
+
+# ---------------------------------------------------------------- C5: a sampled join check
+@pytest.fixture
+def repeated_key(fixture_alpha):
+    """A segment table whose key 1 repeats only after more rows than the sample holds."""
+    admin = admin_dsn_of(fixture_alpha)
+    with psycopg.connect(admin, autocommit=True) as conn:
+        conn.execute("CREATE TABLE wh_a.segments_long (seg_id int NOT NULL, seg_name text NOT NULL, tier text)")
+        conn.execute("INSERT INTO wh_a.segments_long SELECT * FROM wh_a.segments_a ORDER BY seg_id")
+        conn.execute("INSERT INTO wh_a.segments_long SELECT g, 'filler', 'tier_x' FROM generate_series(1001, %s) g",
+                     (1000 + loader.LIMITS.loader_sample_rows,))
+        conn.execute("INSERT INTO wh_a.segments_long VALUES (1, 'segment_1', 'tier_2')")
+        conn.execute(f'GRANT SELECT ON wh_a.segments_long TO "{gen_alpha.READER}"')
+    try:
+        yield
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute("DROP TABLE wh_a.segments_long")
+
+
+@pytest.mark.parametrize("sampling", [False, True], ids=["control_full_check", "sampled"])
+def test_c5_a_key_that_repeats_beyond_the_sample_is_refused(fixture_alpha, repeated_key, sampling):
+    """C5. With sampling on, the loader accepts a join that multiplies rows, so a user sees totals that are too high."""
+    total = ref(fixture_alpha, "SELECT SUM(amount_a) FROM wh_a.events_a")[0][0]
+    joined = ref(fixture_alpha, "SELECT SUM(e.amount_a) FROM wh_a.events_a e "
+                                "LEFT JOIN wh_a.segments_long s ON e.seg_id = s.seg_id")[0][0]
+    assert joined > total
+    d = doc("alpha")
+    data = h.dataset(d, "segments_a")
+    data["source"]["identifier"] = ["wh_a", "segments_long"]
+    h.ext_data(data)["ident"]["parts"] = ["wh_a", "segments_long"]
+    h.tenant(d)["warehouse_policy"]["loader_sampling"] = sampling
+    try:
+        _load(d, fixture_alpha)
+    except LoaderRefusal as e:
+        assert e.code == "join_check_failed", (e.code, e.detail)
+        return
+    pytest.fail(f"model accepted; joined total {joined} instead of {total}")
+
+
+# ---------------------------------------------------------------- C6: field names against column names
+def _amount_field_renamed(measure_sql: str) -> dict:
+    """The field `amount_x` is the column `amount_a`; measure_a and ratio_a use `measure_sql`."""
+    d = doc("alpha")
+    f = h.field(d, "events_a", "amount_a")
+    f["name"] = "amount_x"
+    h.metric(d, "events_a", "measure_a")["expression"]["sql"] = measure_sql
+    h.metric(d, "events_a", "ratio_a")["expression"]["sql"] = f"{measure_sql} / NULLIF(SUM(qty_a), 0)"
+    return d
+
+
+def test_c6_control_the_unchanged_model_loads_and_answers(proc, pb_db, fixture_alpha):
+    """C6 (control). The unchanged model loads and gives the right total."""
+    ir = IRv1(view="view_a", measures=["events_a.measure_a"], time=TimeRange(kind="all_time"))
+    res = _run(proc, fixture_alpha, pb_db, _load(doc("alpha"), fixture_alpha), ir)
+    assert res.status == "ok", (res.status, res.error_code)
+    assert float(res.rows[0][0]) == float(ref(fixture_alpha, "SELECT SUM(amount_a) FROM wh_a.events_a")[0][0])
+
+
+def test_c6a_a_measure_on_the_column_name_loads(fixture_alpha):
+    """C6. A correct measure on the column of a renamed field is refused, so the owner cannot publish the model."""
+    assert _load(_amount_field_renamed("SUM(amount_a)"), fixture_alpha)
+
+
+def test_c6b_a_measure_that_loads_also_answers(proc, pb_db, fixture_alpha):
+    """C6. A measure on a field name passes the loader, and then every question about it fails for the user."""
+    try:
+        model = _load(_amount_field_renamed("SUM(amount_x)"), fixture_alpha)
+    except LoaderRefusal:
+        return                                     # refused at load: the user never meets the broken measure
+    ir = IRv1(view="view_a", measures=["events_a.measure_a"], time=TimeRange(kind="all_time"))
+    res = _run(proc, fixture_alpha, pb_db, model, ir)
+    assert res.status == "ok", (res.status, res.error_code)
+    assert float(res.rows[0][0]) == float(ref(fixture_alpha, "SELECT SUM(amount_a) FROM wh_a.events_a")[0][0])
+
+
+# ---------------------------------------------------------------- C7: one dimension that cannot be listed
+class RefusingRunner(ReadOnlyRunner):
+    """Refuses every statement that reads the column `tier`."""
+
+    def __init__(self, dsn: str, error: Exception):
+        super().__init__(dsn, budget=500)
+        self.error = error
+
+    def run(self, sql, params=None, **kw):
+        if "tier" in sql:
+            raise self.error
+        return super().run(sql, params, **kw)
+
+
+def _build(pb_db: str, model: dict, runner):
+    conn = connect.connect_app(pb_db)
+    tenant = new_tenant()
+    try:
+        report = s2.build_value_index(conn, tenant, 1, model, runner)
+        with s2.scoped(conn, tenant):
+            stored = conn.execute("SELECT DISTINCT dimension_id FROM phase_b.value_index WHERE tenant_id = %s",
+                                  (tenant,)).fetchall()
+        return report, {r[0] for r in stored}, s2.route(model, "segments_a.tier", conn=conn, tenant_id=tenant,
+                                                        version=1)
+    finally:
+        conn.close()
+        runner.close()
+
+
+def test_c7_control_every_dimension_is_indexed_and_a_budget_refusal_stops(pb_db, fixture_alpha):
+    """C7 (control). A normal runner indexes the dimension; an exhausted query budget still stops the build."""
+    model = _load(doc("alpha"), fixture_alpha)
+    report, stored, route = _build(pb_db, model, ReadOnlyRunner(fixture_alpha, budget=500))
+    assert report.rows["segments_a.tier"] > 0 and "segments_a.tier" in stored and route == "indexed"
+    with pytest.raises(LoaderBudgetExceeded):
+        _build(pb_db, model, RefusingRunner(fixture_alpha, LoaderBudgetExceeded({"budget": 1})))
+
+
+def test_c7_one_slow_dimension_does_not_stop_the_value_index(pb_db, fixture_alpha):
+    """C7. One dimension that cannot be listed in time leaves every dimension without values for the user."""
+    model = _load(doc("alpha"), fixture_alpha)
+    slow = ReadOnlyViolation("statement_timeout", {"seconds": 10})
+    report, stored, route = _build(pb_db, model, RefusingRunner(fixture_alpha, slow))
+    assert "segments_a.tier" in report.live and route == "live"
+    assert "segments_a.seg_name" in stored and "segments_a.tier" not in stored
