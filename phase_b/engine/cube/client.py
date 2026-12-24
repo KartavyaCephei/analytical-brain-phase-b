@@ -14,7 +14,8 @@ NO_CACHE = "no-cache"
 
 
 class CubeCompileError(Exception):
-    """Cube refused to compile. `code`: schema_drift | policy_denied | model_unavailable | cube_error."""
+    """Cube refused to compile. `code`: schema_drift | policy_denied | model_unavailable | time_zone_not_supported |
+    cube_error."""
 
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
@@ -34,6 +35,8 @@ def classify(message: str) -> str:
         return "policy_denied"
     if "tenant_id and model_version" in m or "model not registered" in m or "not valid" in m:
         return "model_unavailable"
+    if "unknown iana timezone" in m:        # SQL Server: no Windows name for the zone (server/dialects.js)
+        return "time_zone_not_supported"
     if "not found" in m:
         return "schema_drift"
     return "cube_error"

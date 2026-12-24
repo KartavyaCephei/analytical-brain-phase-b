@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, available_timezones
 
 import pytest
 
 from phase_b.contracts.ir import Filter, IRv1, TimeRange
-from phase_b.engine.cube.engine import CubeEngine
-from phase_b.engine.cube.process import CubeProcess
+from phase_b.engine.cube import translate
+from phase_b.engine.cube.engine import CubeEngine, EngineRefusal
+from phase_b.engine.cube.process import SERVER_DIR, CubeProcess
 from phase_b.s1 import loader
 from tests.fixtures import helpers as h
 from tests.step3b_common import ctx, doc, new_tenant, user
@@ -22,8 +23,6 @@ ZONES = ["Asia/Kolkata", "America/New_York"]
 # strict: the mark must go when the fault is corrected
 DATE_FAULT = pytest.mark.xfail(strict=True, reason="known fault on SQL Server: a question with both kinds of column "
                                                    "converts the date; waits for the lead")
-OFFSET_FAULT = pytest.mark.xfail(strict=True, reason="known fault on SQL Server: every day gets the offset of today; "
-                                                     "waits for the lead")
 ORDERS = [pytest.param(DATE_A, AT_A, id="by_date_filter_time"), pytest.param(AT_A, DATE_A, id="by_time_filter_date")]
 
 
@@ -98,8 +97,36 @@ def test_an_exact_time_keeps_the_zone_of_the_client(mssql_proc, zone, by, filter
         assert _converted(cq.sql, "at_a") == (zone != "UTC"), cq.sql
 
 
-@OFFSET_FAULT
-def test_an_exact_time_follows_daylight_saving(mssql_proc):
-    """New York is -05:00 until 9 March 2025 and -04:00 after it: one fixed offset puts rows on the wrong day."""
-    cq = _compile(mssql_proc, "America/New_York", AT_A, DATE_A)
-    assert "AT TIME ZONE 'Eastern Standard Time'" in cq.sql, cq.sql
+@pytest.mark.parametrize("zone, windows", [
+    ("America/New_York", "Eastern Standard Time"), ("US/Eastern", "Eastern Standard Time"),
+    ("Asia/Kolkata", "India Standard Time"), ("Europe/London", "GMT Standard Time"),
+    ("Europe/Kyiv", "FLE Standard Time"),
+    ("America/Argentina/Buenos_Aires", "Argentina Standard Time")])
+def test_an_exact_time_follows_the_clock_of_its_own_day(mssql_proc, zone, windows):
+    """New York is -05:00 until 9 March 2025 and -04:00 after it, and London has the time of UTC in winter only: one
+    fixed offset puts rows on the wrong day. SQL Server has its own names, also for zones with a newer name."""
+    cq = _compile(mssql_proc, zone, AT_A, DATE_A)
+    assert f"[at_a] AT TIME ZONE 'UTC' AT TIME ZONE '{windows}'" in cq.sql, cq.sql
+    assert "SWITCHOFFSET" not in cq.sql
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Etc/UTC", "GMT"])
+def test_utc_has_no_conversion(mssql_proc, zone):
+    sql = _compile(mssql_proc, zone, AT_A, DATE_A).sql
+    assert "TIME ZONE" not in sql and "OFFSET(" not in sql, sql
+
+
+def test_a_zone_without_a_windows_name_is_refused(mssql_proc):
+    """Never a fixed offset in silence."""
+    with pytest.raises(EngineRefusal) as e:
+        _compile(mssql_proc, "Antarctica/Troll", AT_A, DATE_A)
+    assert (e.value.status, e.value.code) == ("error", "time_zone_not_supported")
+
+
+def test_every_zone_has_a_windows_name_or_is_one_of_the_refused():
+    """The names that Cube knows, read from its own file."""
+    file, = SERVER_DIR.glob("node_modules/@cubejs-backend/schema-compiler/dist/src/adapter/windows-iana.js")
+    known = set(re.findall(r"^ +'?([\w/+-]+)'?: '", file.read_text(encoding="utf-8"), re.MULTILINE))
+    assert len(known) > 400
+    assert {z for z in available_timezones() if translate._sql_server_zone(z) not in known} <= {
+        "Antarctica/Troll", "CST6CDT", "EST5EDT", "MST7MDT", "PST8PDT", "Factory", "localtime"}

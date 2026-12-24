@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 
 import sqlglot
 import yaml
+from babel.core import get_global
 from sqlglot import exp
 
 from phase_b.contracts.ir import Filter, Having, IRv1, TimeRange
@@ -552,6 +553,24 @@ def _default_filters(info: policy.ModelInfo, view: str, ir_members: set[str]) ->
     return out
 
 
+# Cube finds the Windows name of a zone by the older name of these zones
+_OLDER_NAME = {"Africa/Asmara": "Africa/Asmera", "America/Argentina/Buenos_Aires": "America/Buenos_Aires",
+               "America/Argentina/Catamarca": "America/Catamarca", "America/Argentina/Cordoba": "America/Cordoba",
+               "America/Argentina/Jujuy": "America/Jujuy", "America/Argentina/Mendoza": "America/Mendoza",
+               "America/Atikokan": "America/Coral_Harbour", "America/Indiana/Indianapolis": "America/Indianapolis",
+               "America/Kentucky/Louisville": "America/Louisville", "America/Nuuk": "America/Godthab",
+               "Asia/Ho_Chi_Minh": "Asia/Saigon", "Asia/Kathmandu": "Asia/Katmandu", "Asia/Kolkata": "Asia/Calcutta",
+               "Asia/Yangon": "Asia/Rangoon", "Atlantic/Faroe": "Atlantic/Faeroe", "Europe/Kyiv": "Europe/Kiev",
+               "Pacific/Chuuk": "Pacific/Truk", "Pacific/Kanton": "Pacific/Enderbury",
+               "Pacific/Pohnpei": "Pacific/Ponape"}
+
+
+def _sql_server_zone(tz: str) -> str:
+    """The same zone under the name that Cube can turn into a Windows name. One it does not know is refused there."""
+    name = get_global("zone_aliases").get(tz, tz)
+    return "UTC" if name in ("Etc/UTC", "Etc/GMT") else _OLDER_NAME.get(name, name)
+
+
 def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, *, today: date | None = None,
                      slice_filters: bool = True, timezone: str | None = None,
                      dialect: str = "postgres", person: str | None = None) -> dict:
@@ -646,6 +665,8 @@ def ir_to_cube_query(ir: IRv1, manifest: dict, tenant: TenantExt | None = None, 
     time_members |= {f.member for f in ir.filters if _is_time_member(info, f.member)}
     if time_members and all(str(info.field_datatype(m) or "").lower() == "date" for m in time_members):
         tz = "UTC"
+    if tz and dialect == "tsql":
+        tz = _sql_server_zone(tz)
     if tz and tz != "UTC":
         q["timezone"] = tz
     return q

@@ -3,7 +3,6 @@
 // not a Monday week either. Both are replaced by one rule: shift the date by k days, bucket, shift back.
 //   k = (7 - index(week_start)) % 7, with mon = 0 ... sun = 6.   (sun -> k = 1, mon -> k = 0)
 // Fabric differences kept from the gate dialect: DATETIME2 casts, no MAXRECURSION hint.
-import { DateTime } from "luxon";
 import compilerPackage from "@cubejs-backend/schema-compiler";
 
 const { PostgresQuery, MssqlQuery } = compilerPackage;
@@ -51,12 +50,16 @@ export function dialectFor(dbType, weekStart) {
     };
   } else if (dbType === "mssql") {
     cls = class extends MssqlQuery {
+      constructor(compilers, options) {
+        super(compilers, options);
+        this.useNamedTimezones = true; // a fixed offset is the one of today: wrong on the other side of a clock change
+      }
       timeStampCast(value) {
         return `CAST(${value} AS DATETIME2)`;
       }
       convertTz(field) {
-        if (!this.useNamedTimezones && DateTime.now().setZone(this.timezone).offset === 0) return field;
-        return super.convertTz(field);
+        if (this.timezone === "UTC") return field;
+        return super.convertTz(field); // a zone without a Windows name throws: client.py gives it its code
       }
       // T-SQL: DATEDIFF(week, 0, x) counts Sunday boundaries and dateadd(week, n, 0) is labelled with a Monday.
       // Shift x by s days so that the wanted start day falls on the Sunday boundary, then shift the label back.
