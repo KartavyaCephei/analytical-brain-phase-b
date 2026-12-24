@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import copy
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -135,11 +136,25 @@ def _only_keys(data: dict, allowed: set[str], where: str, required: set[str] = f
 
 
 # ---------- the parsed model ----------
+_QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
+_BRACKET_NAME = re.compile(r"(?<![\w\])'])(?<!\bARRAY )\[(?!\s*(?:\d+\s*[\]:,]|\]))", re.IGNORECASE)
+
+
+def _written_dialect(doc: dict) -> str:
+    """The dialect of the expressions of a model that comes without one: at question time only the document is there. A
+    name in brackets, `[net amount]`, is T-SQL; a Postgres array or subscript (`ARRAY[a]`, `tags[1]`) is not. Without
+    such a name both dialects read the expressions alike."""
+    items = [i for d in doc["datasets"] for key in ("fields", "metrics") for i in d.get(key) or []]
+    found = any(_BRACKET_NAME.search(_QUOTED.sub("''", i["expression"]["sql"])) for i in items)
+    return "tsql" if found else "postgres"
+
+
 class _Model:
-    def __init__(self, doc: dict, dialect: str = "postgres"):
+    def __init__(self, doc: dict, dialect: str | None = None):
+        """`dialect`: of the warehouse, when the caller knows it (the loader); else read from the document."""
         self.doc = doc
-        self.dialect = dialect
         self._document_shape()
+        self.dialect = dialect or _written_dialect(doc)
         data = _ext(doc, "model")
         _only_keys(data, {"tenant", "views", "glossary", "levels", "calculated_rules"}, "model", {"tenant", "views"})
         self.tenant = _parse(TenantExt, data["tenant"], "model.tenant")
@@ -579,7 +594,13 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
                          "OneToOne": ["from", "to"]}[card]
             for s in one_sides:   # the "one" side must not repeat the key (fan-out)
                 ds, exprs = sides[s]
-                dup = _dups(run, m.table(ds), exprs, not_null=True, sample=sample)
+                try:        # always the full table: a key that repeats makes every total too high
+                    dup = _dups(run, m.table(ds), exprs, not_null=True, sample=False)
+                except ReadOnlyViolation as e:
+                    if e.code != "statement_timeout":
+                        raise
+                    raise _refuse("join_key_check_timeout", relationship=name, one_side=ds,
+                                  **e.detail) from None
                 if dup:
                     raise _refuse("join_check_failed", relationship=name, duplicates=dup,
                                   one_side=ds)
@@ -605,7 +626,7 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
         pct = _pct(overlap)
         items.append(LoadItem(
             f"join:{name}", "skipped_unverified" if sample else "ok",
-            f"same type category; no key repeats on the one side; overlap {pct}"
+            f"same type category; no key repeats on the one side (complete check); overlap {pct}"
             + (" (sampled)" if sample else "")))
         if overlap < 1:   # passes the tenant threshold, but the owner should know
             items.append(LoadItem(
@@ -620,14 +641,29 @@ def _pct(overlap: float) -> str:
     return f"{overlap * 100:.1f}%"
 
 
+def _as_engine(sql: str, dialect: str) -> str:
+    """A measure with its columns named as the engine names them (translate._cubeify): quoted, of table `t`."""
+    from phase_b.engine.cube import translate          # local: the engine is not needed to import the loader
+    try:
+        if len(sqlglot.parse(sql, read=translate._sqlglot_dialect(dialect))) != 1:
+            return sql                                  # the guard of the runner sees the whole text
+        return translate._cubeify(sql, dialect, "t").replace("{t}.", "t.")
+    except sqlglot.errors.SqlglotError:
+        return sql                                      # the server, or the guard, refuses it
+
+
 def _check_measures(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
     for mid, met in m.metrics.items():
         ds = mid.split(".", 1)[0]
         # sampling: proving that the SQL plans and runs is enough (no rows are read)
         top, limit = _rows(run, 0 if sample else None)
-        inner = f"SELECT {top}{m.projection(ds)} FROM {m.table(ds)}{limit}"
+        inner = f"SELECT {top}* FROM {m.table(ds)}{limit}"      # the table's columns: a field name can differ
+        try:
+            measure = _as_engine(met["expression"]["sql"], m.dialect)
+        except ValueError:                              # a column with a table name: the engine cannot read it
+            raise _refuse("measure_check_failed", member=mid, error_class="qualified_column") from None
         with _guard("measure_check_failed", member=mid):
-            run(f"SELECT {_wrap(met['expression']['sql'])} FROM ({inner}) t")
+            run(f"SELECT {_wrap(measure)} FROM ({inner}) t")
         items.append(LoadItem(f"measure:{mid}", "ok", "the measure SQL runs"))
 
 

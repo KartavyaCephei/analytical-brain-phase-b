@@ -18,6 +18,10 @@ from phase_b.contracts.run import QueryRun
 _SAME_UNIT_OPS = frozenset({"diff", "abs_diff", "sum"})
 _SIDE = re.compile(r"([a-z]):(.+)")                 # stitched column of a side: a letter per side, in side order
 _BASELINE = "__baseline"
+# an operator of a filter in words; "eq" and "in" need none
+_OP_WORDS = {"eq": "", "in": "", "neq": "not", "not_in": "not", "gt": "more than", "gte": "at least",
+             "lt": "less than", "lte": "at most", "between": "between", "contains": "contains",
+             "is_null": "is empty", "is_not_null": "is not empty"}
 _TOKEN = re.compile(r"[A-Za-z0-9_]+")
 
 
@@ -52,7 +56,7 @@ def display_name(info, member_id: str) -> str:
 
 def filters_text(info, filters: Sequence[Filter]) -> str:
     """The filters of one side of a comparison, in display names; "all" without a filter."""
-    texts = [f"{display_name(info, f.member)}{'' if f.op in ('eq', 'in') else ' ' + readable(f.op).lower()}"
+    texts = [" ".join(filter(None, (display_name(info, f.member), _OP_WORDS[f.op])))
              + (f": {', '.join(map(str, f.values))}" if f.values else "") for f in filters]
     return "; ".join(texts) or "all"
 

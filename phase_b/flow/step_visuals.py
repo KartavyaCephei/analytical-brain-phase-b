@@ -23,7 +23,8 @@ from phase_b.flow.b10_shape import TIME_KEY, baseline_col
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
-from phase_b.flow.visuals import NEW_KINDS, build_card_visuals, is_total_card, splits_of, unit_of
+from phase_b.flow.visuals import (NEW_KINDS, build_card_visuals, by_category, format_label, is_total_card, splits_of,
+                                  unit_of)
 from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.engine.hidden import Hidden, shown
 from phase_b.index import policy
@@ -62,7 +63,7 @@ def _without_new_kinds(charts: list[VisualSpec], run_ids: set[str]) -> list[Visu
     for c in charts:
         if not run_ids.intersection(c.run_ids):
             out.append(c)
-        elif c.kind not in NEW_KINDS:
+        elif c.kind not in NEW_KINDS and not (c.kind == "line" and c.dimension):   # nor lines by category
             out.append(c.model_copy(update={"alternatives": [a for a in c.alternatives if a.kind not in NEW_KINDS]}))
     return out
 
@@ -212,9 +213,34 @@ class _Values:
                                                                              r.get(TIME_KEY) or "")))
         return self._table([sr], [*splits, spec.measure], _point)
 
+    def _lines(self, chart: VisualSpec) -> VisualSpec | None:
+        """Lines by category: one column, and so one series, for each category, under the category's name. A period
+        without a value for a category is empty, not 0."""
+        long = self._two_splits(chart)
+        if len(long.columns) != 3:
+            return None
+        sr = self._runs(chart.run_ids)[0]
+        labels = long.value_labels or {}
+        cells = {(t, c): v for t, c, v in long.rows}
+        categories = list(dict.fromkeys(c for _, c, _ in long.rows))
+        series = [f"{chart.measure}__{i}" for i in range(len(categories))]
+        names = {s: labels.get(chart.dimension, {}).get(c)
+                 or format_label(c, sr.display_formats.get(chart.dimension)) or "Unknown"
+                 for s, c in zip(series, categories)}
+        data = VisualData(columns=[TIME_KEY, *series],
+                          rows=[[t, *(cells.get((t, c)) for c in categories)]
+                                for t in dict.fromkeys(t for t, _, _ in long.rows)],
+                          truncated=long.truncated, column_labels=names,
+                          value_labels={k: v for k, v in labels.items() if k == TIME_KEY} or None)
+        return chart.model_copy(update={"series": series, "data": data})
+
     def with_values(self, chart: VisualSpec) -> VisualSpec | None:
         """The chart and its alternatives with their values. A new kind that lost a column is not offered (None)."""
+        if chart.kind == "line" and chart.dimension and all(by_category(sr) for sr in self._runs(chart.run_ids)):
+            return self._lines(chart)
         data = self._two_splits(chart) if chart.kind in ("heatmap", "stacked_bar") else self.chart(chart)
+        if not set(chart.series or [chart.measure]).intersection(data.columns):
+            return None                             # no value the user may see: no chart of the names alone
         needed = 2 if chart.kind == "treemap" else 3
         if chart.kind in NEW_KINDS and len(data.columns) != needed:
             return None
