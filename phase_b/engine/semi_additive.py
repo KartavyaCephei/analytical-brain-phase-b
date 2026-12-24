@@ -120,14 +120,15 @@ def prepare(ir: IRv1, manifest: dict, query: dict, dialect: str) -> tuple[dict, 
     entity_members: list[str] = []
     extra: list[str] = []
     if rule in _PER_ENTITY:
-        time_cols = {tr._is_plain_column(f["expression"]["sql"]) for f in info._m.ds[ds].get("fields", [])
+        time_cols = {tr._is_plain_column(f["expression"]["sql"], info._m.dialect)
+                     for f in info._m.ds[ds].get("fields", [])
                      if info.kinds.get(f"{ds}.{f['name']}") == "time_dimension"}
         for key in info._m.ds_ext[ds].grain_keys:
             if key in time_cols:
                 continue
             mid = next((f"{ds}.{f['name']}" for f in info._m.ds[ds].get("fields", [])
                         if info.kinds.get(f"{ds}.{f['name']}") == "dimension"
-                        and tr._is_plain_column(f["expression"]["sql"]) == key
+                        and tr._is_plain_column(f["expression"]["sql"], info._m.dialect) == key
                         and f"{ds}.{f['name']}" in avail), None)
             if mid is None:
                 raise SemiRefusal("semi_additive_entity_key_not_in_view", f"{ds}.{key}")

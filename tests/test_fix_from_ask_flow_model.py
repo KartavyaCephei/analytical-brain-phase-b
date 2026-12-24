@@ -70,6 +70,57 @@ def test_c1_a_tsql_name_with_a_space_is_visible_to_a_user(amount, tier, member):
     assert member in policy.allowed_members(model, user(new_tenant(), "role_all"))
 
 
+def _blocked(column: str, ratio: str = "SUM([net amount]) / NULLIF(SUM(qty_a), 0)") -> set[str]:
+    """What a role with all rows sees when `column` is blocked. The field amount_a is the column [net amount]."""
+    d = doc("alpha")
+    h.field(d, "events_a", "amount_a")["expression"]["sql"] = "[net amount]"
+    h.metric(d, "events_a", "measure_a")["expression"]["sql"] = "SUM([Net Amount])"
+    ext = h.metric(d, "events_a", "ratio_a")
+    ext["expression"]["sql"] = ratio
+    h.ext_data(ext).pop("ratio")                       # only the SQL says what the ratio reads
+    h.tenant(d)["roles"].append({"name": "role_blocked", "access_scope": "all_rows", "column_blocks": [column]})
+    model = loader.load(d, FakeRunner("tsql")).model
+    return policy.allowed_members(model, user(new_tenant(), "role_blocked")) & {
+        "events_a.measure_a", "events_a.measure_b", "events_a.ratio_a"}
+
+
+@pytest.mark.parametrize("ratio", ["SUM([net amount]) / NULLIF(SUM(qty_a), 0)",
+                                   'SUM("net amount") / NULLIF(SUM(qty_a), 0)',
+                                   "SUM( [NET AMOUNT] ) / NULLIF(SUM([qty_a]), 0)"])
+@pytest.mark.parametrize("column", ["events_a.amount_a", "events_a.measure_a"])
+def test_c1_a_blocked_column_with_a_space_stays_hidden(column, ratio):
+    """C1. The rights do not get wider: what reads the blocked column is hidden, also inside a ratio, however the name
+    is quoted; a measure on another column is seen (control)."""
+    assert _blocked(column, ratio) == {"events_a.measure_b"}
+
+
+def test_c1_a_block_on_another_member_hides_nothing_more():
+    """C1 (control). With another column blocked, the names with a space are seen."""
+    assert _blocked("event_items_a.measure_c") == {"events_a.measure_a", "events_a.measure_b", "events_a.ratio_a"}
+
+
+def test_c1_an_expression_that_nobody_can_read_stays_hidden():
+    """C1. Fail closed: text that is no SQL in either dialect is blocked for every role."""
+    model = _tsql_model("[net amount]", "tier")
+    h.metric(model, "events_a", "measure_a")["expression"]["sql"] = "SUM([net amount"
+    seen = policy.allowed_members(model, user(new_tenant(), "role_all"))
+    assert "events_a.measure_a" not in seen and "events_a.measure_b" in seen
+
+
+@pytest.mark.parametrize("sql, dialect", [
+    ("SUM([net amount])", "tsql"), ("[tier]", "tsql"), ("a + [b c]", "tsql"), ("'[x]' + [b]", "tsql"),
+    ("SUM(amount_a)", "postgres"), ('SUM("net amount")', "postgres"), ("'[x y]'", "postgres"), ('"[x y]"', "postgres"),
+    ("ARRAY[a, b]", "postgres"), ("ARRAY [a, b]", "postgres"), ("tags[1]", "postgres"), ("tags[idx]", "postgres"),
+    ('"tags"[idx]', "postgres"), ("(f(x))[1]", "postgres"), ("ARRAY[[1, 2], [3, 4]]", "postgres"),
+    ("x::int[]", "postgres")])
+def test_c1_the_dialect_is_read_from_the_names_in_the_model(sql, dialect):
+    """C1. A published version has no field for its dialect: only a name in brackets says T-SQL."""
+    d = doc("alpha")
+    h.field(d, "segments_a", "tier")["expression"]["sql"] = sql
+    assert loader._Model(d).dialect == dialect
+    assert loader._Model(d, "tsql").dialect == "tsql" and loader._Model(d, "postgres").dialect == "postgres"
+
+
 # ---------------------------------------------------------------- C4: a Date column and the server's time zone
 @contextmanager
 def _database_zone(dsn: str, zone: str):

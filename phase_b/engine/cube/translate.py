@@ -128,9 +128,9 @@ def _field_sql(m, ds: str, name: str, dialect: str, cube: str = "CUBE") -> str:
     return f"({out})" if is_binary else out
 
 
-def _is_plain_column(expr_sql: str) -> str | None:
+def _is_plain_column(expr_sql: str, dialect: str) -> str | None:
     try:
-        tree = sqlglot.parse_one(expr_sql)
+        tree = sqlglot.parse_one(expr_sql, read=_sqlglot_dialect(dialect))
     except Exception:
         return None
     return tree.name if isinstance(tree, exp.Column) and not tree.table else None

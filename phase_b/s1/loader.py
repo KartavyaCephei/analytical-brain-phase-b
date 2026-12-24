@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import copy
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -135,11 +136,25 @@ def _only_keys(data: dict, allowed: set[str], where: str, required: set[str] = f
 
 
 # ---------- the parsed model ----------
+_QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
+_BRACKET_NAME = re.compile(r"(?<![\w\])'])(?<!\bARRAY )\[(?!\s*(?:\d+\s*[\]:,]|\]))", re.IGNORECASE)
+
+
+def _written_dialect(doc: dict) -> str:
+    """The dialect of the expressions of a model that comes without one: at question time only the document is there. A
+    name in brackets, `[net amount]`, is T-SQL; a Postgres array or subscript (`ARRAY[a]`, `tags[1]`) is not. Without
+    such a name both dialects read the expressions alike."""
+    items = [i for d in doc["datasets"] for key in ("fields", "metrics") for i in d.get(key) or []]
+    found = any(_BRACKET_NAME.search(_QUOTED.sub("''", i["expression"]["sql"])) for i in items)
+    return "tsql" if found else "postgres"
+
+
 class _Model:
-    def __init__(self, doc: dict, dialect: str = "postgres"):
+    def __init__(self, doc: dict, dialect: str | None = None):
+        """`dialect`: of the warehouse, when the caller knows it (the loader); else read from the document."""
         self.doc = doc
-        self.dialect = dialect
         self._document_shape()
+        self.dialect = dialect or _written_dialect(doc)
         data = _ext(doc, "model")
         _only_keys(data, {"tenant", "views", "glossary", "levels", "calculated_rules"}, "model", {"tenant", "views"})
         self.tenant = _parse(TenantExt, data["tenant"], "model.tenant")
