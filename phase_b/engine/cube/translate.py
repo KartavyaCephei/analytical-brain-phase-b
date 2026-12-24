@@ -137,12 +137,18 @@ def _is_plain_column(expr_sql: str, dialect: str) -> str | None:
     return tree.name if isinstance(tree, exp.Column) and not tree.table else None
 
 
+def _is_date(field: dict) -> bool:
+    return str(field.get("datatype") or "").lower() == "date"
+
+
 # ---------------------------------------------------------------- the model
 class _Build:
     def __init__(self, manifest: dict, dialect: str):
         self.info = policy.get_model(manifest)
         self.m = self.info._m
         self.dialect = dialect
+        self.exact_times = any(kind == "time_dimension" and not _is_date(self.m.fields[mid])
+                               for mid, kind in self.info.kinds.items())
         self.skipped: list[tuple[str, str]] = []         # (member id, reason)
         self.kind: dict[str, str] = {}                   # member id -> measure | dimension | time
 
@@ -226,8 +232,10 @@ class _Build:
         if kind == "time_dimension":
             self.kind[mid] = "time"
             out = {"name": f["name"], "sql": sql, "type": "time"}
-            if self.dialect == "postgres" and str(f.get("datatype") or "").lower() == "date":
+            if self.dialect == "postgres" and _is_date(f):
                 out["sql"] = f"({sql})::date"        # server/dialects.js: a date is never converted to a time zone
+            elif self.dialect == "tsql" and _is_date(f) and self.exact_times:
+                out["sql"] = f"CAST({sql} AS DATE)"  # the same; a question of date columns only has no zone at all
             cal = self.info.tenant.calendar
             if cal.type == "fiscal_month" and cal.fiscal_year_start_month != 1:
                 offset = f"{cal.fiscal_year_start_month - 1} months"

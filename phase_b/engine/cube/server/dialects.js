@@ -15,6 +15,17 @@ export function weekShift(weekStart) {
   return (7 - i) % 7;
 }
 
+// The filter templates of Cube, with another form of the bounds for a date column: its SQL ends with `end`.
+function withDateBounds(templates, end, bound) {
+  for (const name of ["time_range_filter", "time_not_in_range_filter", "gt", "gte", "lt", "lte"]) {
+    const stock = templates.filters[name];
+    const local = stock.replace(/\{\{ (from_timestamp|to_timestamp|param) \}\}/g, (p) => bound(p));
+    if (local === stock) throw new Error(`Cube's filter template ${name} changed: review the date columns`);
+    templates.filters[name] = `{% if column is endingwith('${end}') %}${local}{% else %}${stock}{% endif %}`;
+  }
+  return templates;
+}
+
 const cache = new Map();
 
 export function dialectFor(dbType, weekStart) {
@@ -31,15 +42,8 @@ export function dialectFor(dbType, weekStart) {
         return field.endsWith("::date") ? `(${field})::timestamp` : super.convertTz(field);
       }
       sqlTemplates() {
-        const templates = super.sqlTemplates();
         // A bound is midnight in the zone of the query, sent as an instant: back to that midnight, without a zone.
-        for (const name of ["time_range_filter", "time_not_in_range_filter", "gt", "gte", "lt", "lte"]) {
-          const stock = templates.filters[name];
-          const local = stock.replace(/\{\{ (from_timestamp|to_timestamp|param) \}\}/g, `({{ $1 }} AT TIME ZONE '${this.timezone}')`);
-          if (local === stock) throw new Error(`Cube's filter template ${name} changed: review the date columns`);
-          templates.filters[name] = `{% if column is endingwith('::date') %}${local}{% else %}${stock}{% endif %}`;
-        }
-        return templates;
+        return withDateBounds(super.sqlTemplates(), "::date", (p) => `(${p} AT TIME ZONE '${this.timezone}')`);
       }
       timeGroupedColumn(granularity, dimension) {
         if (granularity === "week" && k !== 0) {
@@ -58,7 +62,8 @@ export function dialectFor(dbType, weekStart) {
         return `CAST(${value} AS DATETIME2)`;
       }
       convertTz(field) {
-        if (this.timezone === "UTC") return field;
+        // a date has no time zone: translate.py writes it as "CAST(... AS DATE)" where a model has exact times too
+        if (this.timezone === "UTC" || field.endsWith(" AS DATE)")) return field;
         return super.convertTz(field); // a zone without a Windows name throws: client.py gives it its code
       }
       // T-SQL: DATEDIFF(week, 0, x) counts Sunday boundaries and dateadd(week, n, 0) is labelled with a Monday.
@@ -77,7 +82,8 @@ export function dialectFor(dbType, weekStart) {
           if (!select.includes(MAXRECURSION_HINT)) throw new Error("Cube's MSSQL select template changed: review the MAXRECURSION override");
           templates.statements.select = select.replace(MAXRECURSION_HINT, "");
         }
-        return templates;
+        // as for Postgres; for a UTC client the bounds already are that midnight
+        return this.timezone === "UTC" ? templates : withDateBounds(templates, " AS DATE)", (p) => super.convertTz(p));
       }
     };
   } else {

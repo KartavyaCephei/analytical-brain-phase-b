@@ -20,9 +20,6 @@ from tests.test_step1b_loader_tsql import FakeRunner
 
 DATE_A, AT_A = "events_a.date_a", "events_a.at_a"
 ZONES = ["Asia/Kolkata", "America/New_York"]
-# strict: the mark must go when the fault is corrected
-DATE_FAULT = pytest.mark.xfail(strict=True, reason="known fault on SQL Server: a question with both kinds of column "
-                                                   "converts the date; waits for the lead")
 ORDERS = [pytest.param(DATE_A, AT_A, id="by_date_filter_time"), pytest.param(AT_A, DATE_A, id="by_time_filter_date")]
 
 
@@ -58,11 +55,22 @@ def _compile(proc, zone: str, by: str, filtered: str):
     return engine.compile(ir, user(tenant, "role_all"), ctx(tenant))
 
 
+WINDOWS = {"India Standard Time": "Asia/Kolkata", "Eastern Standard Time": "America/New_York"}
+
+
 def _bounds(cq, column: str) -> list[tuple[str, str]]:
-    """(operator, parameter without the trailing Z) of every comparison of `column` in the WHERE."""
+    """(operator, bound) of every comparison of `column` in the WHERE. A bound that the SQL itself brings back from an
+    instant to the clock of a zone is given as that local time."""
     assert cq.sql.count("?") == len(cq.params)
-    found = re.finditer(rf"\[{column}\]\s*(>=|<=|<|>)\s*CAST\(\? AS DATETIME2\)", cq.sql)
-    return [(m[1], str(cq.params[cq.sql[:m.end()].count("?") - 1]).removesuffix("Z")) for m in found]
+    plain = r"CAST\(\? AS DATETIME2\)"
+    local = rf"CAST\({plain} AT TIME ZONE 'UTC' AT TIME ZONE '([^']+)' AS DATETIME2\)"
+    out = []
+    for m in re.finditer(rf"\[{column}\](?: AS DATE\))?\s*(>=|<=|<|>)\s*(?:{local}|{plain})", cq.sql):
+        at = datetime.fromisoformat(cq.params[cq.sql[:m.end()].count("?") - 1])
+        if m[2]:
+            at = at.astimezone(ZoneInfo(WINDOWS[m[2]]))
+        out.append((m[1], at.replace(tzinfo=None).isoformat(timespec="milliseconds")))
+    return out
 
 
 def _converted(sql: str, column: str) -> bool:
@@ -80,7 +88,7 @@ def _wanted(column: str, by: str, zone: str) -> list[tuple[str, str]]:
 
 
 @pytest.mark.parametrize("by, filtered", ORDERS)
-@pytest.mark.parametrize("zone", ["UTC", *(pytest.param(z, marks=DATE_FAULT) for z in ZONES)])
+@pytest.mark.parametrize("zone", ["UTC", *ZONES])
 def test_a_date_column_is_never_converted(mssql_proc, zone, by, filtered):
     cq = _compile(mssql_proc, zone, by, filtered)
     got = (_converted(cq.sql, "date_a"), _bounds(cq, "date_a"))
