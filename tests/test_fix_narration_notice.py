@@ -32,6 +32,7 @@ class _T:
         self.spans: list[tuple[str, dict]] = []
         self.narrations: list = []
         self.ctx, self.question = SimpleNamespace(tenant_id="t"), ""
+        self.planned = {}
 
         async def narrate(ctx, card, runs, shaped, question=""):
             if narrate_raises:

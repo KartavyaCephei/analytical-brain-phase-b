@@ -186,7 +186,7 @@ def test_the_turn_uses_the_new_order_and_traces_it():
 
     async def plan(question, pack, ctx, llm, tools):
         seen["pack"] = pack
-        return SimpleNamespace(status="ok", notes={}, error_code=None)
+        return SimpleNamespace(status="ok", notes={}, error_code=None, plan=None)
 
     class T:
         ctx = SimpleNamespace(**vars(_ctx()), tenant_id="co_shop", model_version=1)
@@ -316,7 +316,7 @@ def test_the_turn_reranks_inside_the_search_in_always_search():
 
     async def plan(question, pack, ctx, llm, tools):
         seen["pack"] = pack
-        return SimpleNamespace(status="ok", notes={}, error_code=None)
+        return SimpleNamespace(status="ok", notes={}, error_code=None, plan=None)
 
     class T:
         ctx = SimpleNamespace(**vars(_ctx()), tenant_id="co_shop", model_version=1)

@@ -62,6 +62,11 @@ def _definition(info: policy.ModelInfo, member_id: str, user) -> dict:
                  "row_meaning": getattr(table, "row_meaning", None),
                  "rules": list(getattr(ext, "rules", None) or [])}
         out.update({k: v for k, v in lines.items() if v})
+    if ext is not None and ext.benchmarks:
+        from phase_b.flow import benchmarks              # local: step 9 module, not needed for other members
+        listed = benchmarks.listed(info, user, member_id)
+        if listed:                                       # SHR-4: only those the user may see, each with its kind
+            out["benchmarks"] = listed
     return out
 
 

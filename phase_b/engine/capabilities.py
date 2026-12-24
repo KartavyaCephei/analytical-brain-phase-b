@@ -407,8 +407,8 @@ MODEL_SETTINGS: dict[str, Cell] = {
 DECLARATIONS: dict[str, str | None] = {
     "measure.date": None,
     "calculated_rules": None,
-    "dimension.dirty_value_map": None,
-    "measure.benchmarks": BENCHMARK_NOT_SUPPORTED,
+    "dimension.dirty_value_map": None,  # built in step 8 (VAL-25)
+    "measure.benchmarks": None,         # built in step 9 (BEN-47); kinds not built are refused by BEN-7
 }
 
 
