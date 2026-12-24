@@ -8,8 +8,10 @@ import json
 import re
 from types import SimpleNamespace
 
+import pytest
+
 from phase_b.config import LIMITS
-from phase_b.contracts.ir import IRv1
+from phase_b.contracts.ir import Filter, IRv1
 from phase_b.contracts.pack import ContextPack, PackMember
 from phase_b.contracts.plan import PlannedSubQuestion, PlanOutput
 from phase_b.contracts.run import QueryRun
@@ -266,3 +268,30 @@ def test_every_option_of_a_question_back_holds_the_whole_period():
     r = _b4(_context(doc, user), "book value in October 2025", "lending", "loan_book.principal_total", time=october)
     options = r.plan.sub_questions[0].clarify_options
     assert len(options) == 2 and [o.ir_patch["time"]["end"] for o in options] == ["2025-11-01"] * 2
+
+
+# ---------------------------------------------------------------- a measure word inside the filter of the plan (T2)
+CANCELLED = Filter(member="shop_orders2.status_code", op="eq", values=["Cancelled"])
+
+
+@pytest.mark.parametrize("question, filters, asked", [
+    ("How many customers with cancelled orders in March?", [CANCELLED], False),
+    ("How many customers had any cancelled orders in March?", [CANCELLED], False),
+    ("How many customers with cancelled orders in March?", [], True),                    # the plan lost the filter
+    ("How many customers with orders in March?", [CANCELLED], True),                     # no word of the filter
+    ("How many customers and cancelled orders in March?", [CANCELLED], True),            # two numbers are asked
+    ("How many cancelled orders and customers in March?", [CANCELLED], True),
+    ("How many customers and orders with cancelled orders in March?", [CANCELLED], True),
+    ("How many customers without cancelled orders in March?", [CANCELLED], True),
+    ("How many customers with cancelled orders in March?",
+     [CANCELLED.model_copy(update={"op": "neq"})], True),
+])
+def test_a_measure_word_inside_the_filter_of_the_plan_is_no_second_measure(question, filters, asked):
+    """REL-1, ASK-1: "customers with cancelled orders" asks for customers; "orders" belongs to the filter."""
+    c = load_company("shop", None, items=True)
+    ir = IRv1(view="shopping", measures=["shop_orders2.customer_count"], filters=filters)
+    plan = PlanOutput(sub_questions=[PlannedSubQuestion(sub_question_id="sq_1", question_span=question, route="data",
+                                                        query_plans=[ir], purposes=["headline_kpi"])])
+    user = next(iter(c.users.values()))
+    out = amb.apply(plan, question, SimpleNamespace(manifest=c.model, user=user)).sub_questions[0]
+    assert (out.query_plans != [ir]) is asked, (out.route, out.query_plans)      # a question back, or the default (ASK-2)
