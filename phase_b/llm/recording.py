@@ -14,10 +14,10 @@ from phase_b.llm.usage import LlmCall, UsageLog
 TURN_LOG: ContextVar[UsageLog | None] = ContextVar("phase_b_turn_llm_log", default=None)      # turn.py sets it
 
 
-def recorded(llm: Any, step: str) -> Any:
+def recorded(llm: Any, step: str, card: str | None = None) -> Any:
     """The LLM that writes its calls to the log of this turn; the LLM itself outside a turn."""
     log = TURN_LOG.get()
-    return llm if log is None else RecordingLLM(llm, step, log)
+    return llm if log is None else RecordingLLM(llm, step, log, card)
 
 
 def _cost(model: str, res: LLMResult) -> float | None:
@@ -33,8 +33,8 @@ def _cost(model: str, res: LLMResult) -> float | None:
 
 
 class RecordingLLM:
-    def __init__(self, llm: Any, step: str, log: UsageLog) -> None:
-        self._llm, self._step, self._log = llm, step, log
+    def __init__(self, llm: Any, step: str, log: UsageLog, card: str | None = None) -> None:
+        self._llm, self._step, self._log, self._card = llm, step, log, card
         self._attempts = itertools.count(1)         # taken before the await: parallel calls get different numbers
 
     @property
@@ -61,4 +61,4 @@ class RecordingLLM:
             self._log.add(LlmCall(
                 step=self._step, model=model, tokens_in=getattr(res, "input_tokens", None),
                 tokens_out=getattr(res, "output_tokens", None), cost_usd=None if res is None else _cost(model, res),
-                ms=int((time.monotonic() - started) * 1000), status=status, attempt=attempt))
+                ms=int((time.monotonic() - started) * 1000), status=status, attempt=attempt, card=self._card))

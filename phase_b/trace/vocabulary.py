@@ -77,8 +77,13 @@ path_not_in_a_client_folder out_is_not_a_file_in_a_folder file_not_readable file
 record_invalid tolerance_invalid stored_record_invalid number_unknown report_not_written member_not_found
 result_not_one_value small_group_hidden value_out_of_range date_split_not_supported'''.split())
 
+# new UI (spec block EF 2.2, PAGE): codes of the API and of the page load checks
+UI_CODES = frozenset('''unauthorized no_access verdict_refused invalid_clarify_state not_found conflict invalid_request
+limit_reached server_misconfigured no_published_model internal_error not_pinnable
+personal_data_not_allowed_here'''.split())
+
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
-    GATEWAY_CODES | OFFLINE_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
+    GATEWAY_CODES | OFFLINE_CODES | LOADER_CODES | UI_CODES | {CAP_CODE, REFUSAL_CODE} |
     set(capabilities.REFUSALS) | set(CONTRACT_HELP) |
     {'pass', 'fail', 'skipped', 'no_text', 'error', 'cancelled', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
     'no_view', 'no_grant_with_values',
