@@ -22,7 +22,6 @@ from phase_b.contracts.ui import BlockResult, ViewRun
 from phase_b.db import views as db_views
 from phase_b.flow import b6_resolve, b7_validate, card_view, fmt, naming, problems, routes, turn
 from phase_b.flow.b1_load import LoadedContext
-from phase_b.flow.b10_shape import period_text
 from phase_b.flow.steps import Narration, NoConversations, NoEvidence, NoProgress, ShapedRun
 from phase_b.index import policy
 
@@ -253,14 +252,15 @@ def _head(ctx: LoadedContext, sq: PlannedSubQuestion, card: AnswerCard, found, n
     head: dict = {"notes": list(card.notes), "warnings": [w.text for w in card.warnings]}
     known = list(card.data_problems)
     if found is not None:
-        head["data_as_of_text"] = fmt.local_date(found.day, locale)
+        head["data_as_of_text"] = card_view.DATA_UP_TO.format(date=fmt.local_date(found.day, locale))
         if now > found.stale_from:
             late = problems.with_late_warning(ctx.manifest, [], found.day)[0]
             head["stale_text"] = late.text
     head["warnings"] += [p.text for p in known]
     try:
         span = b6_resolve.resolve_ir(sq.query_plans[0], ctx, now=now).time
-        head["period_text"] = period_text(None if span.start is None else (span.start, span.end))
+        head["period_text"] = card_view.ALL_TIME if span.start is None \
+            else fmt.period((span.start, span.end), locale)          # the dates as a turn writes them
     except (b6_resolve.DeferredFeature, b6_resolve.ResolveError):
         pass                                          # the card already says that the run failed
     return head
@@ -327,7 +327,19 @@ def ordered(data, column: str, direction: str):
     return data.model_copy(update=moved)
 
 
-def pinned_block(view: db_views.SavedView, ran: Ran, request: ViewRun) -> BlockResult:
+def _baseline_text(ctx: LoadedContext, sq: PlannedSubQuestion, now: datetime) -> str | None:
+    """The dates that the first plan compares with; None: no comparison of two periods."""
+    try:
+        compare = b6_resolve.resolve_ir(sq.query_plans[0], ctx, now=now).compare
+    except (b6_resolve.DeferredFeature, b6_resolve.ResolveError):
+        return None
+    if compare is None or compare.kind == "segments" or compare.previous is None:
+        return None
+    return fmt.period(compare.previous, policy.get_model(ctx.manifest).tenant.locale)
+
+
+def pinned_block(ctx: LoadedContext, view: db_views.SavedView, ran: Ran, request: ViewRun,
+                 now: datetime) -> BlockResult:
     status = status_of(ran.card)
     fixed = fixed_period(ran.sq.query_plans) and not ran.period_applied
     if status in ("no_access", "unavailable", "error"):
@@ -351,9 +363,13 @@ def pinned_block(view: db_views.SavedView, ran: Ran, request: ViewRun) -> BlockR
         found = found.model_copy(update={"data": data})
     field = {"kpi_cards": "kpi", "charts": "chart", "tables": "table"}[listed]
     cut = bool(data and data.truncated) or bool(getattr(found, "truncated", False))
-    return BlockResult(view_id=view.view_id, title=found.title, subtitle=getattr(found, "subtitle", ""),
-                       status=status, **{field: found}, row_count=len(data.rows) if data else 0, truncated=cut,
-                       fixed_period=fixed, filters_not_used=ran.not_used, **ran.head)
+    head = dict(ran.head)
+    before = _baseline_text(ctx, ran.sq, now)
+    if before and "period_text" in head:
+        head["period_text"] += card_view.SEPARATOR + card_view.COMPARED + before
+    return BlockResult(view_id=view.view_id, title=found.title, subtitle="", status=status, **{field: found},
+                       row_count=len(data.rows) if data else 0, truncated=cut, fixed_period=fixed,
+                       filters_not_used=ran.not_used, **head)
 
 
 # ================================================================ create (SAV-1)
@@ -406,7 +422,7 @@ async def run_pinned(deps, ctx: LoadedContext, view: db_views.SavedView, request
     ran = await run_card(deps, ctx, sq, request, now=deps.now())
     if isinstance(ran, str):
         return no_block(view.view_id, ran)
-    return pinned_block(view, ran, request)
+    return pinned_block(ctx, view, ran, request, deps.now())
 
 
 # ================================================================ GET /values

@@ -11,7 +11,6 @@ GET /home open it."""
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -387,26 +386,61 @@ def test_home_and_all_its_blocks_show_the_hand_numbers(bank):
     assert "EUR" in text and CLIENT in text                             # control: the checked text has the page
 
 
+def _ready(visual) -> list[list[str]]:
+    """A visual or table of a block: every shown cell has its text; a chart also has the ticks of its axis."""
+    data = visual.data
+    assert data.text is not None and [len(r) for r in data.text] == [len(data.columns)] * len(data.rows), visual
+    assert all(isinstance(t, str) and t for row in data.text for t in row), data.text
+    if getattr(visual, "kind", "kpi_card") != "kpi_card":
+        ticks = visual.axis_ticks["value"]
+        assert any(t.text.endswith(" EUR") for t in ticks), ticks
+    return data.text
+
+
 def test_the_visuals_of_a_block_carry_their_ready_text(bank):
-    """UI-1, UI-2: each shown value comes from the server as text too (KPI, chart, table), here in German with EUR."""
-    pinned = bank.pin(bank.ask("What is the daily overdue total as a block?"))
-    wanted = {"main": [f"std:{AREA}:main", "kpi"], "pinned": [pinned, "kpi"],
-              "average": [f"std:{AREA}:metric:{AVG}", "kpi"], "ranking": [f"std:{AREA}:ranking", "table"]}
-    found = {}
-    for name, (view_id, part) in wanted.items():
-        data = getattr(bank.run(view_id), part).data
-        found[name] = None if data.text is None else data.text[0][-1]
-    assert found == {"main": "116,1 K EUR", "pinned": "116,1 K EUR", "average": "552,86 EUR", "ranking": "21 K EUR"}
+    """UI-1, UI-2: each shown value of a standard view and of a pinned view comes from the server as text too, here in
+    German with EUR; charts have their axis ticks."""
+    std = f"std:{AREA}"
+    assert _ready(bank.run(f"{std}:metric:{AVG}").kpi) == [["552,86 EUR"]]                       # one measure
+    main = bank.run(f"{std}:main")
+    assert _ready(main.kpi) == [["116,1 K EUR"]]
+    assert _ready(main.trend)[0] == ["01.04.2025", "3.870 EUR"]
+    assert _ready(main.chart)[0][0] == "01.04.2025"
+    assert main.chart.data.series_total_text == {"S1": "31,5 K EUR", "S2": "56,1 K EUR", "S5": "28,5 K EUR"}
+    assert main.chart.data.column_labels[TIME_KEY] == "Overdue date"                             # not "bucket"
+    trend = bank.run(f"{std}:trend")
+    assert _ready(trend.chart)[0] == ["01.04.2025", "3.870 EUR"]
+    assert trend.chart.data.column_labels[TIME_KEY] == "Overdue date"
+    assert _ready(bank.run(f"{std}:split").chart)[0] == ["S2", "56,1 K EUR"]
+    ranking = bank.run(f"{std}:ranking")
+    assert _ready(ranking.chart)[0] == ["Seeland", "21 K EUR"] == _ready(ranking.table)[0]
+    detail = bank.run(f"{std}:ranking_detail", {"filters": [{"dimension": REGION, "value": "Seeland"}]})
+    assert _ready(detail.kpi) == [["21 K EUR"]] and _ready(detail.trend)[0] == ["01.04.2025", "700 EUR"]
+    assert _ready(bank.run(f"{std}:kpis").table)[0][2] == "116,1 K EUR"
+
+    number = bank.pin(bank.ask("What is the daily overdue total as a block?"))
+    assert _ready(bank.run(number).kpi) == [["116,1 K EUR"]]
+    by_region = bank.ask("What is the daily overdue total by region as a block?", dimensions=[REGION], compare=False)
+    assert _ready(bank.run(bank.pin(by_region, "charts")).chart)[0] == ["Seeland", "21 K EUR"]
+
+
+def test_the_data_date_of_a_block_is_written_as_on_the_ask_page(bank):
+    """The same sentence as GET /me. The deposits of the bank go up to 20 March 2025."""
+    view_id = bank.ok("POST", "/views", {"standard": "kpis", "area": "deposits"}, status=201)["view_id"]
+    assert bank.run(view_id, {"period_days": 90}).data_as_of_text == "Data up to 20.03.2025"
 
 
 def test_the_period_line_of_a_block_is_written_for_the_reader(bank):
-    """UI-1, UI-2: the screen prints `subtitle` and `period_text` as they are, so their dates are in the client's form
-    (no ISO date) and they hold no code word of the model."""
+    """UI-1, UI-2: the screen prints `subtitle` and `period_text` as they are: dates in the client's form, no code word
+    of the model, and each period only once."""
+    april = "April 2025"                              # a whole month, as a turn writes it
+    for kind in ("main", "trend", "kpis"):
+        block = bank.run(f"std:{AREA}:{kind}")
+        assert (block.subtitle, block.period_text) == ("", april), (kind, block.subtitle, block.period_text)
     pinned = bank.pin(bank.ask("What is the daily overdue total with its period?"))
-    for view_id, body in ((f"std:{AREA}:main", None), (pinned, {"period_days": 7})):
-        block = bank.run(view_id, body)
-        line = f"{block.subtitle} | {block.period_text}"
-        assert block.period_text and not re.search(r"\d{4}-\d{2}-\d{2}|full_prior_period", line), line
+    week = bank.run(pinned, {"period_days": 7})
+    assert (week.subtitle, week.period_text) == (
+        "", "24. April 2025 to 30. April 2025 \u00b7 compared with 17. April 2025 to 23. April 2025")
 
 
 # ================================================================ 8. no ranking dimension
