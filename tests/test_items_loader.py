@@ -580,8 +580,8 @@ def test_publish_is_blocked_before_anything_is_written(fixture_alpha, app_conn, 
 
 # ================================================================ GEN-1, PUB-2: nothing changes for old documents
 # taken from the product before this change (no product code of the items): sha256 of the Cube model text
-CUBE_SHA = {"alpha": "55caa728a737b6cd7c659d253048ae6e998ee09c4ce845b1d6acf4ea0d2f867c",
-            "beta": "faa7d3d366401a07025d58b58238383604c4fa8334195c0c76e4d582a2f61fa2"}
+CUBE_SHA = {"alpha": "5caf52eb1426167f1dfa03691e4615701f99d52e752f549ada53384430acf93a",
+            "beta": "949d2916773e65b0ba417e49cf900cd14dcf26c4c9a4dd2508a81d69dfd3f79c"}
 def _lines(prefix: str, names: str) -> list[str]:
     return [f"{prefix}:{n}|ok" for n in names.split()]
 

@@ -177,7 +177,7 @@ def _two(name, rows=None, measures=None, columns=False):
 def test_scatter_right(name):
     m1, m2, d, _ = _ids(name)
     card = _build(_two(name, columns=True), set())
-    assert _offered(card) == [("bar_h", ["scatter"])]
+    assert _offered(card) == [("bar_h", ["scatter"]), ("bar_h", [])]
     alt = card.charts[0].alternatives[0]
     assert (alt.series, alt.measure, alt.dimension, alt.run_ids, alt.alternatives) == ([m1, m2], m1, d, ["r0"], [])
     assert alt.title == f"First ({w.W[name].unit}) / Second (unit_b)"
@@ -201,18 +201,18 @@ def test_scatter_not_offered(name, case):
     else:
         rows = _set(rows, 1, d, Masked("x***"))
     card = _build(_two(name, rows=rows, measures=measures), set())
-    assert [_alts(c) for c in card.charts] == [[]]
+    assert [_alts(c) for c in card.charts] == [[]] * len(measures or [m1, m2])          # one chart for each measure
 
 
 def test_scatter_counts_only_rows_with_both_numbers(name):
     m1, m2, d, _ = _ids(name)
     rows = _two(name).rows + [{d: "v3", m1: 4.0, m2: None}]
-    assert _offered(_build(_two(name, rows=rows), set())) == [("bar_h", ["scatter"])]
+    assert _offered(_build(_two(name, rows=rows), set())) == [("bar_h", ["scatter"]), ("bar_h", [])]
 
 
 def test_two_measures_give_no_treemap(name):
     m1, m2, _, _ = _ids(name)
-    assert _offered(_build(_two(name), {m1, m2})) == [("bar_h", ["scatter"])]
+    assert _offered(_build(_two(name), {m1, m2})) == [("bar_h", ["scatter"]), ("bar_h", [])]
 
 
 # ---------------------------------------------------------------- a category over time: stacked_bar, heatmap

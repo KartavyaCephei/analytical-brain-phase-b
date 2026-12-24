@@ -858,8 +858,9 @@ def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-# sha256 of [Cube models (both dialects), value-index SQL, value-list SQL] of the shop without items, before step 8
-BEFORE = "b8c2eff79a9b27c826f068789a5684763fa2b9303b442eb8896c9304cc68659b"
+# sha256 of [Cube models (both dialects), value-index SQL, value-list SQL] of the shop without items, before step 8;
+# renewed for C4: a date column of the Postgres model is written "(...)::date"
+BEFORE = "2ccb7b951fb8f571c0f5042b9cf18466d39d46d9bb3b448d1d3ecd0dc00bdf5a"
 
 
 def test_a_model_without_meanings_gives_the_same_texts(dsn, pb_db, app_conn):

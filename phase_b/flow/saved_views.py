@@ -299,8 +299,11 @@ def _find(card: AnswerCard, listed: str, want: dict):
     if listed == "tables":
         return next((x for x in card.tables
                      if x.columns == want["columns"] and _plan_index(x.run_id) == want["plan"]), None)
+    # a line by category has one series for each category, and their number follows the data
+    by_category = want["kind"] == "line" and bool(want["dimension"])
     same = [x for x in getattr(card, listed)
-            if (x.measure, x.dimension, x.series) == (want["measure"], want["dimension"], want["series"])
+            if (x.measure, x.dimension) == (want["measure"], want["dimension"])
+            and (x.series == want["series"] or by_category and x.kind == "line")
             and _plan_index(x.run_ids[0]) == want["plan"]]
     best = min(same, key=lambda x: x.kind != want["kind"], default=None)
     if best is None or want.get("chart_kind") in (None, best.kind):
