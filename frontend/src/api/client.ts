@@ -32,10 +32,20 @@ async function errorCode(response: Response): Promise<string> {
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
+/** A reply for the user before is thrown away (`session` of state/auth). */
+function sameUser(session: number) {
+  if (useAuth.getState().session !== session) throw new ApiError(0, "session_changed");
+}
+
 /** On 401 the token screen opens, the request waits for the new token and is sent again. */
 async function call(method: Method, path: string, body?: unknown): Promise<Response> {
+  const { session, needed, renew } = useAuth.getState();
   let { token } = useAuth.getState();
-  if (useAuth.getState().needed) token = await useAuth.getState().renew(token);
+  const next = () =>
+    renew(token).catch(() => {
+      throw new ApiError(0, "session_changed");
+    });
+  if (needed) token = await next();
   for (;;) {
     let response: Response;
     try {
@@ -50,8 +60,9 @@ async function call(method: Method, path: string, body?: unknown): Promise<Respo
     } catch {
       throw new ApiError(0, "network");
     }
+    sameUser(session);
     if (response.status === 401) {
-      token = await useAuth.getState().renew(token);
+      token = await next();
       continue;
     }
     if (!response.ok) throw new ApiError(response.status, await errorCode(response));
@@ -60,12 +71,13 @@ async function call(method: Method, path: string, body?: unknown): Promise<Respo
 }
 
 async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const { session } = useAuth.getState();
   const response = await call(method, path, body);
-  try {
-    return (await response.json()) as T;
-  } catch {
+  const reply: unknown = await response.json().catch(() => {
     throw new ApiError(response.status, "internal_error");
-  }
+  });
+  sameUser(session);
+  return reply as T;
 }
 
 /** A line of the progress of a turn (step 13). */
@@ -84,6 +96,7 @@ export type StreamLine = Schemas[
  * "stream_broken". The question is never sent again from here: the server goes on with it and stores it (PRG-7).
  */
 async function stream(path: string, body: unknown, onLine: (line: StreamLine) => void): Promise<Schemas["TurnResponse"]> {
+  const { session } = useAuth.getState();
   const response = await call("POST", path, body);
   const broken = () => new ApiError(0, "stream_broken");
   if (!response.body) throw broken();
@@ -94,6 +107,7 @@ async function stream(path: string, body: unknown, onLine: (line: StreamLine) =>
     const chunk = await reader.read().catch(() => {
       throw broken();
     });
+    sameUser(session);
     rest += chunk.done ? decoder.decode() + "\n" : decoder.decode(chunk.value, { stream: true });
     const lines = rest.split("\n");
     rest = lines.pop() ?? "";
