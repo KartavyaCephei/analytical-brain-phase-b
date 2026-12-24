@@ -800,7 +800,7 @@ def test_subtitle_compare_shows_current_and_previous_ranges_and_mode(name):
     out, *_ = shape(name, ir, _cmp_rows(name, 2.0, 1.0), resolved=resolved)
     assert "2025-04-01 to 2025-04-30" in out.subtitle
     assert "2025-03-01 to 2025-03-31" in out.subtitle
-    assert "full_prior_period" in out.subtitle
+    assert "full_prior_period" not in out.subtitle
 
 
 # The wording "all time" / "default time range" is a test-writer proposal (see the report).

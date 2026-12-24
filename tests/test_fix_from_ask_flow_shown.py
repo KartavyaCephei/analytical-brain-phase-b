@@ -8,14 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from phase_b.contracts.ir import Compare, TimeRange
+from phase_b.contracts.ir import Compare, Filter, Share, TimeRange
 from phase_b.contracts.response import AnswerCard
 from phase_b.engine.hidden import Fewer
 from phase_b.flow.b6_resolve import ResolvedCompare, ResolvedRange
-from phase_b.flow.naming import ColumnInfo
+from phase_b.flow.naming import ColumnInfo, filters_text
 from tests.fixtures import world4d_shape as ws
 from tests.fixtures import world4d_visuals as w
-from tests.test_step4d_b10_shape import _cmp_rows, shape
+from tests.test_step4d_b10_shape import _cat_rows, _cmp_rows, shape
 
 SHAPES = ["scalar", "category_breakdown", "ranking", "time_series"]
 
@@ -185,3 +185,21 @@ def test_c3_two_measures_by_category_are_two_charts_of_named_lines(name, monkeyp
     assert [c.measure for c in charts] == [a, b]
     assert [c.data.rows[0][1:] for c in charts] == [[0.0, 1.0], [100.0, 101.0]]
     assert [c.measure for c in w.build([_trend(name, 2, 2, measures=2)], additive={a, b}).charts] == [a, b]
+
+
+@pytest.mark.parametrize("scope", ["filtered", "unfiltered"])
+def test_c8_share_subtitle_is_a_sentence_for_the_user(name, scope):
+    """C8: the value of "share_scope" is not put into the text as it is ("share of filtered total")."""
+    d, m = ws.dim_of(name), ws.measure(name)
+    ir = ws.make_ir(name, time=ws.abs_time(), dimensions=[d], share=Share(measure=m, by=d, share_scope=scope))
+    out, *_ = shape(name, ir, _cat_rows(name), grand_total={m: 60.0}, unfiltered_total={m: 60.0})
+    assert f"share of the {scope} total" in out.subtitle
+
+
+@pytest.mark.parametrize("op", ["neq", "not_in", "gt", "gte", "lt", "lte", "is_null", "is_not_null"])
+def test_c8_filter_text_of_a_side_has_no_operator_code(name, op):
+    """C8: the subtitle of two named sides showed the operator code, for example "Gte"."""
+    values = [] if op.startswith("is_") else [1]
+    info = SimpleNamespace(field=lambda member: {}, views={})
+    text = filters_text(info, [Filter(member="ds.col_x", op=op, values=values)])
+    assert not re.search(r"\b(neq|gte|lte|gt|lt|null)\b|_", text.lower()), text

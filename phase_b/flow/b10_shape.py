@@ -515,12 +515,11 @@ class Shaper:
             asked = run.ir.compare
             parts.append(f"{filters_text(self.info, asked.filter_left)} compared with "
                          f"{filters_text(self.info, asked.filter_right)}")
-        elif c is not None:         # the mode says how the baseline dates were found; two named periods have none
-            mode = "" if c.kind == "arbitrary_periods" else f" ({c.mode})"
-            parts.append(f"compared with {period_text(c.previous)}{mode}")
+        elif c is not None:         # the two date ranges say how the baseline was found
+            parts.append(f"compared with {period_text(c.previous)}")
         share = run.ir.share
         if share is not None:
-            parts.append(f"share of {share.share_scope} total")
+            parts.append(f"share of the {share.share_scope} total")
         if run.data_as_of is not None:
             # HON-52: the day in the zone of the area, else of the client; the zone of the user never moves it
             inst = run.data_as_of if run.data_as_of.utcoffset() is not None \
