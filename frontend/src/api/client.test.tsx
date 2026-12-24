@@ -5,6 +5,7 @@ import { me } from "../mocks/me";
 import { server } from "../mocks/server";
 import { resetAuth, useAuth } from "../state/auth";
 import { renderApp } from "../test/render";
+import { tokenOf } from "../test/token";
 import { api, ApiError } from "./client";
 
 /** A server that knows one good token. */
@@ -43,14 +44,21 @@ it("BLD-7: without a token it asks for one, and a wrong one is refused", async (
 });
 
 it("two requests that wait get the same new token", async () => {
-  const seen = guarded();
-  resetAuth("old");
+  const good = tokenOf("user_1");
+  const seen: (string | null)[] = [];
+  server.use(
+    http.get("/api/me", ({ request }) => {
+      seen.push(request.headers.get("Authorization"));
+      return seen.at(-1) === "Bearer " + good ? HttpResponse.json(me) : HttpResponse.json({ detail: "unauthorized" }, { status: 401 });
+    }),
+  );
+  resetAuth(tokenOf("user_1", "tenant_a", { exp: 1 }));
   const both = Promise.all([api.me(), api.me()]);
   await waitFor(() => { expect(useAuth.getState().needed).toBe(true); });
   await delay(20);
-  useAuth.getState().setToken("good");
+  useAuth.getState().setToken(good);
   expect(await both).toEqual([me, me]);
-  expect(seen.filter((s) => s === "Bearer good")).toHaveLength(2);
+  expect(seen.filter((s) => s === "Bearer " + good)).toHaveLength(2);
 });
 
 const kept = (s: Storage) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i) ?? "")).join();

@@ -154,3 +154,27 @@ it("without the server part (normal build) there is no rail and an unknown chat 
   expect(screen.queryByRole("navigation", { name: "Chat history" })).toBeNull();
   expect(seen).toEqual(["GET /me"]);
 });
+
+const old = (id: string, card: object) => ({
+  turn_id: id, trace_id: "r", turn_summary: null, zz_unknown_key: 1,
+  answers: [{ sub_question_id: "sq_1", question_span: "q", route: "data", narrative: null, narrative_notice: null, how_made: null, verdict_target_id: id + ":sq_1", ...card }],
+});
+it("UI-14: stored answers without the fields of today are shown; a detailed verdict counts as wrong", async () => {
+  const cards = [
+    { status: "ok", narrative: "An old text." }, { status: "empty" }, { status: "error" }, { status: "policy_denied" },
+    { status: "partial" }, { status: "schema_drift" }, { status: "not_covered", route: "not_covered" },
+    { status: "clarify", route: "clarify", clarify_question: "Which one?", clarify_state_id: "s" },
+  ];
+  server.use(http.get("/api/conversations/:id/turns", () => HttpResponse.json({
+    conversation_id: "c-old", saved: false, older_before_seq: null,
+    turns: cards.map((c, i) => ({
+      seq: i + 1, turn_id: "t" + String(i), question: "Old " + c.status, asked_at_text: "Mar 15, 2025, 12:00 PM", state: "shown",
+      response: old("t" + String(i), c), verdicts: i === 0 ? { "t0:sq_1": "wrong_time" } : {},
+    })),
+  })));
+  renderApp("#chat/c-old");
+  expect(await screen.findByText("An old text.")).toBeVisible();
+  for (const c of cards) expect(screen.getByText("Old " + c.status)).toBeVisible();
+  expect(screen.getByText("Which one?")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Wrong" })[0]).toHaveAttribute("aria-pressed", "true");
+});

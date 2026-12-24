@@ -38,13 +38,13 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
     );
   if (turn.error)
     return (
-      <Turn question={turn.question}>
+      <Turn question={turn.question} askedAt={turn.askedAt}>
         <Failed error={turn.error} retry={actions.retry} look={actions.look} />
       </Turn>
     );
   if (!response)
     return (
-      <Turn question={turn.question}>
+      <Turn question={turn.question} askedAt={turn.askedAt}>
         <Progress lines={turn.lines} />
       </Turn>
     );
@@ -76,6 +76,7 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
             traceId={response.trace_id}
             answered={turn.answered === true}
             verdicts={turn.verdicts}
+            old={turn.seq !== undefined}
             actions={actions}
             heading={several ? "h2" : "h1"}
           />

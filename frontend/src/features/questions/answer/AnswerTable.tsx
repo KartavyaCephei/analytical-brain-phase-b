@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Download } from "lucide-react";
 import { cellText, columnLabel, isNumeric, type VisualData } from "../charts/data";
-import { SortedTable } from "../saved/SortedTable";
 import { saveCsv } from "./csv";
 import { ToneText } from "./tone";
 
@@ -11,16 +10,18 @@ type Props = {
   truncated?: boolean;
   /** The total of the server for each column. It is never added up here (D-2). */
   totals?: Record<string, string> | null;
+  /** The server sorts and the rows stay in its order (SAV-10). */
+  server?: { sort: { column: string; direction: "asc" | "desc" } | undefined; choose: (column: string) => void };
 };
 const FIRST = 10;
 
 /** A cut table is not sorted in the browser: its first rows are not the first rows of another order (ASK-109). */
-export function AnswerTable({ label, data, truncated = false, totals }: Props) {
+export function AnswerTable({ label, data, truncated = false, totals, server }: Props) {
   const cut = truncated || data.truncated === true;
   const [sort, setSort] = useState<{ column: number; up: boolean }>();
   const [all, showAll] = useState(false);
   const order = data.rows.map((_, i) => i);
-  if (sort && !cut)
+  if (sort && !cut && !server)
     order.sort((a, b) => {
       const x = data.rows[a]?.[sort.column] ?? null;
       const y = data.rows[b]?.[sort.column] ?? null;
@@ -38,23 +39,25 @@ export function AnswerTable({ label, data, truncated = false, totals }: Props) {
           <thead>
             <tr>
               {data.columns.map((id, c) => {
-                const on = sort?.column === c;
-                const Icon = on ? (sort.up ? ArrowUp : ArrowDown) : ChevronDown;
+                const up = server ? (server.sort?.column === id ? server.sort.direction === "asc" : undefined) : sort?.column === c ? sort.up : undefined;
+                const Icon = up === undefined ? ChevronDown : up ? ArrowUp : ArrowDown;
+                const fixed = cut && !server;
                 return (
                   <th
                     key={id}
                     scope="col"
                     data-text={text(c)}
-                    aria-sort={cut ? undefined : on ? (sort.up ? "ascending" : "descending") : "none"}
+                    aria-sort={fixed ? undefined : up === undefined ? "none" : up ? "ascending" : "descending"}
                   >
-                    {cut ? (
+                    {fixed ? (
                       columnLabel(data, c)
                     ) : (
                       <button
                         type="button"
                         className="inline-flex items-center gap-1"
                         onClick={() => {
-                          setSort({ column: c, up: on ? !sort.up : !isNumeric(data, c) });
+                          if (server) server.choose(id);
+                          else setSort({ column: c, up: up === undefined ? !isNumeric(data, c) : !up });
                         }}
                       >
                         {columnLabel(data, c)}
@@ -102,7 +105,6 @@ export function AnswerTable({ label, data, truncated = false, totals }: Props) {
               {all ? "Show fewer" : "Show all " + String(data.rows.length) + " rows"}
             </button>
           )}
-          {cut && <SortedTable />}
         </span>
         <button
           type="button"

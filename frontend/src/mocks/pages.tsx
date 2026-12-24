@@ -1,9 +1,11 @@
 /** Preview pages of the later steps, with made-up data. Only for development (ASK-116). */
 import type { ReactElement } from "react";
 import { BoardLibrary } from "../features/questions/boards/BoardLibrary";
+import { ChartCard } from "../features/questions/charts/ChartCard";
 import { EvidenceSheet } from "../features/questions/evidence/EvidenceSheet";
 import { Progress } from "../features/questions/progress/Progress";
 import { boardResults, boards } from "./boards";
+import { chartCases } from "./charts";
 import { evidence } from "./evidence";
 import { Dashboard, History, Home } from "./PageViews";
 import { progressLines } from "./progress";
@@ -29,6 +31,17 @@ export const pages: { id: string; title: string; element: ReactElement }[] = [
     element: (
       <div className="mx-auto max-w-3xl">
         <EvidenceSheet evidence={evidence} />
+      </div>
+    ),
+  },
+  {
+    id: "charts",
+    title: "Charts (step 18)",
+    element: (
+      <div className="mx-auto grid max-w-[1100px] gap-x-5 lg:grid-cols-2">
+        {chartCases.map((c) => (
+          <ChartCard key={c.id} visual={c.visual} />
+        ))}
       </div>
     ),
   },

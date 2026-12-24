@@ -1,8 +1,11 @@
 /** The mock server: one registered file for each area. */
 import { http, HttpResponse } from "msw";
 import { askHandlers } from "./ask";
+import { boardHandlers } from "./boards";
 import { conversationHandlers } from "./conversations";
 import { me } from "./me";
+import { viewHandlers } from "./views";
+import { watchHandlers } from "./watch";
 
 export const handlers = [
   http.get("/api/me", ({ request }) =>
@@ -10,4 +13,7 @@ export const handlers = [
   ),
   ...askHandlers,
   ...conversationHandlers,
+  ...viewHandlers,
+  ...boardHandlers,
+  ...watchHandlers,
 ];
