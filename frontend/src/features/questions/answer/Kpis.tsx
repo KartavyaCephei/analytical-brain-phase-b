@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import type { Visual } from "../charts/data";
 import { cellText } from "../charts/data";
 import { ToneText } from "./tone";
 
-export function Kpis({ cards }: { cards: Visual[] }) {
+/** `action` gets the place of the card in the list of the server. */
+export function Kpis({ cards, action }: { cards: Visual[]; action?: (card: Visual, index: number) => ReactNode }) {
   const shown = cards.filter((c) => c.data && c.data.rows.length > 0 && c.data.columns.length > 0);
   if (shown.length === 0) return null;
   return (
@@ -15,6 +17,7 @@ export function Kpis({ cards }: { cards: Visual[] }) {
           </div>
           {c.subtitle && <p className="sub mt-1">{c.subtitle}</p>}
           {c.note && <p className="sub mt-1">{c.note}</p>}
+          {action?.(c, cards.indexOf(c))}
         </li>
       ))}
     </ul>

@@ -10,5 +10,6 @@ export function useBlock(viewId: string, run: Schemas["ViewRun"] = {}, enabled =
     retry: false,
     enabled,
   });
-  return { result: data, failed: error !== null && !isFetching, retry: () => void refetch() };
+  // An error of the block itself: "Try again" shows that it loads.
+  return { result: isFetching && data?.status === "error" ? undefined : data, failed: error !== null && !isFetching, retry: () => void refetch() };
 }

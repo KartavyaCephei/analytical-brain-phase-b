@@ -76,6 +76,7 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
             traceId={response.trace_id}
             answered={turn.answered === true}
             verdicts={turn.verdicts}
+            old={turn.seq !== undefined}
             actions={actions}
             heading={several ? "h2" : "h1"}
           />

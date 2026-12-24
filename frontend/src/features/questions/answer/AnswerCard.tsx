@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Copy, Printer } from "lucide-react";
 import { Alert } from "../../../components/Alert";
-import { PinButton } from "../boards/PinButton";
+import { PinButton, type PinSource } from "../boards/PinButton";
 import { ChartCard } from "../charts/ChartCard";
 import { ExtraBlocks } from "../saved/ExtraBlocks";
+import { SortedTable } from "../saved/SortedTable";
 import { CannotAnswer, Failed, NoAccess, NoData, QuestionBack } from "../states/states";
 import { AnswerTable } from "./AnswerTable";
 import { Feedback } from "./Feedback";
@@ -13,19 +14,24 @@ import { Kpis } from "./Kpis";
 import { Benchmark, LevelDown, Notes, Notices, Warnings } from "./Result";
 import type { AnswerActions, Card } from "./types";
 
-type Props = { card: Card; turnId: string; traceId: string; answered: boolean; verdicts?: Record<string, string> | undefined; actions: AnswerActions; heading?: "h1" | "h2" };
+type Props = { card: Card; turnId: string; traceId: string; answered: boolean; old?: boolean; verdicts?: Record<string, string> | undefined; actions: AnswerActions; heading?: "h1" | "h2" };
 type Tables = NonNullable<Card["tables"]>;
 
-function Tables({ tables }: { tables: Tables }) {
-  return tables.map(
-    (t, i) =>
-      t.data && (
-        <section key={i} aria-label={t.title}>
-          <h3 className="mt-5 mb-2">{t.title}</h3>
-          <AnswerTable label={t.title} data={t.data} truncated={t.truncated} totals={t.grand_total_text ?? null} />
-        </section>
-      ),
-  );
+/** `source`: only the tables of `tables` can be pinned and sorted by the server, not the further ones. */
+function Tables({ tables, source }: { tables: Tables; source?: Pick<PinSource, "turnId" | "cardId"> | undefined }) {
+  return tables.map((t, i) => {
+    if (!t.data) return null;
+    const table = { label: t.title, data: t.data, truncated: t.truncated, totals: t.grand_total_text ?? null };
+    return (
+      <section key={i} aria-label={t.title}>
+        <div className="split mt-5 mb-2">
+          <h3>{t.title}</h3>
+          {source && <PinButton {...source} list="tables" index={i} label={t.title} />}
+        </div>
+        {source ? <SortedTable {...source} index={i} {...table} /> : <AnswerTable {...table} />}
+      </section>
+    );
+  });
 }
 
 function CopyAnswer({ text }: { text: string }) {
@@ -54,11 +60,13 @@ function CopyAnswer({ text }: { text: string }) {
   );
 }
 
-function Result({ card, turnId, verdicts, actions, heading: Heading = "h1" }: Props) {
+function Result({ card, turnId, old = false, verdicts, actions, heading: Heading = "h1" }: Props) {
   const headline = headlineOf(card);
   const overflow = card.overflow_tables ?? [];
   const copy = [headline, card.narrative].filter(Boolean).join("\n");
   const rated = card.route !== "acknowledge";
+  // Only a data answer can be pinned, sorted by the server and have extra blocks.
+  const source = card.route === "data" && (card.status === "ok" || card.status === "partial") ? { turnId, cardId: card.sub_question_id } : undefined;
   return (
     <>
       {card.status === "partial" && (
@@ -80,12 +88,15 @@ function Result({ card, turnId, verdicts, actions, heading: Heading = "h1" }: Pr
       {card.narrative_notice && <Alert tone="info" title={card.narrative_notice} />}
       <Warnings card={card} />
       <Notices card={card} />
-      <Kpis cards={card.kpi_cards ?? []} />
+      <Kpis
+        cards={card.kpi_cards ?? []}
+        {...(source ? { action: (v, i) => <PinButton {...source} list="kpi_cards" index={i} label={v.title} /> } : {})}
+      />
       {(card.charts ?? []).map((v, i) => (
-        <ChartCard key={i} visual={v} action={<PinButton />} />
+        <ChartCard key={i} visual={v} action={source && ((kind) => <PinButton key={kind} {...source} list="charts" index={i} label={v.title} {...(kind ? { chartKind: kind } : {})} />)} />
       ))}
       <Benchmark card={card} />
-      <Tables tables={card.tables ?? []} />
+      <Tables tables={card.tables ?? []} source={source} />
       {overflow.length > 0 && (
         <details>
           <summary className="font-medium">More tables ({overflow.length})</summary>
@@ -93,7 +104,7 @@ function Result({ card, turnId, verdicts, actions, heading: Heading = "h1" }: Pr
         </details>
       )}
       <LevelDown card={card} ask={actions.ask} />
-      <ExtraBlocks />
+      {source && <ExtraBlocks {...source} old={old} />}
       <Notes card={card} />
       <div className="split border-t border-border pt-3">
         <HowMade card={card} />
