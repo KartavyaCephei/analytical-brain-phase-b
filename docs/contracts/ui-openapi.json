@@ -1572,6 +1572,50 @@
     "title": "Example",
     "type": "object"
    },
+   "ExtraBlock": {
+    "additionalProperties": false,
+    "properties": {
+     "load": {
+      "enum": [
+       "now",
+       "on_open"
+      ],
+      "title": "Load",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "title",
+     "load"
+    ],
+    "title": "ExtraBlock",
+    "type": "object"
+   },
+   "ExtrasReply": {
+    "additionalProperties": false,
+    "description": "GET /turns/{turn_id}/cards/{card_id}/extras (SAV-12).",
+    "properties": {
+     "blocks": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ExtraBlock"
+      },
+      "title": "Blocks",
+      "type": "array"
+     }
+    },
+    "title": "ExtrasReply",
+    "type": "object"
+   },
    "FilterChoice": {
     "additionalProperties": false,
     "properties": {
@@ -2484,6 +2528,53 @@
      "metrics"
     ],
     "title": "TurnResponse",
+    "type": "object"
+   },
+   "ValueChoice": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "label"
+    ],
+    "title": "ValueChoice",
+    "type": "object"
+   },
+   "ValuesReply": {
+    "additionalProperties": false,
+    "description": "GET /values?area=&dimension= (only the ranking and the filter dimension of the page).",
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "values": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ValueChoice"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "title": "ValuesReply",
     "type": "object"
    },
    "VerdictBody": {

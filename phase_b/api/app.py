@@ -17,7 +17,7 @@ from typing import Callable
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 
-from phase_b.api import routes_conversations, routes_evidence, routes_me, routes_progress
+from phase_b.api import routes_conversations, routes_evidence, routes_me, routes_progress, routes_views
 from phase_b.api.common import UNAUTHORIZED, Api, AskBody, ClarifyBody, HttpError as _Http, VerdictBody
 from phase_b.api.fake_turn import fake_continue_clarify, fake_run_turn
 from phase_b.contracts.response import TurnResponse
@@ -28,7 +28,8 @@ from phase_b.flow import b5_clarify as b5
 from phase_b.offline import verdict as verdicts
 
 __all__ = ["AskBody", "ClarifyBody", "VerdictBody", "UNAUTHORIZED", "create_app", "create_test_app"]
-_FEATURES = (routes_me, routes_evidence, routes_progress, routes_conversations)     # one router file per feature
+_FEATURES = (routes_me, routes_evidence, routes_progress, routes_conversations,
+             routes_views)     # one router file per feature
 
 
 def create_app(*, dbname: str, public_key: str, turn_deps,

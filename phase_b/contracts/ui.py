@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
+from pydantic import model_validator
+
 from phase_b.contracts.base import Contract
 from phase_b.contracts.response import TurnResponse
 from phase_b.contracts.run import TableSpec, VisualSpec
@@ -194,6 +196,16 @@ class ViewCreate(Contract):
     standard: str | None = None
     area: str | None = None
 
+    @model_validator(mode="after")
+    def _one_form(self):
+        visual = (self.turn_id, self.card_id, self.list, self.index)
+        standard = (self.standard, self.area)
+        if all(v is not None for v in visual) and all(v is None for v in standard):
+            return self
+        if all(v is not None for v in standard) and all(v is None for v in (*visual, self.chart_kind)):
+            return self
+        raise ValueError("give turn_id, card_id, list and index, or standard and area")
+
 
 class ViewCreated(Contract):
     view_id: str
@@ -255,3 +267,26 @@ class BlockResult(Contract):
     filters_not_used: list[str] = []
     warnings: list[str] = []
     notes: list[str] = []
+
+
+class ExtraBlock(Contract):
+    view_id: str
+    title: str
+    load: Literal["now", "on_open"]
+
+
+class ExtrasReply(Contract):
+    """GET /turns/{turn_id}/cards/{card_id}/extras (SAV-12)."""
+    blocks: list[ExtraBlock] = []
+
+
+class ValueChoice(Contract):
+    value: str
+    label: str
+
+
+class ValuesReply(Contract):
+    """GET /values?area=&dimension= (only the ranking and the filter dimension of the page)."""
+    label: str
+    values: list[ValueChoice] = []
+    truncated: bool = False
