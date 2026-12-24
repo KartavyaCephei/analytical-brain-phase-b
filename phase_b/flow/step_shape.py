@@ -163,6 +163,7 @@ class _GatewaySource:
         if res.error_code in CODES:             # two currencies in the total: the card is refused, not only its total
             raise GuardRefusal(res.error_code)
         if res.status not in ("ok", "empty"):
+            self.total_error = res.error_code       # B10 traces a complete list that lost its total
             return {}
         row = res.rows[0] if res.rows else None
         return {m: (row[res.columns.index(m)] if row is not None else None) for m in measures}

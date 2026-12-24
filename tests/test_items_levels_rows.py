@@ -4,7 +4,6 @@ writer. Expected rows are written by hand from the spec and the fixture rows. Sy
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
@@ -146,20 +145,15 @@ def test_lev29_rows_before_and_after_one_level_down(shop, keys):
     assert talk.last(REGION, CUSTOMER, CUSTOMERS) == AFTER
 
 
-def test_lev29_total_is_from_the_total_query_not_a_sum(shop, keys, monkeypatch):
-    """LEV-29: total 5 before and after (the rows add up to 6). A row limit of 2 cuts both results, so that the total
-    query of the engine runs; the one row that is left does not add up to 5."""
-    from phase_b.engine.cube import engine as engine_module
-    from phase_b.gateway import gateway as gateway_module
-    small = dataclasses.replace(config.LIMITS, gateway_row_limit=2)
-    monkeypatch.setattr(engine_module, "LIMITS", small)
-    monkeypatch.setattr(gateway_module, "LIMITS", small)
+def test_lev29_total_is_from_the_total_query_not_a_sum(shop, keys):
+    """LEV-29: total 5 before and after (the rows add up to 6). Both lists are complete: the total query of the engine
+    runs for them too."""
     talk = Conversation(shop, keys, "store_owner")
     talk.start("customers by region in March 2025", shop_plan(CUSTOMERS))
     talk.follow("one level down", LEVEL_DOWN)
     assert len(talk.shaped) == 2
     for made in talk.shaped:
-        assert len(made.rows) == 1 and made.run.rows_meta.truncated
+        assert not made.run.rows_meta.truncated
         assert made.run.rows_meta.grand_total == {CUSTOMERS: 5}
         assert [a.purpose for a in made.aux_runs] == ["grand_total"]
 

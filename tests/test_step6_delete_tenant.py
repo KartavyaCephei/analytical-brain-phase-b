@@ -24,7 +24,8 @@ TENANT_TABLES = [
     "confirmed_numbers", "confirmed_runs", "data_problems",
     "events",                                               # step 9: dated events (migration 012)
     "conversations", "conversation_turns",                  # step 14 (migration 013)
-    "saved_views"]                                          # step 15 (migration 015)
+    "saved_views",                                          # step 15 (migration 015)
+    "boards", "user_preferences", "watch_rules"]            # step 16 (migration 016)
 # NOT NULL columns without a default, per table (besides tenant_id)
 EXTRA = {
     "model_versions": "version", "member_cards": "model_version, member_id",
@@ -42,7 +43,9 @@ EXTRA = {
     "events": "position, event",
     "conversations": "user_id, conversation_id, title, turn_count, last_at, last_summary",
     "conversation_turns": "user_id, turn_id, conversation_id, seq, question, created_at, response, plans, access",
-    "saved_views": "user_id, view_id, title, area, kind, visual, plan, question_part, model_version"}
+    "saved_views": "user_id, view_id, title, area, kind, visual, plan, question_part, model_version",
+    "boards": "user_id, board_id, title, tiles", "user_preferences": "user_id",
+    "watch_rules": "user_id, rule_id, area, measure, above, limit_value, enabled"}
 VALUES = {
     "version": "1", "model_version": "1", "member_id": "'m'", "dimension_id": "'d'",
     "value": "'v'", "question_id": "'q'", "turn_id": "'t1'", "payload": "'{}'::jsonb",
@@ -59,7 +62,9 @@ VALUES = {
     "seq": "1", "question": "'x'", "created_at": "now()", "response": "'{}'::jsonb", "plans": "'{}'::jsonb",
     "access": "'{}'::jsonb",
     "view_id": "'v'", "area": "'a'", "kind": "'charts'", "visual": "'{}'::jsonb", "plan": "'{}'::jsonb",
-    "question_part": "''"}
+    "question_part": "''",
+    "board_id": "'b'", "title": "'x'", "tiles": "'{}'::jsonb", "rule_id": "'r'", "area": "'a'", "measure": "'m'",
+    "above": "true", "limit_value": "1", "enabled": "true"}
 CKPT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
 
 

@@ -264,13 +264,11 @@ def _catalog_text(ctx: Any) -> str:
 
 def _follow_ups(ids: list[str], ctx: Any) -> list[str]:
     """Code-built text from allowed member ids only; everything else is dropped (no oracle).
-    A dimension whose split is always refused (B7) is dropped too: `pii: hide`, personal data that is only counted,
-    and a mask without a person key (spec 9.2, PRV-8)."""
+    Every dimension whose `pii` is not `allow` is dropped too (ASK-107, spec 9.2, PRV-8)."""
     info = policy.get_model(ctx.manifest)
     allowed = _allowed(ctx)
     people = info.personal
-    pii = {m for m in info.dim_ext if people.kind(m) != "allow"
-           and not (people.kind(m) == "mask" and people.person_key(m) is not None)}
+    pii = {m for m in info.dim_ext if people.kind(m) != "allow"}
     out: list[str] = []
     shown = list(dict.fromkeys(m for m in ids if isinstance(m, str) and m in allowed and m not in pii))
     names = member_names(info, shown, policy.member_views(info, ctx.user))

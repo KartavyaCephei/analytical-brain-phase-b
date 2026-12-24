@@ -55,7 +55,7 @@ from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_gates, b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
-from phase_b.flow import benchmarks, dates, notices, problems
+from phase_b.flow import benchmarks, card_view, dates, notices, problems
 from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -287,11 +287,11 @@ class _CardDates:
 
         async def stamp(run: QueryRun) -> QueryRun:
             nonlocal arrived
-            if self.fresh is None:
-                return run
             arrived = True
             self.done()
-            await self.queried.wait()
+            await self.queried.wait()           # also without freshness: a total (in shape) comes after every data query
+            if self.fresh is None:
+                return run
             if self.date is None:
                 self.date = asyncio.ensure_future(self.fresh.for_card(self.irs, self.t.now))
             found = await self.date
@@ -368,6 +368,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
                                                        grand_total=None)})
     run = await stamp(run) if stamp is not None else run
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
+    for failed in (a for a in shaped.aux_runs if a.status == "error"):
+        await t.span("total_failed", sub_question_id=sq.sub_question_id, run_id=run.run_id, error_code=failed.error_code)
     if res.row_units:
         shaped = _with_units(t, shaped, res.row_units, ir.measures)
     return shaped.run, shaped
@@ -1016,7 +1018,7 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
             if shown or more:
                 card = card.model_copy(update={"notices": [*card.notices, *shown],
                                                "notes": [*card.notes, *([more] if more else [])]})
-        _show(t, card, started)
+        _show(t, card, started, shaped)
         card = await _narrate(t, card, runs, shaped)
     return _with_problems(t, sq, card, irs, resolved), runs
 
@@ -1053,7 +1055,8 @@ def _without_values(response: TurnResponse) -> TurnResponse:
         return v.model_copy(update={"data": None, "axis_ticks": None, "alternatives": []})
 
     def card(c: AnswerCard) -> AnswerCard:
-        return c.model_copy(update={"headline": None, "benchmark": None,
+        return c.model_copy(update={"headline": None, "benchmark": None,      # a value chip holds a row value
+                                    "follow_ups": [f for f in c.follow_ups if not f.startswith(card_view.ONLY)],
                                     **{f: [bare(v) for v in getattr(c, f)] for f in _VISUAL_FIELDS}})
     return response.model_copy(update={"answers": [card(c) for c in response.answers]})
 
@@ -1070,13 +1073,18 @@ async def _visuals(t: _Turn, card: AnswerCard, shaped: dict[str, ShapedRun]) -> 
     return built.model_copy(update={f: getattr(card, f) for f in _VERDICT_FIELDS})
 
 
-def _show(t: _Turn, card: AnswerCard, started: float) -> None:
+def _show(t: _Turn, card: AnswerCard, started: float, shaped: dict[str, ShapedRun]) -> None:
     """PRG-4: the values of the card's visuals, after the shape step."""
     visuals = [*card.charts, *card.kpi_cards]
     if not visuals and not card.tables:
         return
     _note(t, card.sub_question_id, "chart", started, card=card)
     if visuals:
+        try:                # UI-1: the ready texts of the lines; like a hook (_emit) they never fail a turn
+            info = policy.get_model(t.ctx.manifest)
+            visuals = [card_view.visual(info, v, shaped) for v in visuals]
+        except Exception as e:      # noqa: BLE001 - B14 makes the texts of the reply and does raise
+            log.warning("progress texts failed: %s", type(e).__name__)
         _emit(t, "records", card=card.sub_question_id, ctx=t.ctx, visuals=visuals)
         _emit(t, "chart", card=card.sub_question_id, visual=visuals[0])
 
@@ -1095,8 +1103,12 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NARRATIVE_FAILED})
     t.narrations.append(narration)
     _note(t, sq_id, "write", started, narration=narration)
-    text = narration.text if narration.text and narration.text.strip() else None
     given = " ".join(r.derived_labels.get(f"{disclosures.NOTE}benchmark", "") for r in runs)
+    # ASK-106, ASK-107: the headline passes the same checks as the narrative; both stay, whatever the narrative does
+    card = card.model_copy(update={
+        "headline": await _checked_headline(t, sq_id, narration.headline, given, runs, shaped) or card.headline,
+        "follow_ups": list(dict.fromkeys([*card.follow_ups, *narration.follow_ups]))})
+    text = narration.text if narration.text and narration.text.strip() else None
     if text is not None and _judges_without_a_fact(text, given, _names_shown(shaped)):      # BEN-3: facts come as notes
         await t.span("b13", sub_question_id=sq_id, status="fail", ms=0, error_code="judging_word")
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
@@ -1122,6 +1134,19 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     if not good:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     return card.model_copy(update={"narrative": text})
+
+
+async def _checked_headline(t: _Turn, sq_id: str, headline: str | None, given: str, runs: list[QueryRun],
+                            shaped: dict[str, ShapedRun]) -> str | None:
+    """None: none written or it failed; B14 then gives the title of the first visual (ASK-105)."""
+    if not headline or not headline.strip() or _judges_without_a_fact(headline, given, _names_shown(shaped)):
+        return None
+    try:
+        good = await asyncio.to_thread(t.deps.number_check.check, t.ctx, headline, runs, shaped, t.question)
+    except Exception as e:      # noqa: BLE001 - as the check of the narrative: the data stays, the text is lost
+        await t.span("b13", sub_question_id=sq_id, status="error", **_exc_fields(e))
+        return None
+    return headline if good else None
 
 
 _JUDGING = re.compile(r"\b(" + "|".join(benchmarks.JUDGING) + r")\b", re.IGNORECASE)
@@ -1281,6 +1306,8 @@ async def _finish(deps: TurnDeps, t: _Turn | None, turn_id: str, trace_id: str, 
     response = await deps.answer.build(ctx=ctx, turn_id=turn_id, trace_id=trace_id, cards=cards,
                                        runs_by_card=runs_by_card, overflow_clauses=overflow, metrics=metrics,
                                        shaped=t.shaped if t is not None else None)
+    response = card_view.stamp(response, session_id or turn_id, t.now if t is not None else deps.now(),
+                               {**t.planned, **t.reruns} if t is not None else {})
     if t is not None:
         await _llm_spans(t)
         await t.span("answer", cards=len(cards), statements=statements)
@@ -1389,13 +1416,14 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex          # server-made, before B4
     now = deps.now()
     user = await _verify(deps, token)                               # AuthRefused propagates
-    _accepted(deps, turn_id, session_id)
     try:
         ctx = await _load(deps, user, session_id)
     except b1_load.LoadRefused as e:
+        _accepted(deps, turn_id, session_id, None, now)
         await _span(deps, user.tenant_id, turn_id, "b1_refused", reason=e.reason)
         return await _finish(deps, None, turn_id, trace_id, session_id,
                              [_refused_card(question)], [], [], None, steps_ms, started)
+    _accepted(deps, turn_id, session_id, ctx, now)
     t = _start(deps, ctx, turn_id, now)
     await t.span("b1", model_version=ctx.model_version)
     t.asked = question
@@ -1407,11 +1435,11 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
     return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started, session_ir_active=active)
 
 
-def _accepted(deps: TurnDeps, turn_id: str, session_id: str | None) -> None:
-    """PRG: the first event, after the token is verified."""
+def _accepted(deps: TurnDeps, turn_id: str, session_id: str | None, ctx: LoadedContext | None, now: datetime) -> None:
+    """PRG: the first event, after the token is verified and the model is loaded (its locale writes the time)."""
     try:
         deps.progress.emit(turn_id, {"type": "accepted", "turn_id": turn_id,
-                                     "conversation_id": session_id or turn_id})
+                                     "conversation_id": session_id or turn_id, "ctx": ctx, "now": now})
     except Exception as e:      # noqa: BLE001
         log.warning("progress hook failed: %s", type(e).__name__)
 
@@ -1453,13 +1481,14 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex
     now = deps.now()
     user = await _verify(deps, token)
-    _accepted(deps, turn_id, session_id)
     try:
         ctx = await _load(deps, user, session_id)
     except b1_load.LoadRefused as e:
+        _accepted(deps, turn_id, session_id, None, now)
         await _span(deps, user.tenant_id, turn_id, "b1_refused", reason=e.reason)
         return await _finish(deps, None, turn_id, trace_id, session_id, [_refused_card("")], [], [], None,
                              steps_ms, started)
+    _accepted(deps, turn_id, session_id, ctx, now)
     t = _start(deps, ctx, turn_id, now)
     if session_id is not None and not await t.db(_session_is_usable, ctx, session_id):
         await t.span("session_owner_mismatch")

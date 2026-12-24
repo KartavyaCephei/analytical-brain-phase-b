@@ -4,6 +4,18 @@
    "AcceptedLine": {
     "additionalProperties": false,
     "properties": {
+     "asked_at_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Asked At Text"
+     },
      "conversation_id": {
       "title": "Conversation Id",
       "type": "string"
@@ -438,6 +450,7 @@
      "session_id": {
       "anyOf": [
        {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
        },
        {
@@ -838,6 +851,262 @@
     "title": "BlockResult",
     "type": "object"
    },
+   "Board": {
+    "additionalProperties": false,
+    "properties": {
+     "board_id": {
+      "title": "Board Id",
+      "type": "string"
+     },
+     "pinned": {
+      "title": "Pinned",
+      "type": "boolean"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "start_page": {
+      "title": "Start Page",
+      "type": "boolean"
+     },
+     "tiles": {
+      "items": {
+       "$ref": "#/components/schemas/Tile"
+      },
+      "title": "Tiles",
+      "type": "array"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "board_id",
+     "title",
+     "revision",
+     "pinned",
+     "start_page",
+     "tiles"
+    ],
+    "title": "Board",
+    "type": "object"
+   },
+   "BoardArea": {
+    "additionalProperties": false,
+    "properties": {
+     "area": {
+      "title": "Area",
+      "type": "string"
+     },
+     "filters": {
+      "items": {
+       "$ref": "#/components/schemas/BoardFilter"
+      },
+      "title": "Filters",
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/BoardKind"
+      },
+      "title": "Kinds",
+      "type": "array"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "area",
+     "label",
+     "kinds",
+     "filters"
+    ],
+    "title": "BoardArea",
+    "type": "object"
+   },
+   "BoardCreate": {
+    "additionalProperties": false,
+    "properties": {
+     "tiles": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Tile"
+      },
+      "title": "Tiles",
+      "type": "array"
+     },
+     "title": {
+      "maxLength": 50,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "BoardCreate",
+    "type": "object"
+   },
+   "BoardFilter": {
+    "additionalProperties": false,
+    "properties": {
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "label"
+    ],
+    "title": "BoardFilter",
+    "type": "object"
+   },
+   "BoardKind": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "label"
+    ],
+    "title": "BoardKind",
+    "type": "object"
+   },
+   "BoardList": {
+    "additionalProperties": false,
+    "properties": {
+     "boards": {
+      "items": {
+       "$ref": "#/components/schemas/BoardSummary"
+      },
+      "title": "Boards",
+      "type": "array"
+     },
+     "options": {
+      "$ref": "#/components/schemas/BoardOptions"
+     }
+    },
+    "required": [
+     "boards",
+     "options"
+    ],
+    "title": "BoardList",
+    "type": "object"
+   },
+   "BoardOptions": {
+    "additionalProperties": false,
+    "description": "What this user may add to a dashboard or filter it by.",
+    "properties": {
+     "areas": {
+      "items": {
+       "$ref": "#/components/schemas/BoardArea"
+      },
+      "title": "Areas",
+      "type": "array"
+     }
+    },
+    "required": [
+     "areas"
+    ],
+    "title": "BoardOptions",
+    "type": "object"
+   },
+   "BoardSave": {
+    "additionalProperties": false,
+    "properties": {
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "tiles": {
+      "items": {
+       "$ref": "#/components/schemas/Tile"
+      },
+      "title": "Tiles",
+      "type": "array"
+     },
+     "title": {
+      "maxLength": 50,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "tiles",
+     "revision"
+    ],
+    "title": "BoardSave",
+    "type": "object"
+   },
+   "BoardSummary": {
+    "additionalProperties": false,
+    "properties": {
+     "block_count": {
+      "title": "Block Count",
+      "type": "integer"
+     },
+     "board_id": {
+      "title": "Board Id",
+      "type": "string"
+     },
+     "edited_text": {
+      "title": "Edited Text",
+      "type": "string"
+     },
+     "pinned": {
+      "title": "Pinned",
+      "type": "boolean"
+     },
+     "preview": {
+      "items": {
+       "$ref": "#/components/schemas/PreviewTile"
+      },
+      "title": "Preview",
+      "type": "array"
+     },
+     "start_page": {
+      "title": "Start Page",
+      "type": "boolean"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "board_id",
+     "title",
+     "block_count",
+     "edited_text",
+     "pinned",
+     "start_page",
+     "preview"
+    ],
+    "title": "BoardSummary",
+    "type": "object"
+   },
    "CardProblem": {
     "additionalProperties": false,
     "description": "A known problem of the data behind a card (HON-20).",
@@ -1026,6 +1295,7 @@
      "session_id": {
       "anyOf": [
        {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
        },
        {
@@ -1678,6 +1948,180 @@
     "title": "FocusItem",
     "type": "object"
    },
+   "HomeCard": {
+    "additionalProperties": false,
+    "description": "A block that is run with POST /views/{view_id}/run.",
+    "properties": {
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id"
+    ],
+    "title": "HomeCard",
+    "type": "object"
+   },
+   "HomeMain": {
+    "additionalProperties": false,
+    "properties": {
+     "split_label": {
+      "default": "",
+      "title": "Split Label",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id"
+    ],
+    "title": "HomeMain",
+    "type": "object"
+   },
+   "HomeRanking": {
+    "additionalProperties": false,
+    "properties": {
+     "detail_view_id": {
+      "title": "Detail View Id",
+      "type": "string"
+     },
+     "filter_dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Filter Dimension"
+     },
+     "filter_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Filter Label"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "detail_view_id",
+     "label"
+    ],
+    "title": "HomeRanking",
+    "type": "object"
+   },
+   "HomeReply": {
+    "additionalProperties": false,
+    "properties": {
+     "area_label": {
+      "title": "Area Label",
+      "type": "string"
+     },
+     "client_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Client Name"
+     },
+     "date_text": {
+      "title": "Date Text",
+      "type": "string"
+     },
+     "periods": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Periods",
+      "type": "array"
+     },
+     "sections": {
+      "$ref": "#/components/schemas/HomeSections"
+     }
+    },
+    "required": [
+     "date_text",
+     "area_label",
+     "periods",
+     "sections"
+    ],
+    "title": "HomeReply",
+    "type": "object"
+   },
+   "HomeSections": {
+    "additionalProperties": false,
+    "description": "A part without its page setting, or with a member this user may not see, is not there.",
+    "properties": {
+     "focus": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeCard"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "kpis": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/HomeCard"
+      },
+      "title": "Kpis",
+      "type": "array"
+     },
+     "main": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeMain"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "ranking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeRanking"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "title": "HomeSections",
+    "type": "object"
+   },
    "HowMade": {
     "additionalProperties": false,
     "properties": {
@@ -2138,6 +2582,40 @@
     "title": "Notice",
     "type": "object"
    },
+   "Pinned": {
+    "additionalProperties": false,
+    "description": "Body and reply of PUT /boards/{id}/pin.",
+    "properties": {
+     "pinned": {
+      "title": "Pinned",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pinned"
+    ],
+    "title": "Pinned",
+    "type": "object"
+   },
+   "PreviewTile": {
+    "additionalProperties": false,
+    "properties": {
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "title"
+    ],
+    "title": "PreviewTile",
+    "type": "object"
+   },
    "RecordRow": {
     "additionalProperties": false,
     "properties": {
@@ -2223,6 +2701,31 @@
     "title": "SortChoice",
     "type": "object"
    },
+   "StartPage": {
+    "additionalProperties": false,
+    "description": "Body and reply of PUT /preferences/start-page; null: no start page.",
+    "properties": {
+     "board_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Board Id"
+     }
+    },
+    "required": [
+     "board_id"
+    ],
+    "title": "StartPage",
+    "type": "object"
+   },
    "TableSpec": {
     "additionalProperties": false,
     "properties": {
@@ -2301,6 +2804,60 @@
      "grand_total"
     ],
     "title": "TableSpec",
+    "type": "object"
+   },
+   "Tile": {
+    "additionalProperties": false,
+    "description": "DSH-3. An empty `tile_id` in a request: the server makes one.",
+    "properties": {
+     "chart_kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "kpi_card",
+         "line",
+         "bar_h",
+         "bar_grouped",
+         "bar_diverging",
+         "donut",
+         "stacked_bar",
+         "treemap",
+         "heatmap",
+         "scatter"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Chart Kind"
+     },
+     "tile_id": {
+      "default": "",
+      "maxLength": 200,
+      "pattern": "^[^\\x00]*$",
+      "title": "Tile Id",
+      "type": "string"
+     },
+     "view_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "View Id",
+      "type": "string"
+     },
+     "wide": {
+      "default": false,
+      "title": "Wide",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "view_id"
+    ],
+    "title": "Tile",
     "type": "object"
    },
    "TurnMetrics": {
@@ -2583,6 +3140,7 @@
      "note": {
       "anyOf": [
        {
+        "maxLength": 500,
         "type": "string"
        },
        {
@@ -3110,6 +3668,420 @@
      "priority"
     ],
     "title": "VisualSpec",
+    "type": "object"
+   },
+   "WatchArea": {
+    "additionalProperties": false,
+    "properties": {
+     "area": {
+      "title": "Area",
+      "type": "string"
+     },
+     "scope_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope Label"
+     },
+     "scopes": {
+      "items": {
+       "$ref": "#/components/schemas/WatchScope"
+      },
+      "title": "Scopes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "area",
+     "scope_label",
+     "scopes"
+    ],
+    "title": "WatchArea",
+    "type": "object"
+   },
+   "WatchCheck": {
+    "additionalProperties": false,
+    "properties": {
+     "outside_count": {
+      "title": "Outside Count",
+      "type": "integer"
+     },
+     "period_text": {
+      "title": "Period Text",
+      "type": "string"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/WatchResult"
+      },
+      "title": "Rules",
+      "type": "array"
+     }
+    },
+    "required": [
+     "period_text",
+     "outside_count",
+     "rules"
+    ],
+    "title": "WatchCheck",
+    "type": "object"
+   },
+   "WatchMeasure": {
+    "additionalProperties": false,
+    "properties": {
+     "area": {
+      "title": "Area",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "measure": {
+      "title": "Measure",
+      "type": "string"
+     },
+     "unit_label": {
+      "title": "Unit Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "area",
+     "measure",
+     "label",
+     "unit_label"
+    ],
+    "title": "WatchMeasure",
+    "type": "object"
+   },
+   "WatchOptions": {
+    "additionalProperties": false,
+    "properties": {
+     "areas": {
+      "items": {
+       "$ref": "#/components/schemas/WatchArea"
+      },
+      "title": "Areas",
+      "type": "array"
+     },
+     "measures": {
+      "items": {
+       "$ref": "#/components/schemas/WatchMeasure"
+      },
+      "title": "Measures",
+      "type": "array"
+     }
+    },
+    "required": [
+     "measures",
+     "areas"
+    ],
+    "title": "WatchOptions",
+    "type": "object"
+   },
+   "WatchResult": {
+    "additionalProperties": false,
+    "properties": {
+     "difference_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Difference Text"
+     },
+     "limit_position": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Limit Position"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
+     "rule_id": {
+      "title": "Rule Id",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "within",
+       "triggered",
+       "paused",
+       "no_data",
+       "unavailable"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "value_position": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Value Position"
+     },
+     "value_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Value Text"
+     }
+    },
+    "required": [
+     "rule_id",
+     "state"
+    ],
+    "title": "WatchResult",
+    "type": "object"
+   },
+   "WatchRule": {
+    "additionalProperties": false,
+    "description": "All but the id and the two switches are null when the user may not see the rule's measure, area or value now.",
+    "properties": {
+     "above": {
+      "title": "Above",
+      "type": "boolean"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit"
+     },
+     "limit_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit Text"
+     },
+     "measure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure"
+     },
+     "measure_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure Label"
+     },
+     "rule_id": {
+      "title": "Rule Id",
+      "type": "string"
+     },
+     "scope_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope Label"
+     },
+     "scope_value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope Value"
+     },
+     "unit_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit Label"
+     }
+    },
+    "required": [
+     "rule_id",
+     "area",
+     "measure",
+     "measure_label",
+     "scope_value",
+     "scope_label",
+     "above",
+     "limit",
+     "limit_text",
+     "unit_label",
+     "enabled"
+    ],
+    "title": "WatchRule",
+    "type": "object"
+   },
+   "WatchRuleBody": {
+    "additionalProperties": false,
+    "properties": {
+     "above": {
+      "title": "Above",
+      "type": "boolean"
+     },
+     "area": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "Area",
+      "type": "string"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "number"
+     },
+     "measure": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "Measure",
+      "type": "string"
+     },
+     "scope_value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Scope Value"
+     }
+    },
+    "required": [
+     "area",
+     "measure",
+     "above",
+     "limit",
+     "enabled"
+    ],
+    "title": "WatchRuleBody",
+    "type": "object"
+   },
+   "WatchRules": {
+    "additionalProperties": false,
+    "properties": {
+     "options": {
+      "$ref": "#/components/schemas/WatchOptions"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/WatchRule"
+      },
+      "title": "Rules",
+      "type": "array"
+     }
+    },
+    "required": [
+     "rules",
+     "options"
+    ],
+    "title": "WatchRules",
+    "type": "object"
+   },
+   "WatchScope": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "label"
+    ],
+    "title": "WatchScope",
     "type": "object"
    }
   }

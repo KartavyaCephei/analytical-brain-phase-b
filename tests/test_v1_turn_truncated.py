@@ -9,7 +9,7 @@ from phase_b.flow import disclosures, turn
 
 class _Shape:
     async def shape(self, ctx, gctx, run, rows, columns, resolved):
-        return NS(run=run, rows=rows)
+        return NS(run=run, rows=rows, aux_runs=[])          # as ShapedRun without extra statements
 
 
 def _turn(res):

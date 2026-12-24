@@ -10,13 +10,12 @@
 - `src/mocks/`: the only place for sample data. Add your handlers to `handlers.ts`, your preview page to `pages.tsx`.
 - `src/styles/theme.css`: the only place for colours, light and dark.
 
-## Empty places to fill (SEAM-F)
-- `saved/SortedTable`, `saved/ExtraBlocks` (step 15); `boards/PinButton`, `watch/HomeWatch` (step 16).
-
 ## Open and closed parts (`shell/features.ts`)
 - Progress (step 13) is open for everybody.
-- Evidence (step 12) and conversations (step 14) are ready, but open only in development. When the server part of step 14 is in the main version, set both to `true`.
-- Home, dashboards, watchlist: the look is there, with data from props. They are open only in `npm run dev` and `dev:mocks` (`shell/features.ts`).
+- Evidence (step 12) and conversations (step 14) are open for everybody. `false` in `features` hides them.
+- Charts (step 18), saved views (step 15), dashboards and watchlist (step 16) are built. They are open only in `npm run dev` and `dev:mocks`, until their server part is on GitHub: then set `charts`, `views`, `boards` or `watch` to `true`. Pages: `#boards`, `#board/<id>`, `#watch`.
+- Types that the server does not have yet are in `src/api/later.ts`. Remove each one when `ui-openapi.json` has it.
+- Home (step 17): only the look is there, with data from props ("Explore").
 
 ## Rules that `src/test/guards.test.ts` checks
 - The browser shows the text of the server. It never calculates or formats a business number.

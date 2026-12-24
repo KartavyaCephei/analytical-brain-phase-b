@@ -513,8 +513,8 @@ def test_grand_total_is_the_last_statement_allowed_by_the_cap(name):
 
 def test_not_truncated_has_no_grand_total_statement(name):
     out, source, _, _ = shape(name, _bd_ir(name), _cat_rows(name))
-    assert source.statements == 0 and out.run.rows_meta.grand_total is None
-    assert out.aux_runs == []
+    assert source.statements == 1 and out.run.rows_meta.grand_total is None
+    assert [r.purpose for r in out.aux_runs] == ["grand_total"]
 
 
 def test_truncated_with_sql_grand_total_issues_no_statement(name):
@@ -926,7 +926,7 @@ def test_l2_rows_meta_none_scalar(name):
 
 def test_l2_rows_meta_none_breakdown(name):
     out, source, *_ = shape(name, _bd_ir(name), _cat_rows(name), run_kw={"no_rows_meta": True})
-    assert out.run.status == "ok" and out.rows == _cat_rows(name) and source.statements == 0
+    assert out.run.status == "ok" and out.rows == _cat_rows(name) and source.statements == 1
 
 
 def test_l2_rows_meta_none_share(name):

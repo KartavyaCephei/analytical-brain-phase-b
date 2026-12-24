@@ -9,7 +9,7 @@ from typing import Callable, Literal
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from phase_b.api import spans
 from phase_b.contracts.base import Contract
@@ -21,12 +21,13 @@ from phase_b.flow import b5_clarify as b5
 from phase_b.tenant_tag import tenant_tag
 
 log = logging.getLogger("phase_b.api.app")
+SESSION_ID = r"^[A-Za-z0-9_-]{1,64}$"       # 5.1.2
 UNAUTHORIZED = {"detail": "unauthorized"}
 
 
 class AskBody(Contract):
     question: str
-    session_id: str | None = None
+    session_id: str | None = Field(None, pattern=SESSION_ID)
 
 
 class ClarifyBody(Contract):
@@ -34,7 +35,7 @@ class ClarifyBody(Contract):
     option_index: int | None = None
     option_label: str | None = None
     free_text: str | None = None
-    session_id: str | None = None          # used by the real resume_turn (4c) to load the session
+    session_id: str | None = Field(None, pattern=SESSION_ID)     # used by the real resume_turn (4c) to load the session
 
     @model_validator(mode="after")
     def _one(self):
@@ -46,10 +47,10 @@ class ClarifyBody(Contract):
 class VerdictBody(Contract):
     turn_id: str
     verdict_target_id: str
-    # "wrong" and "clear" are stored from step 11 on (offline/verdict.py); until then they are refused (422)
+    # "clear" deletes the user's own verdict (offline/verdict.py)
     verdict: Literal["correct", "wrong", "clear", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
                      "policy_leak", "not_covered_ok", "not_covered_wrong"]
-    note: str | None = None
+    note: str | None = Field(None, max_length=500)
     turn_rating: int | None = None
 
 

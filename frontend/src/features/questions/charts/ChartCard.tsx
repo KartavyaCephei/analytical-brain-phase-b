@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Select } from "../shell/controls";
 import { DataTable } from "./DataTable";
-import { cellText, type Visual, type VisualData } from "./data";
+import { cellText, type Kind, type Visual, type VisualData } from "./data";
 import { registry } from "./registry";
 
 /** The names of the periods that are not complete, as the server writes them in the rows. */
@@ -13,8 +13,8 @@ function openPeriods(visual: Visual, data: VisualData): string[] {
   );
 }
 
-/** One chart with its title and, when the server offers other correct kinds, the choice between them. */
-export function ChartCard({ visual, action }: { visual: Visual; action?: ReactNode }) {
+/** One chart with its title and, when the server offers other correct kinds, the choice between them. `action` gets the kind that was chosen. */
+export function ChartCard({ visual, action }: { visual: Visual; action?: ReactNode | ((chosen?: Kind) => ReactNode) }) {
   const [choice, choose] = useState(0);
   const views = [visual, ...(visual.alternatives ?? [])].filter((v) => v.data && v.kind !== "kpi_card");
   const shown = views[choice];
@@ -22,7 +22,12 @@ export function ChartCard({ visual, action }: { visual: Visual; action?: ReactNo
   const entry = shown.kind === "kpi_card" ? undefined : registry[shown.kind];
   const Drawn = entry?.Component ?? DataTable;
   const open = openPeriods(shown, shown.data);
-  const names = views.map((v) => (v.kind === "kpi_card" ? "" : registry[v.kind].name));
+  const kinds = views.map((v) => (v.kind === "kpi_card" ? "" : registry[v.kind].name));
+  // Two views of one kind get different names, so that each can be chosen.
+  const names = kinds.map((name, i) => {
+    const before = kinds.slice(0, i).filter((x) => x === name).length;
+    return before ? name + " " + String(before + 1) : name;
+  });
   return (
     <section aria-label={shown.title} className="my-5 min-w-0 rounded-2xl border border-border bg-surface p-4 sm:p-5">
       <div className="split mb-4">
@@ -34,7 +39,7 @@ export function ChartCard({ visual, action }: { visual: Visual; action?: ReactNo
           {names.length > 1 && (
             <Select label="Chart type" options={names} value={names[choice] ?? ""} set={(name) => { choose(names.indexOf(name)); }} />
           )}
-          {action}
+          {typeof action === "function" ? action(choice > 0 ? shown.kind : undefined) : action}
         </div>
       </div>
       <Drawn visual={shown} data={shown.data} />

@@ -36,7 +36,7 @@ class VisualData(Contract):
     text: list[list[str]] | None = None                  # same shape as rows
     tone: list[list[Literal["better", "worse", "neutral"] | None]] | None = None
     share_text: list[str | None] | None = None           # one per row (donut, treemap)
-    series_total_text: dict[str, str] | None = None      # column -> text
+    series_total_text: dict[str, str] | None = None      # column -> text; long form (Home): split part -> text
 
 
 class AxisTick(Contract):

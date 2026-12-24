@@ -122,6 +122,8 @@ class _Run:
 
         ir, meta, rank, share = self.ir, self.run.rows_meta, self.ir.rank, self.ir.share
         self.truncated = bool(meta and meta.truncated)
+        # LEV-29: B10 asked the engine for the total of this list; without its answer no row is added up instead
+        self.total_asked = share is None and any(a.purpose == "grand_total" for a in getattr(sr, "aux_runs", ()))
         # calc.share_top_n: the kept rows (n, or more with ties), then the remainder as the last row
         kept = rank and (meta.row_count if meta and meta.ties_extend_beyond_n else rank.n)
         remainder = bool(share and share.remainder_row and rank and len(sr.rows) == kept + 1)
@@ -283,13 +285,24 @@ class _Run:
         share = self.ir.share
         of_share = share is not None and share.measure == column.member_id
         many = len(points) >= 2                       # one row is a share of something only in a share run
-        if self.truncated or not self._additive(column) or not (many or of_share):
+        if self.truncated:
             return
-        total = None
+        additive, total = self._additive(column), None
+        if not additive:                # LEV-29: a distinct count or a ratio has only the total of the engine
+            if many and share is None and column.key not in self.hidden:
+                total = _number((self.run.rows_meta.grand_total or {}).get(column.member_id))
+                self._add(_TOTAL, "total", total, column.unit, column.name, period=column.period, side=column.side)
+            return
+        if not (many or of_share):
+            return
         if of_share and share.share_scope == "filtered":      # the engine's total of the complete result
             total = _number((self.run.rows_meta.grand_total or {}).get(column.member_id))
         unfiltered = of_share and share.share_scope == "unfiltered"   # a sum of the rows is not the denominator
         if column.key in self.hidden and not of_share:
+            return
+        if total is None and many and share is None and column.key not in self.hidden:    # LEV-29: the engine's total
+            total = _number((self.run.rows_meta.grand_total or {}).get(column.member_id))
+        if total is None and self.total_asked:                  # rules 4 and 5: no total, also not for the writer
             return
         if total is None and many and not self.cut and not unfiltered and column.key not in self.hidden:
             total = sum((p.value for p in points), Decimal(0))

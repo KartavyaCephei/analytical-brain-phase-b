@@ -1,90 +1,97 @@
 /** New and edit of one watch rule (DSH-8). The limit is typed in the unit of the measure (DSH-9). */
 import { useState } from "react";
+import type { Rule, RuleBody, RuleOptions } from "../../../api/later";
 
-/** No server type yet, step 16: a rule and the options of GET /watch-rules. */
-export type Rule = {
-  rule_id: string;
-  area: string;
-  measure: string;
-  measure_label: string;
-  scope_value?: string | null;
-  scope_label: string;
-  above: boolean;
-  limit: number;
-  limit_text: string;
-  unit_label: string;
-  enabled: boolean;
-};
-export type RuleOptions = {
-  measures: { area: string; measure: string; label: string; unit_label: string }[];
-  scope_label: string;
-  scopes: { value: string; label: string }[];
-};
-/** The body of POST and PUT /watch-rules; `rule_id` only for a rule that exists. */
-export type RuleBody = {
-  rule_id?: string;
-  area: string;
-  measure: string;
-  scope_value: string | null;
-  above: boolean;
-  limit: number;
-  enabled: boolean;
+/** A rule that the user may still see. */
+export type SeenRule = Rule & { area: string; measure: string; limit: number };
+
+type Props = {
+  rule?: SeenRule | undefined;
+  options: RuleOptions;
+  busy: boolean;
+  save: (body: RuleBody) => void;
+  remove: (rule: SeenRule) => void;
 };
 
-type Props = { rule?: Rule | undefined; options: RuleOptions; save: (body: RuleBody) => void; remove: (ruleId: string) => void };
+const keyOf = (m: { area: string; measure: string }) => m.area + "/" + m.measure;
 
-export function RuleForm({ rule, options, save, remove }: Props) {
-  const found = options.measures.findIndex((m) => m.area === rule?.area && m.measure === rule.measure);
-  const [measure, setMeasure] = useState(rule ? found : 0) // -1: the measure of the rule is no longer offered;
-  const [scope, setScope] = useState(rule?.scope_value ?? "");
+export function RuleForm({ rule, options, busy, save, remove }: Props) {
+  // "": the measure of the rule is no longer offered.
+  const [key, setKey] = useState(() => {
+    const first = rule ? options.measures.find((m) => keyOf(m) === keyOf(rule)) : options.measures[0];
+    return first ? keyOf(first) : "";
+  });
+  const chosen = options.measures.find((m) => keyOf(m) === key);
+  const area = options.areas.find((a) => a.area === chosen?.area);
+  // A value belongs to one area.
+  const [scope, setScope] = useState({ area: rule?.area ?? chosen?.area, value: rule?.scope_value ?? "" });
+  const value = scope.area === chosen?.area ? scope.value : "";
   const [above, setAbove] = useState(rule?.above ?? false);
   const [limit, setLimit] = useState(rule ? String(rule.limit) : "");
-  const chosen = options.measures[measure];
+  const [wrong, setWrong] = useState(false);
+  // The stored value stays in the list when the server no longer offers it.
+  const gone =
+    rule?.scope_value && rule.area === chosen?.area && !area?.scopes.some((s) => s.value === rule.scope_value)
+      ? rule.scope_value
+      : null;
   return (
     <form
+      noValidate
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (!chosen) return;
+        const number = Number(limit);
+        if (limit.trim() === "" || !Number.isFinite(number)) {
+          setWrong(true);
+          return;
+        }
+        setWrong(false);
         save({
-          ...(rule ? { rule_id: rule.rule_id } : {}),
           area: chosen.area,
           measure: chosen.measure,
-          scope_value: scope || null,
+          scope_value: value || null,
           above,
-          limit: Number(limit),
+          limit: number,
           enabled: rule?.enabled ?? true,
         });
       }}
     >
       <select
         aria-label="Measure"
-        value={measure}
+        value={key}
         onChange={(e) => {
-          setMeasure(Number(e.target.value));
+          const next = options.measures.find((m) => keyOf(m) === e.target.value);
+          setKey(e.target.value);
+          if (next && next.area !== scope.area) setScope({ area: next.area, value: "" });
+          // The old limit is in the unit of the old measure.
+          if (rule) setLimit("");
         }}
       >
-        {measure < 0 && <option value={-1}>Choose a measure</option>}
-        {options.measures.map((m, i) => (
-          <option key={m.area + "/" + m.measure} value={i}>
+        {!chosen && <option value="">Choose a measure</option>}
+        {options.measures.map((m) => (
+          <option key={keyOf(m)} value={keyOf(m)}>
             {m.label}
           </option>
         ))}
       </select>
-      <select
-        aria-label={options.scope_label}
-        value={scope}
-        onChange={(e) => {
-          setScope(e.target.value);
-        }}
-      >
-        <option value="">All</option>
-        {options.scopes.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+      {(area?.scope_label ?? gone) && (
+        <select
+          aria-label={area?.scope_label ?? "Value"}
+          value={value}
+          onChange={(e) => {
+            setScope({ area: chosen?.area, value: e.target.value });
+          }}
+        >
+          <option value="">All</option>
+          {gone && <option value={gone}>{rule?.scope_label ?? "Not available"}</option>}
+          {area?.scopes.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      )}
       <select
         aria-label="Direction"
         value={above ? "above" : "below"}
@@ -101,6 +108,7 @@ export function RuleForm({ rule, options, save, remove }: Props) {
           type="number"
           step="any"
           required
+          aria-invalid={wrong}
           className="field mt-2"
           value={limit}
           onChange={(e) => {
@@ -108,16 +116,22 @@ export function RuleForm({ rule, options, save, remove }: Props) {
           }}
         />
       </label>
+      {wrong && (
+        <p role="alert" className="sub">
+          Type a number for the threshold.
+        </p>
+      )}
       <div className="split">
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={busy || !chosen}>
           Save rule
         </button>
         {rule && (
           <button
             type="button"
             className="link"
+            disabled={busy}
             onClick={() => {
-              remove(rule.rule_id);
+              remove(rule);
             }}
           >
             Delete rule

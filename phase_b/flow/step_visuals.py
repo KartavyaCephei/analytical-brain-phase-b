@@ -23,7 +23,8 @@ from phase_b.flow.b10_shape import TIME_KEY, baseline_col
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
-from phase_b.flow.visuals import NEW_KINDS, build_card_visuals, by_category, format_label, splits_of, unit_of
+from phase_b.flow.visuals import (NEW_KINDS, build_card_visuals, by_category, format_label, is_total_card, splits_of,
+                                   unit_of)
 from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.engine.hidden import Hidden, shown
 from phase_b.index import policy
@@ -175,6 +176,9 @@ class _Values:
         cols = self._keep([col])
         value = None
         for sr in self._runs(spec.run_ids):
+            if is_total_card(spec) and sr.run.rows_meta is not None and sr.run.shape != "scalar":     # LEV-29: the total of the engine, never a row
+                value = (sr.run.rows_meta.grand_total or {}).get(col)
+                break
             if sr.rows and col in sr.rows[0]:
                 value = sr.rows[0][col]
                 break

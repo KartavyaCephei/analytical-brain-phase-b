@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useAuth } from "../../../state/auth";
 import { api, ApiError, type Schemas, type StreamLine } from "../../../api/client";
 
 /** The conversations opened in this page, in memory only (UI-7). Old ones come from the server (step 14). */
@@ -28,18 +29,26 @@ type Info = { saved: boolean; older?: number | null };
 
 export const useChats = create<{ chats: Chats; info: Record<string, Info> }>()(() => ({ chats: {}, info: {} }));
 
+/** Another user: nothing of the first one stays. */
+useAuth.subscribe((now, before) => {
+  if (now.session !== before.session) useChats.setState({ chats: {}, info: {} });
+});
+
 function change(id: string, edit: (turns: ChatTurn[]) => ChatTurn[]) {
   useChats.setState(({ chats }) => ({ chats: { ...chats, [id]: edit(chats[id] ?? []) } }));
 }
+/** Never makes a chat: it may have been cleared in the meantime. */
 function patch(id: string, key: string, part: Partial<ChatTurn>) {
-  change(id, (turns) => turns.map((t) => (t.key === key ? { ...t, ...part } : t)));
+  if (useChats.getState().chats[id]) change(id, (turns) => turns.map((t) => (t.key === key ? { ...t, ...part } : t)));
 }
 
 async function send(id: string, turn: ChatTurn) {
   const lines: StreamLine[] = [];
   const show = (line: StreamLine) => {
     lines.push(line);
-    patch(id, turn.key, { lines: [...lines] });
+    // The server adds this text to the first line with step 11; before that there is no date.
+    const askedAt = (line as { asked_at_text?: string | null }).asked_at_text;
+    patch(id, turn.key, { lines: [...lines], ...(askedAt ? { askedAt } : {}) });
   };
   try {
     const response = await (turn.clarify ? api.clarify(turn.clarify, show) : api.ask({ question: turn.question, session_id: id }, show));

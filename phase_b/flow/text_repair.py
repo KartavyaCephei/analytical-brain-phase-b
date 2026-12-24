@@ -60,9 +60,9 @@ def _ordinal(n: int) -> str:
     return f"{n}{last}"
 
 
-def number_text(fact: Fact, locale: LocaleConfig) -> str:
+def number_text(fact: Fact, locale: LocaleConfig, *, full: bool = False) -> str:
     """The one way a fact is written, for the prompt and for a marker, in the tenant's locale. A change is written as its
-    size: the words around it say "up" or "down"."""
+    size: the words around it say "up" or "down". `full`: never a scale ("95,250", not "95.25 K")."""
     value, unit = fact.value, fact.unit
     if fact.kind == "rank":
         return _ordinal(int(value))
@@ -71,7 +71,7 @@ def number_text(fact: Fact, locale: LocaleConfig) -> str:
     scale = ""
     if unit in ("pct", "pp"):
         value *= 100
-    elif abs(value) >= LIMITS.compact_numbers_from and fact.kind != "row_count":
+    elif abs(value) >= LIMITS.compact_numbers_from and fact.kind != "row_count" and not full:
         size, scale = max(((Decimal(str(s)), f" {name}") for s, name in locale.compact_scales if abs(value) >= s),
                           default=(Decimal(1), ""))
         value /= size

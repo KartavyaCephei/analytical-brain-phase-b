@@ -205,7 +205,9 @@ def test_rls_policies_complete(admin_conn):
         assert owner == "phase_b_owner", t
         pols = admin_conn.execute(
             "SELECT cmd, roles, qual, with_check FROM pg_policies "
-            "WHERE schemaname = 'phase_b' AND tablename = %s", (t,)
+            # step 11: one more policy that only NARROWS the delete of a verdict to the own row
+            "WHERE NOT (tablename = 'verdicts' AND policyname = 'own_delete' AND permissive = 'RESTRICTIVE') "
+            "AND schemaname = 'phase_b' AND tablename = %s", (t,)
         ).fetchall()
         assert len(pols) == 1, t
         cmd, roles, qual, with_check = pols[0]

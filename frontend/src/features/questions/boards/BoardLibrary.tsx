@@ -1,24 +1,24 @@
 /** Step 16, the list of dashboards. Presentational: saving is done by the callbacks. */
-import { useState } from "react";
-import { ArrowUpRight, Pin, Plus } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Pin, Plus, Trash2 } from "lucide-react";
+import { errorText } from "../../../api/errors";
+import type { BoardSummary } from "../../../api/later";
+import { Alert } from "../../../components/Alert";
 import { Dialog } from "../shell/Dialog";
 import { Drawn, type BlockResult } from "./BlockBody";
+import { DeleteDialog } from "./DeleteDialog";
 
-/** No server type yet, step 16: one entry of GET /boards. */
-export type BoardSummary = {
-  board_id: string;
-  title: string;
-  block_count: number;
-  edited_text: string;
-  pinned: boolean;
-  start_page: boolean;
-  preview: { view_id: string; title: string }[];
-};
+export type { BoardSummary };
 type Props = {
   boards?: BoardSummary[] | null | undefined;
   /** The runs of the preview blocks, by view_id. A block without one shows its title only. */
   results?: Record<string, BlockResult>;
-  create: (title: string) => void;
+  /** The chart of a preview block that runs by itself; instead of `results`. */
+  preview?: ((viewId: string) => ReactNode) | undefined;
+  /** A promise that fails keeps the dialog open and shows why. */
+  create: (title: string) => unknown;
+  /** Only when it is given, a dashboard has a delete button. */
+  remove?: ((boardId: string) => unknown) | undefined;
   open: (boardId: string) => void;
   edit: (boardId: string) => void;
   pin: (boardId: string, pinned: boolean) => void;
@@ -26,8 +26,27 @@ type Props = {
 
 const blocks = (n: number) => String(n) + (n === 1 ? " block" : " blocks");
 
-export function BoardLibrary({ boards, results, create, open, edit, pin }: Props) {
+export function BoardLibrary({ boards, results, preview, create, open, edit, pin, remove }: Props) {
   const [name, setName] = useState<string | null>(null);
+  const [doomed, setDoomed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const sending = useRef(false);
+  const send = async (title: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await create(title);
+      setName(null);
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
   const sorted = [...(boards ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned));
   return (
     <div className="min-w-0">
@@ -37,6 +56,7 @@ export function BoardLibrary({ boards, results, create, open, edit, pin }: Props
           type="button"
           className="primary"
           onClick={() => {
+            setFailure(null);
             setName("");
           }}
         >
@@ -107,6 +127,19 @@ export function BoardLibrary({ boards, results, create, open, edit, pin }: Props
                 >
                   Edit layout
                 </button>
+                {remove && (
+                  <button
+                    type="button"
+                    className="icon"
+                    title="Delete dashboard"
+                    aria-label={"Delete dashboard: " + b.title}
+                    onClick={() => {
+                      setDoomed(b.board_id);
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
             <button
@@ -123,7 +156,7 @@ export function BoardLibrary({ boards, results, create, open, edit, pin }: Props
                 return (
                   <span key={t.view_id} className="pointer-events-none block min-w-0 rounded-lg border border-border bg-surface p-2">
                     <span className="cap block text-left wrap-anywhere">{t.title}</span>
-                    {visual && <Drawn visual={visual} small />}
+                    {preview ? preview(t.view_id) : visual && <Drawn visual={visual} small />}
                   </span>
                 );
               })}
@@ -143,8 +176,7 @@ export function BoardLibrary({ boards, results, create, open, edit, pin }: Props
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              create(name.trim());
-              setName(null);
+              void send(name.trim());
             }}
           >
             <input
@@ -157,11 +189,20 @@ export function BoardLibrary({ boards, results, create, open, edit, pin }: Props
                 setName(e.target.value);
               }}
             />
-            <button type="submit" className="primary" disabled={!name.trim()}>
+            {failure && <Alert tone="err" role="alert" title={failure} />}
+            <button type="submit" className="primary" disabled={busy || !name.trim()}>
               Create dashboard
             </button>
           </form>
         </Dialog>
+      )}
+      {doomed !== null && remove && (
+        <DeleteDialog
+          remove={() => remove(doomed)}
+          close={() => {
+            setDoomed(null);
+          }}
+        />
       )}
     </div>
   );

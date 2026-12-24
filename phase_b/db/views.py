@@ -41,3 +41,17 @@ def read(store_connect: Callable, ctx, view_id: str) -> SavedView | None:
                            "WHERE tenant_id = %s AND user_id = %s AND view_id = %s",
                            (ctx.tenant_id, ctx.user.user_id, view_id)).fetchone()
     return None if row is None else SavedView(*row)
+
+
+def titles(store_connect: Callable, ctx, view_ids: list[str]) -> list[tuple[str, str, dict]]:
+    """(view id, stored title, plan) of the views of this user."""
+    with closing(store_connect()) as conn, user_scope(conn, ctx.tenant_id, ctx.user.user_id):
+        return conn.execute("SELECT view_id, title, plan FROM phase_b.saved_views "
+                            "WHERE tenant_id = %s AND user_id = %s AND view_id = ANY(%s)",
+                            (ctx.tenant_id, ctx.user.user_id, view_ids)).fetchall()
+
+
+def delete(conn, ctx, view_ids: list[str]) -> None:
+    """Runs in the transaction of the caller (db/boards.py), which has the tenant and the user set."""
+    conn.execute("DELETE FROM phase_b.saved_views WHERE tenant_id = %s AND user_id = %s AND view_id = ANY(%s)",
+                 (ctx.tenant_id, ctx.user.user_id, view_ids))

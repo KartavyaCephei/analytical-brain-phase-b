@@ -9,6 +9,7 @@ const SENTENCES: Record<string, string> = {
   not_found: "This was not found.",
   conflict: "This was changed in another window. Load the page again.",
   invalid_request: "The server did not accept this request.",
+  not_pinnable: "This result cannot be pinned.",
   limit_reached: "The limit is reached.",
   server_misconfigured: "The service is not set up correctly. Tell your administrator.",
   no_published_model: "There is no published data model yet. Tell your administrator.",

@@ -6,15 +6,18 @@ gives each request its own `StreamProgress(listen=True)`. `emit` never blocks an
 lines wait, and after `close` (the browser left) nothing is kept. Nothing of an event is logged (PRG-3).
 
 flow/turn.py calls `emit(turn_id, event)`; `event["type"]` is the line type:
-    accepted turn_id, conversation_id | interpreted card, ctx, irs | records card, ctx, visuals
+    accepted turn_id, conversation_id, ctx (None: refused), now | interpreted card, ctx, irs | records card, ctx, visuals
     chart card, visual | checking card | checked card, passed"""
 from __future__ import annotations
 
 import logging
 from collections import deque
+from zoneinfo import ZoneInfo
 
 from phase_b.contracts import ui
+from phase_b.flow import b6_resolve, fmt
 from phase_b.flow.evidence import Names, filters_of, time_words
+from phase_b.index import policy
 
 log = logging.getLogger("phase_b.progress")
 MAX_LINES = 200
@@ -42,11 +45,20 @@ def _records(visuals) -> list[ui.RecordRow]:
     return []
 
 
+def _asked_at(ctx, now) -> str | None:
+    if ctx is None or now is None:
+        return None
+    tenant = policy.get_model(ctx.manifest).tenant
+    zone = ZoneInfo(b6_resolve.effective_timezone(None, ctx.user.timezone, tenant.calendar.timezone))
+    return fmt.local_moment(now, zone, tenant.locale)
+
+
 def line_of(event: dict):
     """The contract line of an event; None when the phase has no content (PRG-8)."""
     kind = event["type"]
     if kind == "accepted":
-        return ui.AcceptedLine(turn_id=event["turn_id"], conversation_id=event["conversation_id"])
+        return ui.AcceptedLine(turn_id=event["turn_id"], conversation_id=event["conversation_id"],
+                               asked_at_text=_asked_at(event.get("ctx"), event.get("now")))
     if kind == "interpreted":
         chips = _chips(event["ctx"], event["irs"])
         return ui.InterpretedLine(card=event["card"], chips=chips) if chips else None

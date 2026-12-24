@@ -3,19 +3,23 @@ The caller passes the tenant and user from the verified token (B0)."""
 from __future__ import annotations
 
 from phase_b.db import connect
+from phase_b.db.user_scope import user_scope
 from phase_b.index.scope import scoped
 
-VERDICTS = ("correct", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
+CLEAR = "clear"                     # not a stored verdict: it deletes the user's own row
+VERDICTS = ("correct", "wrong", "wrong_member", "wrong_time", "wrong_number", "should_clarify",
             "policy_leak", "not_covered_ok", "not_covered_wrong")
 
 
 class VerdictRefused(Exception):
-    """The card already has a verdict from another user."""
+    """The card already has a verdict from another user or turn."""
 
 
 def record(conn, tenant_id: str, user_id: str, turn_id: str, verdict_target_id: str,
            verdict: str, note: str | None = None) -> None:
-    """Set the verdict of ONE card (a later call replaces it). Other cards are never touched."""
+    """Set the verdict of ONE card (a later call replaces it) or clear it. Other cards are never touched."""
+    if verdict == CLEAR:
+        return _clear(conn, tenant_id, user_id, turn_id, verdict_target_id)
     if verdict not in VERDICTS:
         raise ValueError(f"unknown verdict: {verdict!r}")
     with scoped(conn, tenant_id):
@@ -28,6 +32,17 @@ def record(conn, tenant_id: str, user_id: str, turn_id: str, verdict_target_id: 
             (tenant_id, verdict_target_id, turn_id, user_id, verdict, note))
         if cur.rowcount != 1:
             raise VerdictRefused("this card already has a verdict from another user or turn")
+
+
+def _clear(conn, tenant_id: str, user_id: str, turn_id: str, verdict_target_id: str) -> None:
+    """Delete the user's own row. No row at all: nothing changes. The database keeps the row of another user too."""
+    with user_scope(conn, tenant_id, user_id):
+        gone = conn.execute("DELETE FROM phase_b.verdicts WHERE tenant_id = %s AND verdict_target_id = %s "
+                            "AND user_id = %s AND turn_id = %s",
+                            (tenant_id, verdict_target_id, user_id, turn_id)).rowcount
+        if not gone and conn.execute("SELECT 1 FROM phase_b.verdicts WHERE tenant_id = %s AND verdict_target_id = %s",
+                                     (tenant_id, verdict_target_id)).fetchone():
+            raise VerdictRefused("this card has a verdict from another user or turn")
 
 
 def get(conn, tenant_id: str, verdict_target_id: str) -> str | None:
