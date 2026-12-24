@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Bell, FileText, Grid2X2, Layers, PanelLeft, Plus, SquarePen, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Bell, FileText, Grid2X2, Layers, LayoutDashboard, PanelLeft, Plus, SquarePen, type LucideIcon } from "lucide-react";
 import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { useTheme } from "../../../styles/theme";
@@ -14,6 +14,9 @@ import { HistoryPage } from "../history/HistoryPage";
 import { HistoryRail } from "../history/HistoryRail";
 import { SaveButton } from "../history/SaveButton";
 import { StoredChat } from "../history/StoredChat";
+import { BoardScreen } from "../boards/BoardScreen";
+import { BoardsPage } from "../boards/BoardsPage";
+import { StartPage } from "../boards/StartPage";
 import { WatchPage } from "../watch/WatchPage";
 import { Dialog } from "./Dialog";
 import { Seg } from "./controls";
@@ -73,7 +76,7 @@ function PageLink({ name, icon: Icon, here, to }: { name: string; icon: LucideIc
       type="button"
       title={name}
       aria-current={here ? "page" : undefined}
-      className={"row rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-subtle " + (here ? "bg-brand-soft text-brand" : "text-muted")}
+      className={"row rounded-lg px-3 py-2 max-sm:px-2 text-[13px] font-medium hover:bg-subtle " + (here ? "bg-brand-soft text-brand" : "text-muted")}
       onClick={() => { go(to); }}
     >
       <Icon size={15} aria-hidden="true" />
@@ -92,6 +95,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
   const inChat = page === "chat" && chat !== undefined;
   const inHistory = features.history && page === "history";
   const inWatch = features.watch && page === "watch";
+  const inBoards = features.boards && (page === "boards" || (page === "board" && id !== ""));
   const old = features.history && page === "chat" && chat === undefined && id !== "";
   const rail = useConversations({ q: "", saved: false });
   useListsFollowAnswers();
@@ -121,10 +125,11 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-4 py-3 lg:px-8">
           <button type="button" className="row text-xl font-semibold tracking-tight" onClick={() => { go("ask"); }}>
             <Layers className="text-brand" size={24} aria-hidden="true" />
-            Cephei
+            <span className="max-sm:sr-only">Cephei</span>
           </button>
           <nav aria-label="Pages" className="flex gap-1 md:ml-5">
-            <PageLink name="Ask" icon={SquarePen} here={!inPreview && !inWatch} to="ask" />
+            <PageLink name="Ask" icon={SquarePen} here={!inPreview && !inWatch && !inBoards} to="ask" />
+            {features.boards && <PageLink name="Dashboards" icon={LayoutDashboard} here={inBoards} to="boards" />}
             {features.watch && <PageLink name="Watchlist" icon={Bell} here={inWatch} to="watch" />}
           </nav>
           {me.onboarding_url && /^https?:\/\//.test(me.onboarding_url) && (
@@ -143,7 +148,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
               </button>
             )}
             {/* The Ask page shows it under the box. */}
-            {(inChat || inPreview) && <p className="sub">{me.data_as_of_text}</p>}
+            {(inChat || inPreview || inBoards) && <p className="sub">{me.data_as_of_text}</p>}
           </div>
           <div className="wrap ml-auto">
             {preview && (
@@ -181,6 +186,8 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             <HistoryPage />
           ) : inWatch ? (
             <WatchPage />
+          ) : inBoards ? (
+            page === "board" ? <BoardScreen id={id} /> : <BoardsPage />
           ) : (
             <div className={features.history ? "mx-auto grid max-w-[1240px] grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)] lg:gap-10" : ""}>
               {features.history && (
@@ -195,7 +202,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
                 </div>
               )}
               <div className="min-w-0">
-                {inChat ? <Transcript key={id} id={id} turns={chat} /> : old ? <StoredChat key={id} id={id} /> : <AskPage me={me} />}
+                {inChat ? <Transcript key={id} id={id} turns={chat} /> : old ? <StoredChat key={id} id={id} /> : <StartPage><AskPage me={me} /></StartPage>}
               </div>
             </div>
           )}

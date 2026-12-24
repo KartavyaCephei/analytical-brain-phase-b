@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { useChats } from "../features/questions/ask/chats";
+import { forgetBoards } from "../mocks/boards";
 import { forgetConversations } from "../mocks/conversations";
 import { server } from "../mocks/server";
 import { forgetWatch } from "../mocks/watch";
@@ -44,6 +45,7 @@ afterEach(() => {
   useChats.setState({ chats: {}, info: {} });
   forgetConversations();
   forgetWatch();
+  forgetBoards();
   history.replaceState(null, "", location.pathname);
   localStorage.clear();
 });

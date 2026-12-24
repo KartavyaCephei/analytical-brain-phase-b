@@ -2,8 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { block, focusBlock, rankingBlock } from "../../../mocks/home";
-import { rowsData, table } from "../../../mocks/make";
-import { BlockBody, SlotBlock } from "./BlockBody";
+import { bars, rowsData, table } from "../../../mocks/make";
+import { BlockBody, Drawn, SlotBlock } from "./BlockBody";
 
 describe("BlockResult (6.1)", () => {
   it.each(["empty", "unavailable", "no_access", "error"] as const)("shows the message of the server for %s", (status) => {
@@ -56,4 +56,14 @@ describe("BlockResult (6.1)", () => {
     for (const text of ["Previous period: 10", "Fixed dates", "Filter not used here: Kind", "As of today.", "Old data.", "A warning.", "A note.", "A period"])
       expect(screen.getByText(text)).toBeVisible();
   });
+});
+
+it("a small chart has the first four bars and no button; other kinds have no small form", () => {
+  const rows = Array.from({ length: 14 }, (_, i): [string, number] => ["Part " + String(i + 1), i]);
+  const many = bars("Parts", rows);
+  const { rerender } = render(<Drawn visual={many} small />);
+  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(<Drawn visual={{ ...many, kind: "donut" }} small />);
+  expect(document.body).toHaveTextContent(/^$/);
 });

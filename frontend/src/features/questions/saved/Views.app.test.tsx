@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kpi, card, bars, reply, rowsData, table, type Card } from "../../../mocks/make";
 import { server } from "../../../mocks/server";
 import { renderApp } from "../../../test/render";
@@ -11,8 +11,11 @@ import { features } from "../shell/features";
 import { ExtraBlocks } from "./ExtraBlocks";
 import { SortedTable } from "./SortedTable";
 
-const views = features.views;
+const { views, boards } = features;
+// The pin alone; with dashboards it also opens a dialog (BoardsRoute.app.test.tsx).
+beforeEach(() => { features.boards = false; });
 afterEach(() => {
+  features.boards = boards;
   vi.restoreAllMocks();
   features.views = views;
 });

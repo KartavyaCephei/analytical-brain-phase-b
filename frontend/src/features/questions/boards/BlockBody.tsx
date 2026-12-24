@@ -4,6 +4,7 @@ import { Alert } from "../../../components/Alert";
 import { AnswerTable } from "../answer/AnswerTable";
 import { ToneText } from "../answer/tone";
 import { cellText, type Kind, type Visual } from "../charts/data";
+import { Bars } from "../charts/Bars";
 import { Line } from "../charts/Line";
 import { registry } from "../charts/registry";
 import { Block } from "../saved/Block";
@@ -16,12 +17,12 @@ export function CellValue({ cell }: { cell: Schemas["Cell"] }) {
   return <ToneText tone={cell.tone}>{cell.text}</ToneText>;
 }
 
-/** The chart of a visual of the server. `small` is the line without axes. */
+/** The chart of a visual of the server. `small` is for a preview: a line without axes or the first bars; other kinds have none. */
 export function Drawn({ visual, small = false }: { visual: Visual; small?: boolean }) {
   const { data, kind } = visual;
   if (!data) return null;
   if (kind === "kpi_card") return <div className="num wrap-anywhere">{cellText(data, 0, 0)}</div>;
-  if (small && kind === "line") return <Line visual={visual} data={data} small />;
+  if (small) return kind === "line" ? <Line visual={visual} data={data} small /> : kind.startsWith("bar_") ? <Bars visual={visual} data={data} small /> : null;
   const { Component } = registry[kind];
   return <Component visual={visual} data={data} />;
 }
@@ -91,7 +92,7 @@ export function BlockBody({ result, chartKind, retry, ask }: Props) {
         </div>
       )}
       {previous && <p className="sub">Previous period: {previous.text}</p>}
-      {trend && <Drawn visual={trend} small />}
+      {trend && <Drawn visual={trend} small={trend.kind === "line"} />}
       {shown && <Drawn visual={shown} />}
       {table?.data && (
         <AnswerTable
