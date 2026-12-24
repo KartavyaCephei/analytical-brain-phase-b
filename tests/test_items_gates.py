@@ -22,7 +22,7 @@ from tests.fixtures import world4b_validate as w
 DATE_CODE = "declared_date_not_supported"
 RULE_CODE = "rule_not_used"            # step 10 is built: a rule that the question names must be in the plan (RUL-24)
 VALUE_CODE = "value_meaning_not_supported"
-BENCH_CODE = "benchmark_not_supported"
+BENCH_CODE = "benchmark_not_used"      # step 9 is built: a benchmark that the question names must be in the plan (BEN-8)
 GATE_CODES = (DATE_CODE, RULE_CODE, VALUE_CODE, BENCH_CODE)
 ROLE_X = "role_items"
 MONTH = TimeRange(kind="relative", unit="month", n=1, anchor="completed")
@@ -343,10 +343,10 @@ def test_a_locked_default_filter_is_not_a_use(name):
 # ================================================================ GAT-4: typed benchmarks
 @pytest.mark.parametrize("question", ["compare with the annual plan figure", "is it over the Figure of the annual Plan"])
 def test_a_question_that_names_a_benchmark_is_refused(name, question):
-    """GAT-4."""
+    """BEN-8: the plan has no benchmark. The same word check as GAT-4. The text names nothing."""
     r = _validate(_bench_doc(name), name, _card(name, question), question)
     _refused(r, BENCH_CODE)
-    assert "annual plan figure" in r.detail.casefold()
+    assert r.notice == cap.USER_TEXTS[BENCH_CODE] and "annual plan figure" not in r.notice.casefold()
 
 
 @pytest.mark.parametrize("question, other_measure", [
@@ -394,9 +394,10 @@ def test_a_model_without_declarations_runs_as_before(name):
 
 
 def test_every_declaration_that_is_not_built_refuses(name):
-    """GEN-5 GEN-3."""
+    """GEN-5 GEN-3 BEN-47."""
     codes = {c for c in cap.DECLARATIONS.values() if c is not None}
-    built = {DATE_CODE, RULE_CODE}      # SRP-49, RUL-39
+    assert cap.DECLARATIONS["measure.benchmarks"] is None
+    built = {DATE_CODE, RULE_CODE, BENCH_CODE}      # SRP-49, RUL-39, BEN-47
     assert set(GATE_CODES) - built <= codes <= set(GATES) - built
     for code in codes:
         build, card, question = GATES[code]
@@ -426,7 +427,7 @@ def test_the_policy_answer_comes_first(name, code, audit):
     (BENCH_CODE, lambda n: w.W[n].measure_2, ("annual plan figure", "measure_b", "measure_e")),
 ], ids=["date", "rule", "benchmark"])
 def test_a_refusal_never_names_what_the_user_may_not_see(name, code, hidden, secrets):
-    """GEN-6."""
+    """GEN-6. Benchmark: BEN-8 BEN-10 BEN-33, a hidden one gives no refusal, as if the model had none."""
     build, card, _ = GATES[code]
     doc = build(name)
     question = "customers that are active" if code == RULE_CODE else GATES[code][2]
@@ -435,6 +436,11 @@ def test_a_refusal_never_names_what_the_user_may_not_see(name, code, hidden, sec
     if code == DATE_CODE:
         _add_date(plain, name)
     assert _validate(plain, name, card(name), question, _blocking(plain, hidden(name))).status == "ok"
+    if code == BENCH_CODE:         # BEN-8 BEN-33: the same result as without the benchmark, so no name in it
+        r = _validate(doc, name, card(name), question, role)
+        assert r == _validate(plain, name, card(name), question, _blocking(plain, hidden(name)))
+        assert not any(s in repr(r).casefold() for s in secrets), r
+        return
     if code == DATE_CODE:          # SRP-47: the refusal is made by dates.split, shown after the check of B7
         assert _validate(doc, name, card(name), question, role).status == "ok"
         r = b7._gate_result(_split(doc, name, card(name), role))
@@ -489,10 +495,10 @@ def _pipeline(monkeypatch, doc: dict, name: str, question: str, span: str, measu
 
 @pytest.mark.parametrize("build, question, text", [
     (_rule_doc, "active customers by region", "active customers"),
-    (_bench_doc, "annual plan figure by region", "annual plan figure"),
+    (_bench_doc, "annual plan figure by region", "benchmark"),
 ], ids=["GAT-2", "GAT-4"])
 def test_a_clarify_card_is_refused_before_it_is_asked(name, monkeypatch, build, question, text):
-    """GAT-2 GAT-4: the planner left the words out of the part of the card; no clarify state is written."""
+    """GAT-2 BEN-8: the planner left the words out of the part of the card; no clarify state is written."""
     x = w.W[name]
     card, written = _pipeline(monkeypatch, build(name), name, question, "by region", [x.measure, x.measure_2])
     assert card.status == "not_covered" and text in card.narrative_notice.casefold()
@@ -513,7 +519,7 @@ def test_a_clarify_card_that_no_gate_hits_is_asked(name, monkeypatch, question, 
 
 
 def test_the_base_plan_of_a_clarify_card_is_used_too(name):
-    """GAT-4: the measure of the paused plan, not named by an option."""
+    """BEN-8: the measure of the paused plan, not named by an option."""
     x = w.W[name]
     sq = w.card(route="clarify", clarify_question="Which one?",
                 clarify_options=[ClarifyOption(label="split", ir_patch={"dimensions": [x.dim]})])

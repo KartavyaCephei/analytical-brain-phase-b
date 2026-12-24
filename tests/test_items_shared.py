@@ -30,7 +30,6 @@ from tests.test_items_gates import _bench_doc, _blocking, _card, _entity, _ir, _
 from tests.test_v1_b4_lookup_units import _dummy_ctx
 from tests.test_v1_engine import FakeProcess
 
-BENCH_CODE = "benchmark_not_supported"
 ACTIVE = [RuleUse(name="active customers")]
 MD, EK, STOCK = "flows_b.measure_d", "flows_b.entity_key", "snap_b.measure_h"
 YEAR = TimeRange(kind="absolute", start=date(2024, 1, 1), end=date(2025, 1, 1))
@@ -106,11 +105,13 @@ def test_the_new_fields_hold_names_only():
     {"op": "set_benchmark", "benchmark": BenchmarkUse(asked="target")},
 ], ids=lambda f: f["op"])
 def test_the_new_follow_up_edits(fields):
-    """SHR-3. The edits load. A rule can be set (SHR-7); a rule that is not there cannot be removed; the edit of a
-    benchmark is refused until it is built."""
+    """SHR-3 SHR-7. The edits load. A rule and a benchmark can be set; a rule that is not there cannot be removed."""
     edit = FollowUpEdit(**fields)
     if edit.op == "set_rule":
         assert followup.apply_edits(IRv1(view="view_b", measures=[MD]), [edit]).rules == [edit.rule]
+        return
+    if edit.op == "set_benchmark":
+        assert followup.apply_edits(IRv1(view="view_b", measures=[MD]), [edit]).benchmark == edit.benchmark
         return
     with pytest.raises(followup.EditRefused):
         followup.apply_edits(IRv1(view="view_b", measures=[MD]), [edit])
@@ -139,21 +140,26 @@ def test_the_rows_of_the_table():
 
 
 @pytest.mark.parametrize("part, code", [
-    (dict(rules=ACTIVE), "deferred_feature"), (dict(benchmark=BenchmarkUse()), BENCH_CODE),
+    (dict(rules=ACTIVE), "deferred_feature"), (dict(benchmark=BenchmarkUse()), "benchmark_with_other_parts"),
     (dict(rules=ACTIVE * 2), "rule_only_one"),
 ], ids=["rule", "benchmark", "two_rules"])
 def test_the_engine_never_drops_a_rule_or_a_benchmark(part, code):
-    """SHR-2: also without B7, no query is sent and no number is given."""
+    """SHR-2 BEN-9: also without B7, a rule that is refused and a benchmark across compared plans send no
+    query. One plan with a benchmark runs its number (the flow makes the comparison): the query of the plan without it."""
     from phase_b.engine.crossview import run_crossview
     engine = CubeEngine(FakeProcess(), lambda: None)
     engine.register("t1", 1, doc("beta"))
     ir = IRv1(view="view_b", measures=[MD], time=YEAR, **part)
-    res = asyncio.run(engine.run(ir, user("t1", "role_b2"), ctx("t1")))
-    assert (res.status, res.error_code, res.rows) == ("not_covered", code, [])
+    if "benchmark" in part:
+        plain = IRv1(view="view_b", measures=[MD], time=YEAR)
+        assert _query_sent(ir, "postgres") == _query_sent(plain, "postgres")
+    else:
+        res = asyncio.run(engine.run(ir, user("t1", "role_b2"), ctx("t1")))
+        assert (res.status, res.error_code, res.rows) == ("not_covered", code, [])
     both = asyncio.run(run_crossview(engine, [ir, ir], CrossFactCombine(side_indices=[0, 1]), user("t1", "role_b2"),
                                      ctx("t1"), card=True))
     assert (both.status, both.statements) == ("not_covered", 0)
-    assert both.error_code == ("benchmark_with_other_parts" if "benchmark" in part else code)
+    assert both.error_code == code
     assert engine.client.requests == []
 
 
@@ -208,15 +214,22 @@ def test_an_unknown_and_a_hidden_rule_give_the_same_answer(name):
     assert (unknown.code, unknown.notice) == ("deferred_feature", "This question is not supported yet.")
 
 
-def test_a_plan_with_a_benchmark_is_refused_without_a_name(name):
-    """SHR-2 SHR-5: a visible, a hidden and an unknown benchmark give one text."""
+def test_a_plan_with_a_benchmark_is_not_refused_without_a_usable_one(name):
+    """SHR-2 SHR-5 BEN-6 BEN-10 BEN-33: visible, hidden, unknown and none defined are no refusal. A hidden and an
+    unknown name are chosen like none at all, so the card says the same (BEN-T2)."""
     doc_ = _bench_doc(name)
     role = _blocking(doc_, w.W[name].measure_2)
-    results = [_validate(d, name, _card(name, benchmark=BenchmarkUse(name=n)), role=r) for d, n, r in (
-        (doc_, "annual plan figure", None), (doc_, "annual plan figure", role), (doc_, "other", None),
-        (w.doc_of(name), None, None))]
-    assert {(r.status, r.code, r.notice) for r in results} == {
-        ("not_covered", BENCH_CODE, "A comparison with a benchmark is not supported yet.")}
+    cases = ((doc_, "annual plan figure", None), (doc_, "annual plan figure", role), (doc_, "other", None),
+             (w.doc_of(name), None, None))
+    results = [_validate(d, name, _card(name, benchmark=BenchmarkUse(name=n)), role=r) for d, n, r in cases]
+    assert {(r.status, r.code, r.notice) for r in results} == {("ok", None, None)}
+    assert results[1] == results[2]
+    chosen = []
+    for d, n, r in cases:
+        info = w.policy.get_model(d)
+        who = w.ctx_of(d, r or w.W[name].all_rows_role).user
+        chosen.append(benchmarks.choose(info, who, w.W[name].measure, BenchmarkUse(name=n)))
+    assert chosen[0].name == "annual plan figure" and chosen[1:] == [None, None, None]
 
 
 # ================================================================ BEN-7 to BEN-9 in B7, once benchmarks are built

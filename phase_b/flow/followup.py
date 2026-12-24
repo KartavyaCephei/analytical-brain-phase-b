@@ -206,7 +206,9 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         if not d["rules"]:
             raise EditRefused("no_such_rule")
         d["rules"] = []
-    else:                                                # set_benchmark is not built yet
+    elif e.op == "set_benchmark":                        # SHR-7 (step 9): the benchmark stays in the saved plan
+        d["benchmark"] = e.benchmark
+    else:
         raise EditRefused("invalid_plan")
 
 
