@@ -26,6 +26,7 @@ from phase_b.contracts.user import UserContext
 from phase_b.index import policy
 from phase_b.index.scope import scoped
 from phase_b.s1 import value_meaning
+from phase_b.s1.errors import ReadOnlyViolation
 
 Route = Literal["indexed", "live", "excluded"]
 
@@ -140,26 +141,33 @@ def build_value_index(app_conn, tenant_id: str, version: int, model, runner) -> 
         meanings = value_meaning.of(info, mid)
         table, raw = info.table(ds), info.expr(mid)
         expr = value_meaning.business_sql(raw, meanings, dialect)
-        (count,) = runner.run(f"SELECT COUNT(DISTINCT {expr}) FROM {table}")[0]
-        if count > ext.cardinality_cap:
-            report.live[mid] = "cardinality_cap"
-            routes.append((tenant_id, version, mid, "live", "cardinality_cap"))
-            continue
-        values = [str(v[0]) for v in runner.run(
-            f"SELECT DISTINCT {expr} FROM {table} WHERE {expr} IS NOT NULL")]
         tags: dict[str, dict[str, set[str]]] = {}
         stored_tags: dict[str, dict[str, dict[str, set[str]]]] = {}
         code = f", {raw}" if meanings else ""
         grant_cols = sorted({g.column for g in info.grants_by_ds.get(ds, [])})
-        for col in grant_cols:
-            gexpr = info.expr(f"{ds}.{col}")
-            for v, g, *stored in runner.run(
-                    f"SELECT DISTINCT {expr}, {gexpr}{code} FROM {table} "
-                    f"WHERE {expr} IS NOT NULL AND {gexpr} IS NOT NULL"):
-                tags.setdefault(str(v), {}).setdefault(f"{ds}.{col}", set()).add(str(g))
-                if stored and str(v) in meanings:
-                    stored_tags.setdefault(str(v), {}).setdefault(value_meaning.match_form(str(stored[0])), {}) \
-                        .setdefault(f"{ds}.{col}", set()).add(str(g))
+        try:        # every statement of the dimension, before any of its rows is kept: never half indexed
+            (count,) = runner.run(f"SELECT COUNT(DISTINCT {expr}) FROM {table}")[0]
+            if count > ext.cardinality_cap:
+                report.live[mid] = "cardinality_cap"
+                routes.append((tenant_id, version, mid, "live", "cardinality_cap"))
+                continue
+            values = [str(v[0]) for v in runner.run(
+                f"SELECT DISTINCT {expr} FROM {table} WHERE {expr} IS NOT NULL")]
+            for col in grant_cols:
+                gexpr = info.expr(f"{ds}.{col}")
+                for v, g, *stored in runner.run(
+                        f"SELECT DISTINCT {expr}, {gexpr}{code} FROM {table} "
+                        f"WHERE {expr} IS NOT NULL AND {gexpr} IS NOT NULL"):
+                    tags.setdefault(str(v), {}).setdefault(f"{ds}.{col}", set()).add(str(g))
+                    if stored and str(v) in meanings:
+                        stored_tags.setdefault(str(v), {}).setdefault(value_meaning.match_form(str(stored[0])), {}) \
+                            .setdefault(f"{ds}.{col}", set()).add(str(g))
+        except ReadOnlyViolation as e:
+            if e.code != "statement_timeout":     # a used-up budget and every other error stop the build
+                raise
+            report.live[mid] = "statement_timeout"
+            routes.append((tenant_id, version, mid, "live", "statement_timeout"))
+            continue
         governed = ds in info.grants_by_ds
         n = 0
         for v in dict.fromkeys(values):

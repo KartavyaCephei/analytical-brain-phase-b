@@ -283,3 +283,14 @@ def test_c7_one_slow_dimension_does_not_stop_the_value_index(pb_db, fixture_alph
     report, stored, route = _build(pb_db, model, RefusingRunner(fixture_alpha, slow))
     assert "segments_a.tier" in report.live and route == "live"
     assert "segments_a.seg_name" in stored and "segments_a.tier" not in stored
+
+
+@pytest.mark.parametrize("error", [ReadOnlyViolation("read_only_violation", {"reason": "refused"}),
+                                   ReadOnlyViolation("not_read_only", {"reason": "refused"}),
+                                   psycopg.errors.UndefinedColumn("no such column")],
+                         ids=["write_refused", "not_read_only", "database_error"])
+def test_c7_every_other_error_stops_the_build(pb_db, fixture_alpha, error):
+    """C7. Only a time-out sends a dimension to "live"."""
+    model = _load(doc("alpha"), fixture_alpha)
+    with pytest.raises(type(error)):
+        _build(pb_db, model, RefusingRunner(fixture_alpha, error))
