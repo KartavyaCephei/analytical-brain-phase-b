@@ -4,7 +4,7 @@
  */
 import { useAuth } from "../state/auth";
 import type { components } from "./schema";
-import type { Board, BoardBody, BoardSummary, Extras, RuleBody, Rule, RuleOptions, WatchCheck } from "./later";
+import type { Board, BoardBody, BoardList, Values, Extras, RuleBody, Rule, RuleOptions, WatchCheck } from "./later";
 
 export type Schemas = components["schemas"];
 
@@ -151,8 +151,9 @@ export const api = {
   runView: (viewId: string, body: Schemas["ViewRun"]) => request<Schemas["BlockResult"]>("POST", "/views/" + encodeURIComponent(viewId) + "/run", body),
   extras: (turnId: string, cardId: string) =>
     request<Extras>("GET", "/turns/" + encodeURIComponent(turnId) + "/cards/" + encodeURIComponent(cardId) + "/extras"),
+  values: (area: string, dimension: string) => request<Values>("GET", "/values" + query({ area, dimension })),
   // step 16
-  boards: () => request<{ boards: BoardSummary[] }>("GET", "/boards"),
+  boards: () => request<BoardList>("GET", "/boards"),
   board: (id: string) => request<Board>("GET", boardPath(id)),
   createBoard: (body: Pick<BoardBody, "title"> & Partial<BoardBody>) => request<Board>("POST", "/boards", body),
   saveBoard: (id: string, body: BoardBody & { revision: number }) => request<Board>("PUT", boardPath(id), body),

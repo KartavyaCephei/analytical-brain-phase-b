@@ -16,6 +16,18 @@ export type BoardSummary = {
   start_page: boolean;
   preview: { view_id: string; title: string }[];
 };
+/**
+ * PROPOSED by the screens (24 Dec 2026), not in the spec: which standard blocks and value filters an area offers, as
+ * `options.areas` of the watchlist. `kind`: a standard kind of SAV-11. Without `options`: no "Add a block" and no value
+ * filter. The values of a filter come from GET /values.
+ */
+export type BoardOptions = {
+  areas: { area: string; label: string; kinds: { kind: string; label: string }[]; filters: { dimension: string; label: string }[] }[];
+};
+export type BoardList = { boards: BoardSummary[]; options?: BoardOptions | null };
+/** GET /values */
+export type Values = { label: string; values: { value: string; label: string }[]; truncated: boolean };
+
 /** `tile_id` is made by the server when it is empty. */
 export type Tile = { tile_id: string; view_id: string; chart_kind?: Kind | null; wide: boolean };
 export type BoardBody = { title: string; tiles: Tile[] };

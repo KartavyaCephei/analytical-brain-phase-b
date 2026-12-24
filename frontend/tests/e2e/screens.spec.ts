@@ -4,7 +4,7 @@ const cases = [
   "question-back", "cannot-answer", "no-data", "partial", "error", "no-access", "several-answers", "text-left-out", "notes", "old-data", "feedback",
   "blocks", "no-number", "data-problem", "target", "no-target", "rules", "masked", "small-groups", "level-down", "notice",
 ];
-const pages = ["progress", "evidence", "history", "home", "dashboards", "dashboard"];
+const pages = ["progress", "evidence", "history", "home", "dashboards", "dashboard", "charts"];
 const sizes = { phone: { width: 375, height: 812 }, desktop: { width: 1440, height: 900 } };
 
 async function check(page: Page, name: string) {
@@ -82,6 +82,14 @@ for (const [size, viewport] of Object.entries(sizes))
         await expect(page.getByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
         await expect(page.getByText("Orders in week 1", { exact: true })).toBeVisible();
         await check(page, `${size}-${style}-conversations`);
+      });
+      test("watchlist", async ({ page }) => {
+        await page.goto("/#watch");
+        await expect(page.getByText("Triggered")).toBeVisible();
+        await page.waitForTimeout(400);
+        await check(page, `${size}-${style}-watch`);
+        await page.getByRole("button", { name: "New rule" }).click();
+        await check(page, `${size}-${style}-watch-rule`);
       });
       test("21 cases", async ({ page }) => {
         test.setTimeout(90_000);

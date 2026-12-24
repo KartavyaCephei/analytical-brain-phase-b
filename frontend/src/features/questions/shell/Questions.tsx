@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, FileText, Grid2X2, Layers, PanelLeft, Plus, SquarePen } from "lucide-react";
+import { ArrowUpRight, Bell, FileText, Grid2X2, Layers, PanelLeft, Plus, SquarePen, type LucideIcon } from "lucide-react";
 import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { useTheme } from "../../../styles/theme";
@@ -14,6 +14,7 @@ import { HistoryPage } from "../history/HistoryPage";
 import { HistoryRail } from "../history/HistoryRail";
 import { SaveButton } from "../history/SaveButton";
 import { StoredChat } from "../history/StoredChat";
+import { WatchPage } from "../watch/WatchPage";
 import { Dialog } from "./Dialog";
 import { Seg } from "./controls";
 import { features, preview } from "./features";
@@ -66,6 +67,22 @@ export function Questions() {
   );
 }
 
+function PageLink({ name, icon: Icon, here, to }: { name: string; icon: LucideIcon; here: boolean; to: string }) {
+  return (
+    <button
+      type="button"
+      title={name}
+      aria-current={here ? "page" : undefined}
+      className={"row rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-subtle " + (here ? "bg-brand-soft text-brand" : "text-muted")}
+      onClick={() => { go(to); }}
+    >
+      <Icon size={15} aria-hidden="true" />
+      {/* On a phone only the page that is open has its name; the others are icons. */}
+      <span className={here ? "" : "max-sm:sr-only"}>{name}</span>
+    </button>
+  );
+}
+
 function Workspace({ me }: { me: Schemas["MeReply"] }) {
   const { page, id } = useRoute();
   const chat = useChats((s) => s.chats[id]);
@@ -74,6 +91,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
   const { theme, setTheme } = useTheme();
   const inChat = page === "chat" && chat !== undefined;
   const inHistory = features.history && page === "history";
+  const inWatch = features.watch && page === "watch";
   const old = features.history && page === "chat" && chat === undefined && id !== "";
   const rail = useConversations({ q: "", saved: false });
   useListsFollowAnswers();
@@ -106,15 +124,8 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             Cephei
           </button>
           <nav aria-label="Pages" className="flex gap-1 md:ml-5">
-            <button
-              type="button"
-              aria-current={inPreview ? undefined : "page"}
-              className={"row rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-subtle " + (inPreview ? "text-muted" : "bg-brand-soft text-brand")}
-              onClick={() => { go("ask"); }}
-            >
-              <SquarePen size={15} aria-hidden="true" />
-              Ask
-            </button>
+            <PageLink name="Ask" icon={SquarePen} here={!inPreview && !inWatch} to="ask" />
+            {features.watch && <PageLink name="Watchlist" icon={Bell} here={inWatch} to="watch" />}
           </nav>
           {me.onboarding_url && /^https?:\/\//.test(me.onboarding_url) && (
             <a className="link ml-auto" href={me.onboarding_url}>
@@ -168,6 +179,8 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             </Suspense>
           ) : inHistory ? (
             <HistoryPage />
+          ) : inWatch ? (
+            <WatchPage />
           ) : (
             <div className={features.history ? "mx-auto grid max-w-[1240px] grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)] lg:gap-10" : ""}>
               {features.history && (
