@@ -9,6 +9,11 @@ export interface components {
     schemas: {
         /** AcceptedLine */
         AcceptedLine: {
+            /**
+             * Asked At Text
+             * @default null
+             */
+            asked_at_text?: string | null;
             /** Conversation Id */
             conversation_id: string;
             /** Turn Id */
@@ -776,6 +781,75 @@ export interface components {
              * @enum {string}
              */
             tone: "better" | "worse" | "neutral";
+        };
+        /**
+         * HomeCard
+         * @description A block that is run with POST /views/{view_id}/run.
+         */
+        HomeCard: {
+            /** View Id */
+            view_id: string;
+        };
+        /** HomeMain */
+        HomeMain: {
+            /**
+             * Split Label
+             * @default
+             */
+            split_label?: string;
+            /** View Id */
+            view_id: string;
+        };
+        /** HomeRanking */
+        HomeRanking: {
+            /** Detail View Id */
+            detail_view_id: string;
+            /**
+             * Filter Dimension
+             * @default null
+             */
+            filter_dimension?: string | null;
+            /**
+             * Filter Label
+             * @default null
+             */
+            filter_label?: string | null;
+            /** Label */
+            label: string;
+            /** View Id */
+            view_id: string;
+        };
+        /** HomeReply */
+        HomeReply: {
+            /** Area Label */
+            area_label: string;
+            /**
+             * Client Name
+             * @default null
+             */
+            client_name?: string | null;
+            /** Date Text */
+            date_text: string;
+            /** Periods */
+            periods: number[];
+            sections: components["schemas"]["HomeSections"];
+        };
+        /**
+         * HomeSections
+         * @description A part without its page setting, or with a member this user may not see, is not there.
+         */
+        HomeSections: {
+            /** @default null */
+            focus?: components["schemas"]["HomeCard"] | null;
+            /**
+             * Kpis
+             * @default []
+             */
+            kpis?: components["schemas"]["HomeCard"][];
+            /** @default null */
+            main?: components["schemas"]["HomeMain"] | null;
+            /** @default null */
+            ranking?: components["schemas"]["HomeRanking"] | null;
         };
         /** HowMade */
         HowMade: {
