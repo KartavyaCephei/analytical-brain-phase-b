@@ -10,6 +10,7 @@ import pytest
 
 from phase_b.contracts.ir import Compare, TimeRange
 from phase_b.contracts.response import AnswerCard
+from phase_b.engine.hidden import Fewer
 from phase_b.flow.b6_resolve import ResolvedCompare, ResolvedRange
 from phase_b.flow.naming import ColumnInfo
 from tests.fixtures import world4d_shape as ws
@@ -130,3 +131,57 @@ def test_c2_each_measure_has_its_own_name_and_unit(name, kind):
     card = w.build([sr])
     shown = card.kpi_cards or card.charts
     assert [(s.measure, s.title) for s in shown] == [(a, f"Label of {a} (u1)"), (b, f"Label of {b} (u2)")]
+
+
+def _trend(name, periods, cats, measures=1, value=lambda i, j, k: float(100 * k + 10 * i + j)):
+    """A trend of `periods` days by `cats` categories of the first dimension."""
+    t, d, ms = w.time_key_of(name), w.W[name].dims[0], w.W[name].measures[:measures]
+    rows = [{t: date.fromordinal(date(2026, 1, 1).toordinal() + i).isoformat(), d: f"c{j}",
+             **{m: value(i, j, k) for k, m in enumerate(ms)}} for i in range(periods) for j in range(cats)]
+    sr = w.shaped(name, "r0", "time_series", dims=[d], grain="day", rows=rows)
+    ir = sr.run.ir.model_copy(update={"measures": list(ms)})
+    return dataclasses.replace(sr, run=sr.run.model_copy(update={"ir": ir}))
+
+
+def test_c3_each_category_is_a_named_line(name, monkeypatch):
+    """C3: one series for each category, under its name; a period without a value is empty, not 0."""
+    sr = _trend(name, 3, 2)
+    sr = dataclasses.replace(sr, rows=sr.rows[:-1])
+    chart, = _card_of(monkeypatch, sr).charts
+    data = chart.data
+    assert chart.kind == "line" and data.columns[1:] == chart.series and len(chart.series) == 2
+    assert [data.column_labels[s] for s in chart.series] == ["c0", "c1"]
+    assert [r[1:] for r in data.rows] == [[0.0, 1.0], [10.0, 11.0], [20.0, None]]
+
+
+def test_c3_measure_that_cannot_be_added_gives_lines_not_stacked(name):
+    """C3: more periods than a heatmap holds and a measure that cannot be added: lines by category, never stacked."""
+    card = w.build([_trend(name, 40, 2)], additive=set())
+    assert [(c.kind, c.dimension, [a.kind for a in c.alternatives]) for c in card.charts] == \
+        [("line", w.W[name].dims[0], [])]
+    assert w.W[name].dims[0] in card.tables[0].columns
+
+
+@pytest.mark.parametrize("additive", [None, set()])
+def test_c3_too_many_categories_are_a_table(name, additive):
+    """C3: more categories than step 18 shows: no chart, a table with the category column."""
+    card = w.build([_trend(name, 40, 13)], additive=additive)
+    assert card.charts == [] and w.W[name].dims[0] in card.tables[0].columns
+
+
+def test_c3_hidden_value_gives_no_category_lines(name):
+    """C3: a hidden number keeps the existing rule: the table only."""
+    sr = _trend(name, 3, 2)
+    d, m = w.W[name].dims[0], w.W[name].measures[0]
+    sr = dataclasses.replace(sr, rows=[{**sr.rows[0], m: Fewer("fewer than 5")}, *sr.rows[1:]])
+    card = w.build([sr])
+    assert card.charts == [] and d in card.tables[0].columns
+
+
+def test_c3_two_measures_by_category_are_two_charts_of_named_lines(name, monkeypatch):
+    """C2 / C3: each measure gets its own chart, each with one series for each category."""
+    a, b = w.W[name].measures[:2]
+    charts = _card_of(monkeypatch, _trend(name, 2, 2, measures=2)).charts
+    assert [c.measure for c in charts] == [a, b]
+    assert [c.data.rows[0][1:] for c in charts] == [[0.0, 1.0], [100.0, 101.0]]
+    assert [c.measure for c in w.build([_trend(name, 2, 2, measures=2)], additive={a, b}).charts] == [a, b]

@@ -286,10 +286,20 @@ def _two_split_kinds(sr, limits, additive, m: str) -> list[str]:
     return kinds
 
 
-def _by_category(sr) -> bool:
+def by_category(sr) -> bool:
     """One result over time with several categories: a line has no place for the category."""
     splits = splits_of(sr)
     return sr.run.shape == "time_series" and _plain(sr) and len(splits) == 2 and len({r.get(splits[1]) for r in sr.rows}) > 1
+
+
+def _category_lines(sr, limits, m: str) -> list[VisualSpec]:
+    """One line for each category of a trend (step_visuals makes one named series of each). None when the rows are not
+    the complete result, a value is hidden, or the categories are too many: then the table holds them."""
+    pairs = [tuple(r.get(k) for k in splits_of(sr)) for r in sr.rows]
+    if _incomplete(sr) or not _whole(sr, limits) or len(set(pairs)) != len(pairs) \
+            or len({p[1] for p in pairs}) > limits.heatmap_max_rows:
+        return []
+    return [_split_spec("line", sr, _priority(sr), m)]
 
 
 def _split_spec(kind, sr, pr, m: str) -> VisualSpec:
@@ -478,6 +488,7 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
     kpis: list[_Item] = []
     charts: list[_Item] = []
     rest = runs
+    beside: list[TableSpec] = []                # tables of charts that are shown, kept with the overflow tables
     if case == 2:
         groups, rest = _case2_groups(runs)
         charts += [_Item(_merge_case2(g), g) for g in groups]
@@ -490,8 +501,13 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         keys = len(_dims(sr)) + (sr.run.ir.time_grain is not None)
         if sr.run.shape in _TABLE_SHAPES or (sr.run.shape == "ranking" and keys > 1) \
                 or (sr.run.shape == "time_series" and _has(sr, Masked)) \
-                or (additive is not None and _by_category(sr)):
+                or by_category(sr):
             # a bar has one name; a line would join people with the same masked text
+            lines = [c for m in _measures(sr) for c in _category_lines(sr, limits, m)] if by_category(sr) else []
+            if additive is None and lines:
+                charts += [_Item(c, [sr]) for c in lines]
+                beside.append(_table(sr))       # the lines hold one value column per category: the table names it
+                continue
             out.tables.append(_table(sr))
             if additive is not None and sr.run.shape in ("multi_dim_matrix", "time_series"):
                 for m in _measures(sr):
@@ -499,6 +515,8 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
                         chosen = _split_spec(kinds[0], sr, _priority(sr), m)
                         others = [_other(k, sr, chosen) for k in kinds[1:]]
                         charts.append(_Item(chosen.model_copy(update={"alternatives": others}), [sr]))
+                    else:
+                        charts += [_Item(c, [sr]) for c in lines if c.measure == m]
             continue
         if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)) or \
                 sr.run.shape == "time_series" and _compare(sr) or sr.run.shape != "scalar" and _has(sr, Hidden):
@@ -513,7 +531,7 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
     out.charts = [i.spec if additive is None else _noted(i.spec) for i in keep_c]
     out.kpi_cards = [i.spec for i in keep_k]
     shown = {t.run_id for t in out.tables}
-    overflow: dict[str, TableSpec] = {}       # one table per run_id (a scalar compare has many cards)
+    overflow = {t.run_id: t for t in beside}  # one table per run_id (a scalar compare has many cards)
     for i in [*over_c, *over_k]:
         for s in i.srs:
             if s.run.run_id not in overflow and s.run.run_id not in shown:
