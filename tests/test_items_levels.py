@@ -1,23 +1,21 @@
-"""Task 7, part 1: "one level down" — failing tests (company bank).
+"""Task 7, part 1: "one level down" (company bank).
 
 These tests check the new plan that ``followup.apply_edits`` / ``followup.sub_question`` makes for a
 ``level_down`` edit. They need no database: they run against the bank items model loaded with
 ``load_company("bank", None, items=True)`` and a context built from it.
 
-Every test but the part-3 sanity check fails right now because ``level_down`` is not built:
-``followup._apply_one`` raises ``EditRefused("level")`` for it (flow/followup.py), and
-``apply_edits`` does not yet accept the context argument. Once step 7 is built, each test asserts the
-plan that section 3.6 of the spec expects.
+Each test asserts the plan that section 3.6 of the spec expects.
 
 The requirement ID of each case is in its test docstring (LEV-20 … LEV-28).
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import pytest
 
-from phase_b.contracts.ir import Filter, Having, IRv1, Rank, TimeRange
+from phase_b.contracts.ir import Filter, Having, IRv1, Rank, Share, TimeRange
 from phase_b.contracts.plan import FollowUp, FollowUpEdit
 from phase_b.flow import followup
 from phase_b.flow.followup import EditRefused, Message
@@ -300,3 +298,172 @@ def test_set_grouping_form_is_right(ctx):
     assert result is not None
     assert result.route == "data", result
     assert result.query_plans[0].dimensions == [STATE], result
+
+
+# ------------------------------------------------------------------ part 2: more cases
+
+def test_lev25_share_refused(ctx):
+    """LEV-25: a plan with a share is refused with EditRefused("rank_or_share")."""
+    plan = bank_plan(dimensions=(REGION,), share=Share(measure=MEASURE, by=REGION))
+    with pytest.raises(EditRefused) as exc:
+        followup.apply_edits(plan, [level_down()], ctx)
+    assert exc.value.args[0] == "rank_or_share", exc.value.args[0]
+
+
+def test_lev20_state_visible_only_in_other_area(ctx):
+    """LEV-20: state is visible only in another area (not in the arrears area of the plan), so it is
+    not used as a level: by region, level_down gives [REGION, CITY]."""
+    def remove_state_from_arrears(doc):
+        areas = doc["nonportable_extensions"][0]["data"]["views"]
+        for v in areas:
+            if v["name"] == "arrears":
+                v["dimensions"] = [d for d in v["dimensions"] if d != STATE]
+
+    result = followup.apply_edits(
+        bank_plan(dimensions=(REGION,)),
+        [level_down()],
+        context(change=remove_state_from_arrears, role="treasury"),
+    )
+    assert result.dimensions == [REGION, CITY], result
+    assert STATE not in result.dimensions, result
+
+
+def test_lev22_two_cards_city_left_out(ctx):
+    """LEV-22: two earlier cards, by region and by city; city is the last level so its card is left
+    out; a clarify card with one option, [REGION, STATE]."""
+    result = followup.sub_question(
+        "one level down", follow_up([level_down()]),
+        turns_for(
+            make_card("Overdue amount by region", bank_plan(dimensions=(REGION,))),
+            make_card("Overdue amount by city", bank_plan(dimensions=(CITY,))),
+        ),
+        ctx,
+    )
+    assert result.route == "clarify", result
+    assert result.clarify_question == followup.Q_WHICH, result
+    opts = result.clarify_options
+    assert len(opts) == 1, result
+    assert opts[0].ir_patch["dimensions"] == [REGION, STATE], result
+
+
+def test_lev26_two_lists_same_next_level(ctx):
+    """LEV-26: two lists with the same next level → no question, one data card."""
+
+    def add_same_next_list(doc):
+        doc["nonportable_extensions"][0]["data"]["levels"].append(
+            {"name": "bank_geo_state", "kind": "geography", "members": [REGION, STATE]}
+        )
+
+    result = followup.apply_edits(
+        bank_plan(dimensions=(REGION,)),
+        [level_down()],
+        context(change=add_same_next_list, role="treasury"),
+    )
+    assert result.dimensions == [REGION, STATE], result
+
+
+def test_lev26_two_cards_two_lists(ctx):
+    """LEV-26: two earlier cards and two lists → clarify options named "<card label>: <level name>".
+    The region card offers State and City (different next levels); the state card offers City."""
+
+    def add_city_list(doc):
+        doc["nonportable_extensions"][0]["data"]["levels"].append(
+            {"name": "bank_geo_city", "kind": "geography", "members": [REGION, CITY]}
+        )
+
+    result = followup.sub_question(
+        "one level down", follow_up([level_down()]),
+        turns_for(
+            make_card("Overdue amount by region", bank_plan(dimensions=(REGION,))),
+            make_card("Overdue amount by state", bank_plan(dimensions=(STATE,))),
+        ),
+        context(change=add_city_list, role="treasury"),
+    )
+    assert result.route == "clarify", result
+    assert result.clarify_question == "Which level do you want to see?", result
+    opts = result.clarify_options
+    assert [o.label for o in opts] == [
+        "Overdue amount by region: State",
+        "Overdue amount by region: City",
+        "Overdue amount by state: City",
+    ], [o.label for o in opts]
+    assert [o.ir_patch["dimensions"] for o in opts] == [[REGION, STATE], [REGION, CITY], [STATE, CITY]], result
+
+
+def test_lev26_level_down_then_add_filter(ctx):
+    """LEV-26: edits level_down, then add_filter → the filter is in the plan of EVERY option."""
+
+    def add_city_list(doc):
+        doc["nonportable_extensions"][0]["data"]["levels"].append(
+            {"name": "bank_geo_city", "kind": "geography", "members": [REGION, CITY]}
+        )
+
+    flt = Filter(member=STATE, op="eq", values=["S1"])
+    result = followup.sub_question(
+        "one level down",
+        follow_up([level_down(), FollowUpEdit(op="add_filter", filter=flt)]),
+        turns_for(make_card("Overdue amount by region", bank_plan(dimensions=(REGION,)))),
+        context(change=add_city_list, role="treasury"),
+    )
+    assert result.route == "clarify", result
+    opts = result.clarify_options
+    assert len(opts) == 2, result
+    for o in opts:
+        assert any(
+            f == flt for f in IRv1.model_validate(o.ir_patch).filters
+        ), o.ir_patch
+
+
+def test_lev21_model_without_levels(ctx):
+    """LEV-21: a model without levels → sub_question returns None."""
+
+    def remove_levels(doc):
+        doc["nonportable_extensions"][0]["data"].pop("levels", None)
+
+    result = followup.sub_question(
+        "one level down", follow_up([level_down()]),
+        turns_for(make_card("by region", bank_plan(dimensions=(REGION,)))),
+        context(change=remove_levels, role="treasury"),
+    )
+    assert result is None, result
+
+
+def test_level_down_without_context():
+    """level_down without the context → EditRefused("level")."""
+    plan = bank_plan(dimensions=(REGION,))
+    with pytest.raises(EditRefused) as exc:
+        followup.apply_edits(plan, [level_down()])
+    assert exc.value.args[0] == "level", exc.value.args[0]
+
+
+def add_region_city(doc):
+    doc["nonportable_extensions"][0]["data"]["levels"].append(
+        {"name": "bank_geo_city", "kind": "geography", "members": [REGION, CITY]})
+
+
+def test_lev26_an_option_is_a_whole_plan_that_can_be_stored(ctx):
+    """LEV-26: the patch is the plan as JSON, as the clarify state stores it."""
+    plan = bank_plan(dimensions=(REGION,), filters=[Filter(member=REGION, op="in", values=["Seeland", "Bergland"])],
+                     time=PERIOD)
+    result = followup.sub_question("one level down", follow_up([level_down()]), turns_for(make_card("by region", plan)),
+                                   context(change=add_region_city))
+    for o, dims in zip(result.clarify_options, ([REGION, STATE], [REGION, CITY]), strict=True):
+        assert IRv1.model_validate(json.loads(json.dumps(o.ir_patch))) == plan.model_copy(update={"dimensions": dims})
+
+
+def test_two_levels_down_with_two_lists(ctx):
+    """LEV-26, LEV-28: the way over city has no second level; the way over state ends at city."""
+    result = followup.apply_edits(bank_plan(dimensions=(REGION,)), [level_down(), level_down()],
+                                  context(change=add_region_city))
+    assert result.dimensions == [REGION, STATE, CITY], result
+
+
+def test_cards_with_one_label_have_different_options(ctx):
+    """LEV-26, LEV-27: two cards with the same label."""
+    result = followup.sub_question(
+        "one level down", follow_up([level_down()]),
+        turns_for({**make_card("a", bank_plan(dimensions=(REGION,))), "label": "Overdue"},
+                  {**make_card("b", bank_plan(dimensions=(REGION,))), "label": "Overdue"}),
+        context(change=add_region_city))
+    labels = [o.label for o in result.clarify_options]
+    assert labels == ["Overdue: State", "Overdue: City", "Overdue: State (2)", "Overdue: City (2)"], labels

@@ -19,15 +19,30 @@ from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.plan import ClarifyOption, FollowUp, FollowUpEdit, PlannedSubQuestion
 from phase_b.engine import capabilities
 from phase_b.flow import b6_resolve
+from phase_b.flow.naming import display_name
 from phase_b.index import policy
 
 Q_WHICH = "Which answer do you want to change?"
+Q_LEVEL = "Which level do you want to see?"
+NO_LOWER_LEVEL = "There is no lower level."      # the same text when the next level is hidden (LEV-22)
 Q_FULL = "I cannot tell which earlier answer to change, or how. Please ask the full question."
 _GOOD = ("ok", "empty", "partial")
 
 
 class EditRefused(Exception):
     """An edit that cannot be applied. Nothing of the list is applied."""
+
+
+class NoLowerLevel(Exception):
+    """LEV-22: there is a current level, but no visible level below it."""
+
+
+class WhichLevel(Exception):
+    """LEV-26: lists with different next levels. `plans`: one (level name, plan) per next level."""
+
+    def __init__(self, plans: list[tuple[str, IRv1]]):
+        super().__init__("which_level")
+        self.plans = plans
 
 
 @dataclass(frozen=True)
@@ -101,6 +116,49 @@ def _before(start: date, unit: str, n: int) -> date:
         raise EditRefused("period") from None
 
 
+# ---- one level down (spec block C 3.3)
+def visible_lists(info, user, view: str) -> list[list[str]]:
+    """The level lists with only the members that the user may see in `view`, top first; a list needs two of them."""
+    seen = policy.member_views(info, user)
+    lists = ([m for m in x.members if view in seen.get(m, [])] for x in info.levels)
+    return [members for members in lists if len(members) > 1]
+
+
+def current_index(members: list[str], d: dict) -> int | None:
+    """The lowest member that the plan `d` groups by or filters with `eq` or `in`; None: the list has no current level."""
+    used = {*d["dimensions"], *(f.member for f in d["filters"] if f.op in ("eq", "in"))}
+    return max((i for i, m in enumerate(members) if m in used), default=None)
+
+
+def next_dimensions(members: list[str], index: int, d: dict) -> list[str]:
+    """LEV-23: the grouping one level below `index`. A level that is fixed to one value leaves the grouping."""
+    fixed = {f.member for f in d["filters"] if f.op == "eq" or (f.op == "in" and len(f.values) == 1)}
+    upper = [m for i, m in enumerate(members[:index + 1]) if (m in d["dimensions"] or i == index) and m not in fixed]
+    return [*(m for m in d["dimensions"] if m not in members), *upper, members[index + 1]]
+
+
+def _levels_down(d: dict, ctx) -> list[tuple[str, dict]]:
+    """LEV-20 to LEV-25: (name of the next level, changed plan), once per next level."""
+    if d["rank"] is not None or d["share"] is not None or d["having"] or (d["limit"] is not None and d["order_by"]):
+        raise EditRefused("rank_or_share")
+    if ctx is None:
+        raise EditRefused("level")
+    info = policy.get_model(ctx.manifest)
+    current = [(members, i) for members in visible_lists(info, ctx.user, d["view"])
+               if (i := current_index(members, d)) is not None]
+    if not current:
+        raise EditRefused("level")
+    out: dict[str, dict] = {}
+    for members, i in current:
+        if i + 1 < len(members) and members[i + 1] not in out:
+            dims = next_dimensions(members, i, d)
+            gone = set(d["dimensions"]) - set(dims)
+            out[members[i + 1]] = {**d, "dimensions": dims, "order_by": [(m, x) for m, x in d["order_by"] if m not in gone]}
+    if not out:
+        raise NoLowerLevel
+    return [(display_name(info, m), plan) for m, plan in out.items()]
+
+
 def _apply_one(d: dict, e: FollowUpEdit) -> None:
     """One edit on the plan `d` (field -> value of an IRv1)."""
     ranked = d["rank"] is not None or d["share"] is not None or d["having"] or \
@@ -140,8 +198,6 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         if len(kept) == len(d["filters"]):
             raise EditRefused("no_such_filter")
         d["filters"] = kept
-    elif e.op == "level_down":
-        raise EditRefused("level")                       # level_down is not built yet
     elif e.op == "set_order":
         d["order_by"], d["limit"] = list(e.order_by), e.limit
     elif e.op == "set_rule":
@@ -154,15 +210,42 @@ def _apply_one(d: dict, e: FollowUpEdit) -> None:
         raise EditRefused("invalid_plan")
 
 
-def apply_edits(base: IRv1, edits: list[FollowUpEdit]) -> IRv1:
-    """A changed copy of `base`, or EditRefused. `base` itself is never changed."""
-    d = {name: getattr(base, name) for name in IRv1.model_fields}
-    for e in edits:
-        _apply_one(d, e)
+def _apply_all(d: dict, edits: list[FollowUpEdit], ctx) -> list[tuple[str | None, dict]]:
+    """The edits in their order: one (level name or None, plan), or one per way down. The edits after a `level_down` are
+    applied to each way; a way that ends too early is left out."""
+    for i, e in enumerate(edits):
+        if e.op != "level_down":
+            _apply_one(d, e)
+            continue
+        out: list[tuple[str | None, dict]] = []
+        for name, plan in _levels_down(d, ctx):
+            try:
+                rest = _apply_all(plan, edits[i + 1:], ctx)
+            except NoLowerLevel:
+                continue
+            out += [(lower or name, p) for lower, p in rest if p not in [q for _, q in out]]
+        if not out:
+            raise NoLowerLevel
+        return out
+    return [(None, d)]
+
+
+def _changed(base: IRv1, edits: list[FollowUpEdit], ctx) -> list[tuple[str | None, IRv1]]:
+    """Checked copies of `base`, which itself is never changed."""
+    ways = _apply_all({name: getattr(base, name) for name in IRv1.model_fields}, edits, ctx)
     try:
-        return IRv1.model_validate(IRv1.model_construct(**d).model_dump(mode="json"))
+        return [(name, IRv1.model_validate(IRv1.model_construct(**d).model_dump(mode="json"))) for name, d in ways]
     except ValidationError:
         raise EditRefused("invalid_plan") from None
+
+
+def apply_edits(base: IRv1, edits: list[FollowUpEdit], ctx=None) -> IRv1:
+    """A changed copy of `base`, or EditRefused, NoLowerLevel or WhichLevel. `ctx`: the model and the user, for
+    `level_down`."""
+    ways = _changed(base, edits, ctx)
+    if len(ways) > 1:
+        raise WhichLevel(ways)
+    return ways[0][1]
 
 
 def removed_rules(follow_up: FollowUp, turns: list[dict]) -> frozenset[str]:
@@ -191,24 +274,31 @@ def sub_question(question: str, follow_up: FollowUp, turns: list[dict],
         named = [c for c in cards if c["sub_question_id"] == follow_up.card]
         unknown = not named                              # never another card in its place: the user picks one
         cards = named or cards
-    changed: list[tuple[str, IRv1]] = []
+    changed: list[tuple[str, str | None, IRv1]] = []     # card, level name, plan
+    no_lower = which_level = False
     for c in cards:
         if c.get("base") is None:
             continue                                     # several queries, or a compare: not changed yet
         try:
-            changed.append((c["label"] or c["sub_question_id"],
-                            apply_edits(IRv1.model_validate(c["base"]), follow_up.edits)))
+            ways = _changed(IRv1.model_validate(c["base"]), follow_up.edits, ctx)
         except EditRefused:
             continue
+        except NoLowerLevel:
+            no_lower = True
+            continue
+        which_level = which_level or len(ways) > 1
+        changed += [(c["label"] or c["sub_question_id"], level, ir) for level, ir in ways]
     if not changed:
-        return None
-    if len(cards) == 1 and not unknown:
-        return _data(question, changed[0][1])
+        return Message(NO_LOWER_LEVEL) if no_lower else None
+    if len(cards) == 1 and not unknown and not which_level:
+        return _data(question, changed[0][2])
     seen: dict[str, int] = {}
     options = []
-    for label, ir in changed:
+    for label, level, ir in changed:
+        if which_level:                                  # LEV-26
+            label = f"{label}: {level}" if len(cards) > 1 else level
         seen[label] = seen.get(label, 0) + 1
         name = label if seen[label] == 1 else f"{label} ({seen[label]})"
         options.append(ClarifyOption(label=name, ir_patch=ir.model_dump(mode="json")))
     return PlannedSubQuestion(sub_question_id="sq_1", question_span=question, route="clarify", query_plans=[],
-                              clarify_question=Q_WHICH, clarify_options=options)
+                              clarify_question=Q_LEVEL if which_level else Q_WHICH, clarify_options=options)
