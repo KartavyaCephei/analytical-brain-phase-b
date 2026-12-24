@@ -1,0 +1,90 @@
+/*
+ * The only file with literal colours (THM-1). Screens and charts use the names: bg-page, text-muted, var(--color-series-1).
+ * Dark is the attribute data-theme="dark" on the root (THM-2). Print is always light (THM-4).
+ */
+/* "static": the charts read every name with JavaScript. */
+@theme static {
+  --color-page: #f7fafb;
+  --color-surface: #ffffff;
+  --color-subtle: #eff5f8;
+  --color-hover: #e4edf2;
+  --color-border: #d9e3e8;
+  --color-border-strong: #bdcdd6;
+
+  --color-text: #182f3b;
+  --color-text-2: #324a58;
+  --color-muted: #526773;
+  --color-faint: #60747e;
+
+  --color-brand: #215377;
+  --color-brand-hover: #143d5b;
+  --color-brand-soft: #e1edf4;
+  /* text and icons on a brand surface */
+  --color-on-brand: #ffffff;
+  /* the sheet behind a dialog */
+  --color-overlay: rgb(33 83 119 / 0.25);
+  /* the two small shapes behind an icon */
+  --color-slate: #54758b;
+  --color-sand: #ffda9b;
+
+  --color-ok: #4b7343;
+  --color-ok-bg: #edf2e6;
+  --color-ok-border: #c9d8bd;
+  --color-warn: #9c5d12;
+  --color-warn-bg: #faefdd;
+  --color-warn-border: #ebcf9e;
+  --color-info: #4d5f82;
+  --color-info-bg: #ebeef4;
+  --color-info-border: #c6cede;
+  --color-err: #ad3326;
+  --color-err-bg: #f9e7e3;
+  --color-err-border: #ebbdb4;
+
+  --color-series-1: #215377;
+  --color-series-2: #80b1ce;
+  --color-series-3: #ffda9b;
+  --color-series-4: #b85e50;
+  --color-series-5: #7d9e91;
+  --color-series-6: #54758b;
+}
+
+@media not print {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-page: #0f171c;
+    --color-surface: #17222a;
+    --color-subtle: #202e38;
+    --color-hover: #2a3b47;
+    --color-border: #324551;
+    --color-border-strong: #48606f;
+    --color-text: #e8f0f4;
+    --color-text-2: #cbd9e1;
+    --color-muted: #a3b7c3;
+    --color-faint: #93a8b5;
+    --color-brand: #8cc4ea;
+    --color-brand-hover: #add6f2;
+    --color-brand-soft: #1f3a4d;
+    --color-on-brand: #17222a;
+    --color-overlay: rgb(0 0 0 / 0.6);
+    --color-slate: #7d9bb0;
+    --color-sand: #7a623a;
+    --color-ok: #9fce93;
+    --color-ok-bg: #1d2e1b;
+    --color-ok-border: #3d5a37;
+    --color-warn: #edbd72;
+    --color-warn-bg: #352a17;
+    --color-warn-border: #6b5429;
+    --color-info: #b0c1e6;
+    --color-info-bg: #1f2940;
+    --color-info-border: #3f4f74;
+    --color-err: #f3a398;
+    --color-err-bg: #3a201d;
+    --color-err-border: #743d35;
+    --color-series-1: #8cc4ea;
+    --color-series-2: #4d86a8;
+    --color-series-3: #edbd72;
+    --color-series-4: #e08a7c;
+    --color-series-5: #9fc2b4;
+    --color-series-6: #8fa9bb;
+  }
+}
