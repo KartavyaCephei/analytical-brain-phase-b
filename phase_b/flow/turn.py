@@ -1025,8 +1025,12 @@ async def _judge(t: _Turn, ir: IRv1, resolved, run_id: str, shaped: dict[str, Sh
     sr = shaped.get(run_id)
     if sr is None:
         return None
-    return await benchmarks.judge(t.deps.engine, t.ctx, t.gctx, ir, resolved, sr,
-                                  guard_units=t.guard_units.get(run_id))
+    try:
+        return await benchmarks.judge(t.deps.engine, t.ctx, t.gctx, ir, resolved, sr,
+                                      guard_units=t.guard_units.get(run_id))
+    except Exception as e:      # noqa: BLE001 - BEN-10: the number stays; the trace keeps the class only
+        await t.span("benchmark_error", sub_question_id=sr.run.sub_question_id, run_id=run_id, **_exc_fields(e))
+        return benchmarks.not_judged(ir.benchmark)
 
 
 async def _notices(t: _Turn, sq: PlannedSubQuestion, ir: IRv1, resolved) -> tuple[list, str | None]:
@@ -1092,7 +1096,7 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     _note(t, sq_id, "write", started, narration=narration)
     text = narration.text if narration.text and narration.text.strip() else None
     given = " ".join(r.derived_labels.get(f"{disclosures.NOTE}benchmark", "") for r in runs)
-    if text is not None and _judges_without_a_fact(text, given):      # BEN-3: facts of code reach the writer as notes
+    if text is not None and _judges_without_a_fact(text, given, _names_shown(shaped)):      # BEN-3: facts come as notes
         await t.span("b13", sub_question_id=sq_id, status="fail", ms=0, error_code="judging_word")
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     await t.span("b12", sub_question_id=sq_id, status="ok" if text else "no_text", ms=_ms(started),
@@ -1122,8 +1126,19 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
 _JUDGING = re.compile(r"\b(" + "|".join(benchmarks.JUDGING) + r")\b", re.IGNORECASE)
 
 
-def _judges_without_a_fact(text: str, facts: str) -> bool:
-    """BEN-3: a judging word in the text that no fact of code gave to the writer."""
+def _names_shown(shaped: dict[str, ShapedRun]) -> set[str]:
+    """The row values and labels of the card."""
+    return {v for sr in shaped.values()
+            for v in (sr.measure_label, sr.dimension_label, *(x for row in sr.rows for x in row.values()))
+            if isinstance(v, str)}
+
+
+def _judges_without_a_fact(text: str, facts: str, names: set[str]) -> bool:
+    """BEN-3: a judging word in the text that no fact of code gave to the writer. A word inside a name that the card
+    shows ("Good Foods") is no judgement. A name that is only the judging word itself does not count as such a name."""
+    for name in sorted(names, key=len, reverse=True):
+        if _JUDGING.search(name) and re.search(r"\w", _JUDGING.sub("", name)):
+            text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.IGNORECASE)
     allowed = {m.group(1).lower() for m in _JUDGING.finditer(facts)}
     return any(m.group(1).lower() not in allowed for m in _JUDGING.finditer(text))
 

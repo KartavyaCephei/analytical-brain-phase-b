@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar as _cal
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from phase_b.contracts.ir import BenchmarkUse, Filter, IRv1, TimeRange
@@ -18,6 +18,7 @@ from phase_b.contracts.run import TableSpec, VisualData
 from phase_b.contracts.s1_ext import Benchmark
 from phase_b.contracts.user import UserContext
 from phase_b.engine import merge_keys
+from phase_b.engine.hidden import Hidden
 from phase_b.index import policy
 
 # ---- texts (BEN-T1 to BEN-T8)
@@ -128,6 +129,11 @@ def _not_judged(target: bool = False) -> Judgement:
     return Judgement([T3_TARGET if target else T3])
 
 
+def not_judged(use: BenchmarkUse) -> Judgement:
+    """BEN-T3 for a use whose comparison could not be made (BEN-10): the number stays."""
+    return _not_judged(use.kind == "benchmark" and use.asked == "target")
+
+
 def _tone(words: list[str]) -> str | None:
     """The tone of ONE judged number: only from a judging word that code made (BEN-3)."""
     if len(words) != 1:
@@ -138,7 +144,8 @@ def _tone(words: list[str]) -> str | None:
 
 # ================================================================ small helpers
 def _num(v) -> Decimal | None:
-    if v is None or isinstance(v, bool):
+    """A number to calculate with; None for no value and for a hidden small group (step 3, engine/hidden.py)."""
+    if v is None or isinstance(v, (bool, Hidden)):
         return None
     return v if isinstance(v, Decimal) else Decimal(str(v))
 
@@ -202,11 +209,15 @@ def _own_filters(info, ir: IRv1) -> list[Filter]:
     return [f for f in ir.filters if f not in defaults]
 
 
-def _limited(info, user: UserContext, view: str, dataset: str) -> tuple[bool, list[str]]:
-    """(the user has a row limit on `dataset` in `view`, the columns of its grants and deny rules)."""
-    acc = policy.resolve(info, user, view, dataset)
-    cols = [p.key for p in acc.predicates] + [f"{dataset}.{g.column}" for g in acc.denies]
-    return acc.kind == "GRANTS" or bool(acc.denies), cols
+def _limited(info, user: UserContext, view: str) -> tuple[bool, list[str]]:
+    """(the user has a row limit in the area `view`, the columns of all its grants and deny rules). Every table of the
+    area counts: the engine applies the rights of each of them (rls.view_policies)."""
+    limited, cols = False, []
+    for dataset in info.views[view].datasets:
+        acc = policy.resolve(info, user, view, dataset)
+        cols += [p.key for p in acc.predicates] + [f"{dataset}.{g.column}" for g in acc.denies]
+        limited |= acc.kind == "GRANTS" or bool(acc.denies)
+    return limited, cols
 
 
 def _against(value: Decimal, other: Decimal, dirn: str | None, what: str) -> str:
@@ -230,6 +241,16 @@ def _table(run_id: str, title: str, columns: list[str], rows: list[list]) -> Tab
 
 
 # ================================================================ the comparison
+def critical(ctx, irs: list[IRv1], resolved) -> bool:
+    """BEN-4: a critical data problem of step 6 touches the tables and the period of these plans."""
+    records = getattr(ctx, "data_problems", None) or ()
+    if not records:
+        return False
+    from phase_b.flow import problems                   # local: step 6 module
+    return any(p.severity == "critical"
+               for p in problems.for_card(ctx.manifest, ctx.user, records, irs, [resolved] * len(irs)))
+
+
 async def judge(engine, ctx, gctx, ir: IRv1, resolved, sr, *, guard_units=None) -> Judgement:
     """Compare the number of one plan (`sr`, its ShapedRun) with what `ir.benchmark` asks for."""
     info = policy.get_model(ctx.manifest)
@@ -305,8 +326,8 @@ async def _target(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark, guard
         return Judgement([T2])
     view = views[0]
     limited_any = False                                                                   # BEN-30, BEN-31
-    for v, ds in ((ir.view, measure.split(".", 1)[0]), (view, b.measure.split(".", 1)[0])):
-        limited, cols = _limited(info, user, v, ds)
+    for v in (ir.view, view):
+        limited, cols = _limited(info, user, v)
         if limited:
             limited_any = True
             if ir.rules or any(not any(_same(info, c, s) for s in b.splits) for c in cols):
@@ -341,13 +362,18 @@ async def _target(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark, guard
         if e.code == "merge_key_ambiguous":
             return Judgement([], refused=e.code)
         return _not_judged(True)
-    dirn, what = direction(info, measure), "the target"
+    quiet = critical(ctx, [ir, target_ir], resolved)                                     # BEN-4
+    dirn, what = (None if quiet else direction(info, measure)), "the target"
     k = len(own_keys)
     rows, facts, no_data = [], [], 0
     for m in merged:
         keys, value, target, has_value = m[:k], _num(m[k]), _num(m[k + 1]), m[k + 2]
         if not has_value:
             no_data += 1                                                                  # BEN-29
+            continue
+        if isinstance(m[k], Hidden) or isinstance(m[k + 1], Hidden):                      # step 3: never compared
+            rows.append([*keys, m[k] if isinstance(m[k], Hidden) else _show(value),
+                         m[k + 1] if isinstance(m[k + 1], Hidden) else _show(target), None, None, None])
             continue
         label = _label(dict(zip(own_keys, keys)), own_keys)
         if target is None or value is None:                                               # BEN-28
@@ -377,8 +403,13 @@ async def _earlier(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark) -> J
     if end.day == 1 and end <= today:                                   # whole months
         before = (_add_months(start, -back), _add_months(end, -back))
     elif start <= today <= end:                                         # the current period up to today (BEN-12)
+        # up to today ends at today + 1 (b6_resolve._relative_span): today is in the number, and in the earlier part;
+        # that part never goes past its own period (the month start after its last day, moved back)
+        stop = min(end, today + timedelta(days=1))
+        last = stop - timedelta(days=1)
         first = _add_months(start, -back)
-        before = (first, first + (today - start))
+        own_end = _add_months(date(last.year, last.month, 1), 1 - back)
+        before = (first, min(first + (stop - start), own_end))
     else:
         return _not_judged()
     if sr.run.rows_meta is not None and sr.run.rows_meta.truncated:
@@ -397,14 +428,16 @@ async def _earlier(engine, ctx, gctx, info, ir, resolved, sr, b: Benchmark) -> J
         merged = merge_keys.merge_rows([mine, theirs], len(keys), [True, True], widths=[1, 1])
     except merge_keys.MergeRefusal:
         return _not_judged()
-    dirn, what = direction(info, measure), "the earlier period"
+    quiet = critical(ctx, [ir, past], resolved)                                           # BEN-4
+    dirn, what = (None if quiet else direction(info, measure)), "the earlier period"
     rows, facts = [], []
     k = len(keys)
     for m in merged:
         vals, value, prev = m[:k], _num(m[k]), _num(m[k + 1])
         label = _label(dict(zip(keys, vals)), keys)
-        if value is None or prev is None:
-            rows.append([*vals, _show(value), _show(prev), None, None, None])
+        if value is None or prev is None:                   # also a hidden small group (step 3): never compared
+            rows.append([*vals, m[k] if isinstance(m[k], Hidden) else _show(value),
+                         m[k + 1] if isinstance(m[k + 1], Hidden) else _show(prev), None, None, None])
             continue
         diff = value - prev
         words = _against(value, prev, dirn, what)
@@ -434,11 +467,11 @@ def _threshold(ctx, info, ir, resolved, sr, b: Benchmark) -> Judgement:
     if not _complete(info, resolved.time.start, resolved.time.end, b.per, ir.time_grain, resolved.today):
         return _not_judged()
     measure = ir.measures[0]
-    if _limited(info, ctx.user, ir.view, measure.split(".", 1)[0])[0]:                     # BEN-32
+    if _limited(info, ctx.user, ir.view)[0]:                                                # BEN-32
         return _not_judged()
     if sr.run.rows_meta is not None and sr.run.rows_meta.truncated:
         return _not_judged()
-    dirn = direction(info, measure)
+    dirn = None if critical(ctx, [ir], resolved) else direction(info, measure)              # BEN-4
     texts = [T1.format(name=b.name, source=b.source)]
     for r in sr.rows:
         value = _num(r.get(measure))
@@ -450,6 +483,8 @@ def _threshold(ctx, info, ir, resolved, sr, b: Benchmark) -> Judgement:
             texts.append(f"{label}: {_text(value)} is {' and '.join(parts)}.")
         else:
             texts.append(f"{label}: {_text(value)} is {limit_word(value, b.warn, b.bad, dirn)}.")
+    if len(texts) == 1:                                     # every value hidden (step 3) or blank: nothing judged
+        return _not_judged()
     return Judgement(texts, list(texts), status="compared", name=b.name)
 
 
@@ -464,7 +499,7 @@ async def _usual(engine, ctx, gctx, info, ir, resolved, sr) -> Judgement:
         return _not_judged()
     if not _complete(info, start, end, "month", None, resolved.today):
         return _not_judged()
-    if _limited(info, ctx.user, ir.view, measure.split(".", 1)[0])[0]:                     # BEN-32
+    if _limited(info, ctx.user, ir.view)[0]:                                                # BEN-32
         return _not_judged()
     if ext.change_unit != "pct" or len(sr.rows) != 1:                                       # BEN-37
         return _not_judged()

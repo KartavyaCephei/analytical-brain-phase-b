@@ -59,6 +59,8 @@ KIND_TEXT = "This kind of benchmark is not supported yet."
 STEP_6 = "needs step 6 (data problems): LoadedContext.data_problems does not exist yet"
 STEP_8 = "needs step 8 (value meanings): a column with value meanings is still refused"
 STEP_10 = "needs steps 10 and 8 (calculated rule with the stored code of a status)"
+STEP_8_RULE = ("needs step 8: step 10 is joined (lead review 02), but the filter \"Cancelled\" is a value meaning, and "
+               "the gate of step 8 still refuses it (\"Order status has business words ...\")")
 
 
 # ================================================================ periods and plans
@@ -172,6 +174,7 @@ MADE_CUSTOMERS = [(c, r, s, m) for c, m, orders in (
     ("K4", 11, "N:D N:D N:D"), ("K5", 11, "S:CANC S:CANC S:CANC"), ("K6", 11, "N:C"))
     for r, s in (({"N": "North", "S": "South"}[o.split(":")[0]], o.split(":")[1]) for o in orders.split())]
 MADE_CUSTOMER_TARGETS = [("North", date(2025, 11, 1), 1), ("South", date(2025, 11, 1), 3)]
+MADE_BRAND = [(date(2022, 1, 10), "Good Foods", 70), (date(2022, 1, 11), "North", 30)]      # BEN-3: a name in the data that holds a judging word
 
 
 def _add_rows(dsn: str) -> None:
@@ -179,6 +182,7 @@ def _add_rows(dsn: str) -> None:
     orders += [(9100 + i, c, date(2025, m, 3), date(2025, m, 3), r, s, 10)
                for i, (c, r, s, m) in enumerate(MADE_CUSTOMERS)]
     orders += [(9200 + i, "UN", d, d, r, "D", v) for i, (d, r, v) in enumerate(MADE_STORED_N)]
+    orders += [(9300 + i, "UB", d, d, r, "D", v) for i, (d, r, v) in enumerate(MADE_BRAND)]
     with psycopg.connect(admin_dsn_of(dsn), autocommit=True) as conn, conn.cursor() as cur:
         cur.executemany("INSERT INTO wh_shop.shop_orders2 VALUES (%s,%s,%s,%s,%s,%s,%s)", orders)
         cur.executemany("INSERT INTO wh_shop.shop_targets VALUES (%s,%s,%s)", MADE_TARGETS)
@@ -322,6 +326,16 @@ def test_the_writer_may_not_judge_without_a_fact(shop, keys):
     """BEN-3: no benchmark was asked, so there is no judging word."""
     seen = ask(shop("base"), keys, plan(use=None), narrative="The order value is worse.")
     assert "worse" not in (seen.card.narrative or "")
+
+
+@pytest.mark.parametrize("narrative, stays", [
+    ("Sales of Good Foods are listed.", True), ("Sales of Good Foods are good.", False), ("Good Foods sold the most.", True),
+], ids=["name_in_the_card", "judgement_beside_the_name", "name_and_a_comparison"])
+def test_a_name_that_the_card_shows_is_no_judgement(shop, keys, narrative, stays):
+    """BEN-3: "Good" in the name of a value that the card shows is no judging word; beside the name it still is."""
+    seen = answered(ask(shop("base"), keys, plan(use=None, dims=[REGION], time=month(1, 2022)), narrative=narrative))
+    assert seen.row("Good Foods", 70), seen.rows
+    assert seen.card.narrative == (narrative if stays else None), seen.card.narrative_notice
 
 
 @pytest.mark.parametrize("ir, value, targets", [
@@ -681,7 +695,6 @@ def test_a_follow_up_sets_the_benchmark_and_another_measure_removes_it():
 
 
 # ================================================================ a critical data problem (BEN-4)
-@pytest.mark.skip(reason=STEP_6)
 def test_no_judging_word_with_a_critical_data_problem(shop, keys, monkeypatch):
     """BEN-4 (HON-04): the numbers and the warning stay."""
     from phase_b.flow import b1_load
@@ -706,7 +719,7 @@ ACTIVE = [RuleUse(name="active customers")]
 NOVEMBER, CANCELLED = month(11), [eq(STATUS, "Cancelled")]
 
 
-@pytest.mark.skip(reason=STEP_10)
+@pytest.mark.skip(reason=STEP_8_RULE)
 @pytest.mark.parametrize("over, role, judged, total", [
     (dict(dims=[REGION], rules=ACTIVE, filters=CANCELLED), "store_owner", True, None),
     (dict(dims=[REGION], filters=CANCELLED), "store_owner", False, None),
@@ -729,7 +742,7 @@ def test_a_target_on_a_rule(shop, keys, over, role, judged, total):
     assert "above" in seen.said and "below" in seen.said
 
 
-@pytest.mark.skip(reason=STEP_10)
+@pytest.mark.skip(reason=STEP_8_RULE)
 def test_turn_three_of_the_release_conversation(shop, keys):
     """REL-3 BEN-20 BEN-22: conversation.yaml, turn 3 "Is that below target?"."""
     ir = plan(CUSTOMERS, dims=[REGION], use=TARGET, rules=ACTIVE, filters=CANCELLED)
@@ -846,3 +859,165 @@ def test_events_of_one_client_are_not_read_by_another(shop, keys):
                 assert conn.execute("SELECT COUNT(*) FROM phase_b.events").fetchone()[0] == 0
     finally:
         _store(one)
+
+
+# ================================================================ lead review 02, A: rights of every table of the area
+ALPHA_SALES, ALPHA_REGION = "events_a.measure_a", "events_a.region_code"
+
+
+def _alpha_doc():
+    """F-alpha: the area view_a holds four tables. Role seg_deny has all rows, but a deny rule on segments_a.tier: a
+    column of ANOTHER table of the area, not a split. The engine applies it (rls.view_policies)."""
+    from pathlib import Path
+    doc = h.clone(h.read_doc(Path(__file__).parent / "fixtures" / "alpha" / "model.yaml"))
+    tenant = h.tenant(doc)
+    tenant["roles"].append({"name": "seg_deny", "access_scope": "all_rows",
+                            "deny_rules": [{"role": "seg_deny", "dataset": {"parts": ["wh_a", "segments_a"]},
+                                            "column": "tier", "op": "eq", "value_source": "literal",
+                                            "values": ["gold"]}]})
+    ext = h.ext_data(h.metric(doc, "events_a", "measure_a"))
+    ext.update(desired_direction="increase", usual_change=0.2, usual_change_source="analyst", benchmarks=[
+        {"name": "alpha target", "kind": "target", "source": "owner", "measure": "event_items_a.measure_c",
+         "per": "month", "splits": [ALPHA_REGION]},
+        {"name": "alpha limits", "kind": "threshold", "source": "owner", "per": "month", "warn": 5, "bad": 1}])
+    return doc
+
+
+class _NoEngine:
+    """The comparison must stop before any extra statement."""
+    calls = 0
+
+    async def run(self, *a, **k):
+        self.calls += 1
+        from phase_b.engine.base import EngineResult
+        return EngineResult([("code_1", 3)], [ALPHA_REGION, "event_items_a.measure_c"], "ok")
+
+
+@pytest.mark.parametrize("use, dims, text", [(TARGET, [ALPHA_REGION], T3_TARGET), (THRESHOLD, [], T3), (USUAL, [], T3)],
+                         ids=["target", "threshold", "usual_change"])
+def test_a_right_on_another_table_of_the_area_stops_the_judgement(use, dims, text):
+    """BEN-30 BEN-32 (lead review 02, A): every table of the area counts, for the number and for the target."""
+    from phase_b.contracts.user import UserContext
+    from phase_b.contracts.run import QueryRun
+    doc = _alpha_doc()
+    user = UserContext(tenant_id="t", user_id="u", roles=["seg_deny"], attributes={})
+    ctx = SimpleNamespace(manifest=doc, user=user)
+    ir = IRv1(view="view_a", measures=[ALPHA_SALES], dimensions=dims, time=month(3), benchmark=use)
+    resolved = SimpleNamespace(time=SimpleNamespace(start=date(2025, 3, 1), end=date(2025, 4, 1)),
+                               today=date(2025, 4, 6))
+    run = QueryRun(run_id="r0", sub_question_id="q", purpose="headline_kpi", ir=ir, sql=None, params=None,
+                   statements=1, rows_meta=None, shape=None, status="ok")
+    sr = SimpleNamespace(run=run, rows=[{ALPHA_REGION: "code_1", ALPHA_SALES: 4}] if dims else [{ALPHA_SALES: 4}])
+    engine = _NoEngine()
+    got = asyncio.run(benchmarks.judge(engine, ctx, None, ir, resolved, sr))
+    assert got.texts == [text] and got.table is None and engine.calls == 0, got
+
+
+# ================================================================ lead review 02, B: an open period up to today
+class _Spy:
+    """Records the periods of the queries that the turn sends (the number, then the earlier period)."""
+    def __init__(self, engine):
+        self.engine, self.periods = engine, []
+
+    async def run(self, ir, *a, **k):
+        if ir.time is not None and ir.time.kind == "absolute":
+            self.periods.append((ir.time.start, ir.time.end))
+        return await self.engine.run(ir, *a, **k)
+
+
+# "this month to date" as B6 resolves it: up to today + 1 (b6_resolve._relative_span); written as that range, so the
+# open-period question of the detectors (4b) does not come first
+@pytest.mark.parametrize("time, now, before", [
+    (span(date(2025, 4, 1), date(2025, 4, 7)), APRIL_6, (date(2025, 3, 1), date(2025, 3, 7))),
+    (span(date(2025, 4, 1), date(2025, 4, 6)), APRIL_6, (date(2025, 3, 1), date(2025, 3, 6))),
+    (span(date(2025, 3, 1), date(2025, 3, 31)), datetime(2025, 3, 30, 12, tzinfo=timezone.utc),
+     (date(2025, 2, 1), date(2025, 3, 1))),
+], ids=["month_to_date_on_6_april", "spec_1_to_5_april", "february_is_never_passed"])
+def test_an_open_period_counts_today(shop, keys, monkeypatch, time, now, before):
+    """BEN-12 (lead review 02, B): a period up to today ends at today + 1, so today is in the number and the earlier
+    part has as many days; it never goes past its own period."""
+    world = shop(*earlier())
+    spy = _Spy(world.engine)
+    answered(ask(SimpleNamespace(pub=world.pub, engine=spy, pb_db=world.pb_db), keys, plan(time=time), now=now))
+    assert before in spy.periods, spy.periods
+
+
+# ================================================================ lead review 02, C: the number is always given
+class _FailSecond:
+    """The query of the number runs; the next one (target, earlier period, month before) raises."""
+    def __init__(self, engine):
+        self.engine, self.calls = engine, 0
+
+    async def run(self, ir, *a, **k):
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError("secret detail of the warehouse")
+        return await self.engine.run(ir, *a, **k)
+
+
+@pytest.mark.parametrize("key, changes, ir, value, text", [
+    ("base", (), plan(dims=[REGION], use=TARGET), 1300, T3_TARGET),
+    ("earlier", (bench(SALES, LAST_MONTH),), plan(), 1550, T3),
+    ("usual", (usual(),), plan(time=month(2, 2024), use=USUAL), 120, T3),
+], ids=["target", "earlier_period", "usual_change"])
+def test_a_failing_benchmark_query_keeps_the_number(shop, keys, monkeypatch, key, changes, ir, value, text):
+    """BEN-10 (lead review 02, C): the card keeps its number and shows BEN-T3; the trace holds only the class."""
+    world = shop(key, *changes)
+    sinks, real_sink = [], ListTraceSink
+
+    def sink():
+        sinks.append(real_sink())
+        return sinks[-1]
+
+    monkeypatch.setitem(globals(), "ListTraceSink", sink)
+    seen = ask(SimpleNamespace(pub=world.pub, engine=_FailSecond(world.engine), pb_db=world.pb_db), keys, ir)
+    not_judged(seen, text)
+    assert seen.row(value) and "secret detail" not in seen.said
+    traced = repr(sinks[0].events)
+    assert "RuntimeError" in traced and "secret detail" not in traced
+
+
+# ================================================================ lead review 02, D: small groups (step 3)
+def _hidden_case(use, rows, engine_rows):
+    from phase_b.contracts.run import QueryRun
+    from phase_b.contracts.user import UserContext
+    from phase_b.engine.base import EngineResult
+    doc = _alpha_doc()
+    user = UserContext(tenant_id="t", user_id="u", roles=["role_all"], attributes={})
+    dims = [ALPHA_REGION] if rows and ALPHA_REGION in rows[0] else []
+    ir = IRv1(view="view_a", measures=[ALPHA_SALES], dimensions=dims, time=month(3), benchmark=use)
+    resolved = SimpleNamespace(time=SimpleNamespace(start=date(2025, 3, 1), end=date(2025, 4, 1)),
+                               today=date(2025, 4, 6))
+    run = QueryRun(run_id="r0", sub_question_id="q", purpose="headline_kpi", ir=ir, sql=None, params=None,
+                   statements=1, rows_meta=None, shape=None, status="ok")
+
+    class Engine:
+        async def run(self, query, *a, **k):
+            m = query.measures[0]
+            return EngineResult(list(engine_rows), [*query.dimensions, m], "ok")
+
+    return asyncio.run(benchmarks.judge(Engine(), SimpleNamespace(manifest=doc, user=user), None, ir, resolved,
+                                        SimpleNamespace(run=run, rows=rows)))
+
+
+@pytest.mark.parametrize("side", ["number", "target"])
+def test_a_hidden_small_group_is_never_compared(side):
+    """Step 3 + BEN-28 (lead review 02, D): no difference, percentage, judging word or fact from a hidden count, on
+    either side; the other group is still compared."""
+    from phase_b.engine.hidden import Fewer
+    few = Fewer("fewer than 5")
+    rows = [{ALPHA_REGION: "code_1", ALPHA_SALES: few if side == "number" else 7},
+            {ALPHA_REGION: "code_2", ALPHA_SALES: 9}]
+    targets = [("code_1", 6 if side == "number" else few), ("code_2", 8)]
+    got = _hidden_case(TARGET, rows, targets)
+    by = {r[0]: r for r in got.table.data.rows}
+    assert by["code_1"][3:] == [None, None, None], by["code_1"]
+    assert by["code_2"][3:5] == [1, 0.125] and "above" in by["code_2"][5]
+    assert not any("code_1" in f for f in got.facts), got.facts
+
+
+@pytest.mark.parametrize("use", [THRESHOLD, USUAL], ids=["threshold", "usual_change"])
+def test_a_hidden_single_number_is_not_judged(use):
+    from phase_b.engine.hidden import Fewer
+    got = _hidden_case(use, [{ALPHA_SALES: Fewer("fewer than 5")}], [(3,)])
+    assert got.texts == [T3] and not any(w in " ".join(got.facts) for w in ("limit", "usual monthly change"))
