@@ -9,7 +9,7 @@ import sqlglot
 from sqlglot import exp
 
 from phase_b.contracts.s1_ext import Benchmark, RelationshipExt
-from phase_b.s1 import benchmark_checks, measure_shapes, rule_checks, value_meaning
+from phase_b.s1 import benchmark_checks, measure_shapes, personal, rule_checks, value_meaning
 from phase_b.s1.errors import LoaderRefusal
 
 _UP, _DOWN = "up", "down"
@@ -202,6 +202,45 @@ def _check_dates(m) -> None:
             raise _refuse("measure_date_not_in_view", member=mid, date=ext.date)
 
 
+def _check_personal(m) -> None:
+    """Spec 5.1: a protected column is only counted and never filters, splits or names a unit (PRV-3, PRV-4, PRV-22)."""
+    p = personal.of(m)
+    if not p.active:
+        return
+
+    def refuse_if(bad: bool, **where) -> None:
+        if bad:
+            raise _refuse("personal_data_not_allowed_here", **where)
+
+    for mid in p.open_copies():
+        refuse_if(True, member=mid, field="expression")
+    for mid in m.metrics:
+        if p.shows_a_value(mid):
+            raise _refuse("measure_shows_personal_data", member=mid)
+    for mid in m.fields:
+        refuse_if(p.protected(mid) and _is_time(m, mid), member=mid, field="time_dimension")
+    for name, ext in m.ds_ext.items():
+        refuse_if(bool(ext.freshness_column) and p.protected(f"{name}.{ext.freshness_column}"),
+                  dataset=name, field="freshness_column")
+    for v in m.views:
+        for mid in (*v.time_dimensions, *(d.filter.member for d in v.ext.default_filters)):
+            refuse_if(p.protected(mid), view=v.name, member=mid)
+    for mid, ext in m.metric_ext.items():
+        ds = mid.split(".", 1)[0]
+        for attr in ("currency_column", "unit_column"):
+            column = getattr(ext, attr)
+            refuse_if(bool(column) and p.protected(f"{ds}.{column}"), member=mid, field=attr)
+        for b in ext.benchmarks:
+            if isinstance(b, Benchmark):
+                used = [*b.splits, *(f.member for f in b.filters), *([b.by] if b.by is not None else [])]
+                refuse_if(any(p.protected(x) for x in used), member=mid, benchmark=b.name)
+    tables = {tuple(e.ident.parts): n for n, e in m.ds_ext.items()}
+    for g in [*m.tenant.row_grants, *(g for r in m.tenant.roles for g in r.deny_rules)]:
+        column = f"{tables[tuple(g.dataset.parts)]}.{g.column}"
+        refuse_if(p.protected(column) and not (column in p.keys and p.kind(column) == personal.COUNT_ONLY),
+                  role=g.role, member=column, field="row_right")
+
+
 def check_static(m) -> None:
     _check_references(m)
     _check_words(m)
@@ -209,6 +248,7 @@ def check_static(m) -> None:
     _check_value_meanings(m)
     _check_benchmarks(m)
     _check_dates(m)
+    _check_personal(m)
     for rule in m.rules:
         if rule.kind not in _BUILT_RULES:                               # CHK-18
             raise _refuse("rule_kind_not_supported", rule=rule.name, kind=rule.kind)
@@ -282,6 +322,21 @@ def check_values(m, run, sample: bool, item, rows) -> list:
             if count:
                 out.append(item(f"level_not_unique:{level.name}:{lower}", status,
                                 f"warning: {count} value(s) have more than one upper value"))
+    out += [item(f"rule_without_count:{name}", "ok", "warning: no measure counts the entity of the rule")
+            for name in rule_checks.without_count(m)]
+    p = personal.of(m)                                                  # PRV-5
+    for mid in m.fields:
+        key = p.person_key(mid)
+        if key is None:
+            continue
+        ds, name = mid.split(".", 1)
+        top, limit = rows(run, _sample(sample))
+        count = run(f"SELECT COUNT(*) FROM (SELECT k FROM (SELECT {top}{m.expr(ds, key.split('.', 1)[1])} AS k, "
+                    f"{m.expr(ds, name)} AS v FROM {m.table(ds)}{limit}) s "
+                    f"WHERE k IS NOT NULL AND v IS NOT NULL GROUP BY k HAVING COUNT(DISTINCT v) > 1) g")[0][0]
+        if count:
+            out.append(item(f"person_key_not_unique:{mid}", status,
+                            f"warning: {count} person key(s) have more than one value of this column"))
     out += [item(name, "ok", "warning: a formula reads stored values that have business words")
             for name in _measures_that_read(m)]
     for mid, meanings in _meanings(m).items():                          # CHK-11

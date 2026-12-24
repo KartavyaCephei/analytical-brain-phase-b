@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from phase_b.contracts.ir import Compare, Filter, IRv1, TimeRange
 from phase_b.contracts.plan import DistinctValuesRequest
 from phase_b.contracts.s1_ext import CalendarConfig
+from phase_b.flow import dates
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.engine.bucket_position import align_range
 from phase_b.index import policy, s2
@@ -81,6 +82,7 @@ class ResolvedIR:
     time: ResolvedRange
     compare: ResolvedCompare | None
     applied: list[str]          # "default_time_range", "all_time_default", "default_filter:<member>"
+    date_notes: list[str] = field(default_factory=list)     # which date each measure with its own date was read by
 
 
 # ---------- time zone ----------
@@ -272,12 +274,12 @@ def _view_ext(ctx: LoadedContext, view: str):
     return policy.get_model(ctx.manifest).views[view].ext
 
 
-def dates_of_filters(ir: IRv1, ext) -> TimeRange | None:
+def dates_of_filters(ir: IRv1, ext, date: str | None = None) -> TimeRange | None:
     """FLT-6: without a time range, the user's date filter on the main time field of the view (`ext`) is the time
     range: all time, limited by the filter. None: no such filter, the default time range of the view applies ("has a
     date" names no date)."""
     default = ext.default_time_range
-    main = (default.time_dim if default is not None else None) or ext.default_time_dim
+    main = date or (default.time_dim if default is not None else None) or ext.default_time_dim      # SRP-40
     if ir.time is None and any(f.member == main and f.op != "is_not_null" for f in ir.filters):
         return TimeRange(kind="all_time", time_dim=main)
     return None
@@ -290,8 +292,9 @@ def apply_defaults(ir: IRv1, ctx: LoadedContext) -> tuple[IRv1, list[str]]:
     applied: list[str] = []
     update: dict = {}
     if ir.time is None:
-        if (dates := dates_of_filters(ir, ext)) is not None:
-            update["time"] = dates
+        own = dates.of_plan(policy.get_model(ctx.manifest), ir)[0]
+        if (found := dates_of_filters(ir, ext, own)) is not None:
+            update["time"] = found
         elif ext.default_time_range is not None:
             update["time"] = ext.default_time_range
             applied.append("default_time_range")
@@ -344,6 +347,9 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     today = local_today(now, tz)
     explicit = ir.time is not None
     eff, applied = apply_defaults(ir, ctx)
+    date, date_notes = dates.of_plan(policy.get_model(ctx.manifest), ir)
+    if date is not None:
+        eff = dates.with_date(eff, date)
     eff = _one_calendar(eff, cal, asked=explicit)
     cmp_ = resolve_compare(eff.compare, eff.time, cal, today) if eff.compare else None
     if cmp_ is not None and cmp_.mode != eff.compare.compare_mode:  # "how made" shows what was done
@@ -358,7 +364,7 @@ def resolve_ir(ir: IRv1, ctx: LoadedContext, *, now: datetime) -> ResolvedIR:
     else:
         source = next((a for a in applied if a in ("default_time_range", "all_time_default")), "date_filter")
     rr = ResolvedRange(None if sp is None else sp.start, None if sp is None else sp.end, source)
-    return ResolvedIR(eff, tz, today, rr, cmp_, applied)
+    return ResolvedIR(eff, tz, today, rr, cmp_, applied, date_notes)
 
 
 # ---------- filter values ----------

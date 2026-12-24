@@ -1140,7 +1140,7 @@ def test_cube_style_bucket_keys_are_accepted(name):
 def test_subtitle_data_as_of_is_the_tenant_local_date(name):
     ir = w.make_ir(name, time=w.abs_time())
     resolved = w.resolved_of(ir)
-    resolved.tz = "Pacific/Auckland"                  # UTC+12 in May: 15 May 20:00 UTC is 16 May
+    resolved.tz = "Pacific/Auckland"                  # the zone of the user (16 May there) does not move the day
     late = datetime(2025, 5, 15, 20, 0, tzinfo=timezone.utc)
     out, *_ = shape(name, ir, [_row(name)], resolved=resolved, run_kw={"data_as_of": late})
-    assert "data as of 2025-05-16" in out.subtitle
+    assert "data as of 2025-05-15" in out.subtitle

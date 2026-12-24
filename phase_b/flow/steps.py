@@ -18,7 +18,10 @@ from phase_b.flow.b6_resolve import ResolvedIR
 from phase_b.flow.naming import ColumnInfo, row_unit_columns
 
 if TYPE_CHECKING:
+    from phase_b.contracts.plan import PlannedSubQuestion
+    from phase_b.contracts.ui import TurnRecord
     from phase_b.gateway.gateway import GatewayContext
+    from phase_b.llm.usage import LlmCall
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,74 @@ class TraceSink(Protocol):
     No LLM, no warehouse. It must never raise into the turn."""
     def span(self, *, tenant_id: str, turn_id: str, step: str, sub_question_id: str | None = None,
              run_id: str | None = None, **fields) -> None: ...
+
+
+# ================================================================ hooks of the new UI (spec block EF, section 4)
+# A hook never fails a turn: turn.py catches what it raises.
+@runtime_checkable
+class Progress(Protocol):
+    """Step 13 (flow/progress.py). Called on the turn's event loop: it must not block."""
+    def emit(self, turn_id: str, event: dict) -> None: ...
+
+
+@runtime_checkable
+class EvidenceRecorder(Protocol):
+    """Step 12 (flow/evidence.py)."""
+    def step(self, turn_id: str, card: str | None, kind: str, ms: int, facts: dict) -> None: ...
+
+    def build(self, turn_id: str, response: TurnResponse, calls: tuple[LlmCall, ...]) -> dict: ...
+
+
+@runtime_checkable
+class ConversationStore(Protocol):
+    """Step 14 (db/conversations.py). Blocking I/O is allowed: called through asyncio.to_thread."""
+    def save(self, ctx: LoadedContext, record: TurnRecord) -> None: ...
+
+    def read_turn(self, ctx: LoadedContext, turn_id: str) -> TurnRecord | None: ...
+
+    def base_turns(self, ctx: LoadedContext, conversation_id: str) -> list[dict]: ...
+
+
+@runtime_checkable
+class Access(Protocol):
+    """Step 14 (flow/access.py)."""
+    def record(self, ctx: LoadedContext, response: TurnResponse, runs_by_card: dict[str, list[QueryRun]],
+               planned: dict[str, PlannedSubQuestion] | None = None) -> dict: ...
+
+    def allowed(self, ctx: LoadedContext, record: dict) -> bool: ...
+
+
+class NoProgress:
+    def emit(self, turn_id: str, event: dict) -> None:
+        return None
+
+
+class NoEvidence:
+    def step(self, turn_id: str, card: str | None, kind: str, ms: int, facts: dict) -> None:
+        return None
+
+    def build(self, turn_id: str, response: TurnResponse, calls: tuple[LlmCall, ...]) -> dict:
+        return {}
+
+
+class NoConversations:
+    def save(self, ctx: LoadedContext, record: TurnRecord) -> None:
+        return None
+
+    def read_turn(self, ctx: LoadedContext, turn_id: str) -> TurnRecord | None:
+        return None
+
+    def base_turns(self, ctx: LoadedContext, conversation_id: str) -> list[dict]:
+        return []
+
+
+class NoAccess:
+    def record(self, ctx: LoadedContext, response: TurnResponse, runs_by_card: dict[str, list[QueryRun]],
+               planned: dict[str, PlannedSubQuestion] | None = None) -> dict:
+        return {}
+
+    def allowed(self, ctx: LoadedContext, record: dict) -> bool:
+        return False
 
 
 class FakeShape:

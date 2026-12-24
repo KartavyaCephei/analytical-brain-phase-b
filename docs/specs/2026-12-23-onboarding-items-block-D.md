@@ -708,3 +708,14 @@ Steps 8 and 10 can be built at the same time. In step 9 the direction, earlier p
 | 7 | One query with both labels, "active" and "not active", as a split (RUL-9)? | Later. Two query plans give the same numbers now |
 | 8 | Is a value that is exactly on a limit already past it (BEN-15)? | Yes. Onboarding must confirm |
 | 9 | How are T-SQL results proved (D.7)? | A SQL Server test container with invented data, never a client warehouse. Until then the release note says "T-SQL: text checked, numbers not checked" |
+
+## D.11 Decisions of the lead on the questions of step 10 (23 December 2026)
+
+- RUL-25: the rule query carries the currency and unit guard of its measure. Several currencies: refused with `mixed_currency`.
+- The full text of a refusal leaves the engine in `EngineResult.notice`; the texts RUL-T1 to RUL-T5 leave it in `EngineResult.notes`.
+- RUL-16: `rule_count_measure_missing` when a distinct count is asked and the area has no accepted count of the entity; `rule_measure_not_counted` in all other cases.
+- RUL-33: "The filters and the rule removed all rows."
+- A count total when no entity is kept is 0, not blank.
+- D.6: the planner texts for rules and benchmarks enter the prompt only of a model that has a visible rule or benchmark.
+- RUL-27: a body with its own WITH is refused in both dialects.
+- SHR-4: when the measure of a rule declares no date, the default date of the area is one of the members of the rule.

@@ -27,6 +27,24 @@ def _context_text(entity: dict) -> str:
     return ctx if isinstance(ctx, str) else ""
 
 
+def area_names(info: policy.ModelInfo, view: str) -> list[str]:
+    """The business names of an area: its label, and the label and synonyms of its tables (SRP-11, SRP-12). Never its
+    description or "use for" line."""
+    names = [info.views[view].ext.label]
+    by_name = {d["name"]: d for d in info.doc.get("datasets", [])}
+    for ds in info.views[view].datasets:
+        names += [info._m.ds_ext[ds].label, *_synonyms(by_name.get(ds, {}))]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def holds_term(low: str, term: str | None) -> int:
+    """The length of `term` when it stands in the casefolded text as whole words, else 0. "_" counts as a space."""
+    if not term or len(term.strip()) < 2:
+        return 0
+    forms = {term.casefold(), term.casefold().replace("_", " ")}
+    return max((len(f) for f in forms if re.search(rf"(?<!\w){re.escape(f)}(?!\w)", low)), default=0)
+
+
 def card_rows(info: policy.ModelInfo) -> list[dict]:
     rows: list[dict] = []
     for mid, kind in info.kinds.items():
@@ -36,15 +54,17 @@ def card_rows(info: policy.ModelInfo) -> list[dict]:
         ent = info.field(mid) or {}
         name = mid.split(".", 1)[1]
         label = ent.get("label") or ent.get("display_name")
-        syn = _synonyms(ent)
+        syn = list(dict.fromkeys([*_synonyms(ent), *info.glossary_names(mid)]))
         desc = " ".join(x for x in (ent.get("description"), _context_text(ent)) if x)
         text = " ".join(x for x in (name.replace("_", " "), name, label, *syn, desc, *views) if x)
         rows.append(dict(member_id=mid, kind=kind, view_name=views[0], name=name, label=label,
                          synonyms=syn, card_text=text))
     for vname, v in info.views.items():
         text = " ".join([vname.replace("_", " "), vname, "view", *v.datasets])
+        label, names = v.ext.label, area_names(info, vname)
+        syn = [n for n in names if n != label]
         rows.append(dict(member_id=policy.view_member_id(vname), kind="view", view_name=vname,
-                         name=vname, label=None, synonyms=[], card_text=text))
+                         name=vname, label=label, synonyms=syn, card_text=" ".join([text, *names])))
     return rows
 
 
@@ -153,14 +173,7 @@ def exact_search(conn, tenant_id: str, version: int, text: str, allowed: set[str
     low = text.casefold()
     found: list[tuple[int, str]] = []
     for mid, name, label, syns in rows:
-        best = 0
-        for term in (name, label, *(syns or [])):
-            if not term or len(term.strip()) < 2:
-                continue
-            forms = {term.casefold(), term.casefold().replace("_", " ")}
-            for f in forms:
-                if re.search(rf"(?<!\w){re.escape(f)}(?!\w)", low):
-                    best = max(best, len(f))
+        best = max(holds_term(low, term) for term in (name, label, *(syns or [])))
         if best:
             found.append((best, mid))
     found.sort(key=lambda x: (-x[0], x[1]))

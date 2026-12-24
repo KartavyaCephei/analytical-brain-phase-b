@@ -17,17 +17,23 @@ import yaml
 
 from phase_b import config
 from phase_b.contracts.beside import ConfirmedNumber, Event, Place
-from phase_b.contracts.ir import Filter, IRv1, TimeRange
+from phase_b.contracts.ir import Compare, Filter, IRv1, RuleUse, TimeRange
+from phase_b.contracts.plan import CrossFactCombine
 from phase_b.db import connect
+from phase_b.engine import period_sides
 from phase_b.engine import capabilities as cap
 from phase_b.engine.cube import translate
 from phase_b.engine.cube.live_lookup import CubeLiveLookup
+from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.process import CubeProcess
+from phase_b.engine.hidden import Fewer
 from phase_b.flow import b6_resolve
 from phase_b.gateway.guard import add_row_limit, check
 from phase_b.index import policy, s2, s3
 from phase_b.index.distinct import GatewayDistinctSource
 from phase_b.index.s2 import StubLiveLookup
+from phase_b.offline import confirmed
+from phase_b.offline.engine_runner import EngineRunner
 from phase_b.s1 import beside, item_checks, loader
 from phase_b.s1.errors import LoaderRefusal
 from phase_b.s1.loader import load
@@ -76,7 +82,7 @@ class Recorder:
 
 # ================================================================ the warehouse and the models
 @contextmanager
-def shop(statuses: list):
+def shop(statuses: list, customers: list | None = None):
     """A throw-away shop whose table of orders holds one row for each given stored status."""
     with warehouse("shop", config.ADMIN_DSN) as dsn:
         with psycopg.connect(admin_dsn_of(dsn), autocommit=True) as conn:
@@ -85,7 +91,8 @@ def shop(statuses: list):
             with conn.cursor() as cur:
                 cur.executemany(
                     "INSERT INTO wh_shop.shop_orders2 VALUES (%s, %s, %s, %s, 'North', %s, 10.00)",
-                    [(n, f"K{n}", date(2025, 3, n), date(2025, 3, n), s) for n, s in enumerate(statuses, 1)])
+                    [(n, customers[n - 1] if customers else f"K{n}", date(2025, 3, n), date(2025, 3, n), s)
+                     for n, s in enumerate(statuses, 1)])
         yield dsn
 
 
@@ -885,3 +892,158 @@ def test_a_published_version_works_after_a_new_index(dsn, pb_db, proc, app_conn)
     assert look(app_conn, pub, "delivered") == ["Delivered"]
     with engine_of(proc, dsn, pb_db, pub.manifest) as e:
         assert by(e) == BY_STATUS
+
+
+# ================================================================ with personal data, rules, two sides (items 3, 5, 10)
+# one row each: Cancelled has 3 people and 4 orders (Ann stands under two codes), Delivered 2 people and 3 orders
+PEOPLE = [("Ann", "C"), ("Ann", "CANC"), ("Bob", "CANC"), ("Cid", " c "), ("Dee", "D"), ("Dee", "D"), ("Eve", "D")]
+CUSTOMERS = f"{TABLE}.customer_count"
+FEW = "fewer than 3"
+
+
+def people_doc(pii: str | None = "allow_aggregate_only") -> dict:
+    """The shop with value meanings, the rule "active customers" (2 orders in a month) and, with `pii`, a protected
+    customer whose groups must hold 3 people."""
+    doc = main_doc()
+    h.ext_data(doc)["calculated_rules"] = h.ext_data(items_doc())["calculated_rules"]
+    if pii:
+        h.dim_ext(doc, TABLE, "customer_ref").update(pii=pii, person_key="customer_ref")
+        if pii == "mask":
+            h.dim_ext(doc, TABLE, "customer_ref")["mask_form"] = "first_letter"
+        h.tenant(doc)["min_group_size"] = 3
+    return doc
+
+
+@pytest.fixture(scope="module")
+def people(pb_db):
+    with shop([s for _, s in PEOPLE], [c for c, _ in PEOPLE]) as found, CubeProcess(found) as process:
+        engine, runner = engine_for(process, found, pb_db)
+        tenants: dict = {}
+
+        def of(pii: str | None = "allow_aggregate_only"):
+            if pii not in tenants:
+                tenants[pii] = new_tenant()
+                engine.register(tenants[pii], 1, people_doc(pii))
+            return SimpleNamespace(engine=engine, tenant=tenants[pii])
+
+        try:
+            yield of
+        finally:
+            runner.close()
+
+
+def shown(e, ir: IRv1, role: str = "store_owner", measure: str = CUSTOMERS) -> dict:
+    res = run(e, ir, role)
+    assert res.status in ("ok", "empty"), res
+    if not res.rows:
+        return {}
+    key = res.columns.index(STATUS) if STATUS in res.columns else None
+    at = res.columns.index(measure)
+    return {None if key is None else r[key]: str(r[at]) if isinstance(r[at], Fewer) else int(r[at]) for r in res.rows}
+
+
+def test_counts_of_people_split_by_the_word(people):
+    """PRV-15 VAL-7: by code every group would be small; added over the codes Cancelled would be 4."""
+    assert shown(people(), plan(measure=CUSTOMERS, dims=[STATUS])) == {"Cancelled": 3, "Delivered": FEW}
+
+
+@pytest.mark.parametrize("value, expected", [("Cancelled", 3), ("CANC", 3), ("c", 3), ("Delivered", FEW), ("D", FEW)])
+def test_counts_of_people_filtered_by_a_word_or_a_code(people, value, expected):
+    """PRV-15 VAL-12: the group of the word is what is counted and what must be large enough."""
+    assert shown(people(), plan(on_status("eq", value), measure=CUSTOMERS)) == {None: expected}
+
+
+def test_a_right_on_one_code_keeps_a_small_group_hidden(people):
+    """VAL-9 PRV-15: with the right on the stored code C one person is left of the three of the word."""
+    assert shown(people(), plan(measure=CUSTOMERS, dims=[STATUS]), "status_C") == {"Cancelled": FEW}
+
+
+def test_a_masked_list_filtered_by_a_code(people):
+    """PRV-6 PRV-7 VAL-12: one row for each person of the word, masked."""
+    res = run(people("mask"), plan(on_status("eq", "CANC"), dims=[CUSTOMER]))
+    assert res.status == "ok", res
+    at, n = res.columns.index(CUSTOMER), res.columns.index(ORDERS)
+    assert sorted((r[at], int(r[n])) for r in res.rows) == [("A•••", 2), ("B•••", 1), ("C•••", 1)]
+
+
+MARCH = TimeRange(kind="absolute", start=date(2025, 3, 1), end=date(2025, 4, 1))
+
+
+def ruled(*filters: Filter, measure: str = ORDERS, dims=()) -> IRv1:
+    return IRv1(view=VIEW, measures=[measure], dimensions=list(dims), filters=list(filters), time=MARCH,
+                rules=[RuleUse(name="active customers")])
+
+
+@pytest.mark.parametrize("value", ["Cancelled", "CANC", "C"])
+def test_a_rule_with_a_filter_on_a_word_or_a_code(people, value):
+    """RUL-15 VAL-12: Ann is active; her two orders have two codes. With the code alone: 1 order."""
+    assert shown(people(None), ruled(on_status("eq", value)), measure=ORDERS) == {None: 2}
+
+
+def test_a_rule_split_by_the_word(people):
+    """RUL-15 VAL-7: Ann counts once under Cancelled."""
+    ir = ruled(measure=CUSTOMERS, dims=[STATUS])
+    assert shown(people(None), ir) == {"Cancelled": 1, "Delivered": 1}
+
+
+def joined(e, sides, combine, role: str = "store_owner", **how):
+    res = asyncio.run(run_crossview(e.engine, sides, combine, user(e.tenant, role), ctx(e.tenant), **how))
+    assert res.status == "ok", res
+    return res
+
+
+def two_codes(measure: str) -> list[IRv1]:
+    return [plan(on_status("eq", code), measure=measure, dims=[STATUS]) for code in ("C", "CANC")]
+
+
+@pytest.mark.parametrize("pii, measure, both", [(None, ORDERS, 4), ("allow_aggregate_only", CUSTOMERS, 3)],
+                         ids=["stitched", "sides_alone"])
+def test_two_sides_with_codes_of_one_word_give_one_row(people, pii, measure, both):
+    """VAL-7 VAL-12: in one statement and, for counts of people, side by side. By code: two rows or none."""
+    res = joined(people(pii), two_codes(measure), CrossFactCombine(side_indices=[0, 1], ops=["diff"]))
+    at = res.columns.index
+    assert [(r[0], int(r[at(f"a:{measure}")]), int(r[at(f"b:{measure}")])) for r in res.rows] == \
+        [("Cancelled", both, both)]
+
+
+def test_two_periods_split_by_the_word(people):
+    """CMP-5 VAL-7: the first two days hold C and CANC, the next two CANC and " c ": one row."""
+    ir = plan(measure=ORDERS, dims=[STATUS]).model_copy(update={"compare": Compare(kind="arbitrary_periods")})
+    periods = SimpleNamespace(current=(date(2025, 3, 3), date(2025, 3, 5)), previous=(date(2025, 3, 1), date(2025, 3, 3)))   # end excluded
+    sides, combine = period_sides.split_compare(ir, periods)
+    res = joined(people(None), sides, combine, by_position=True)
+    names, found = period_sides.to_compare_rows(res, ir)
+    assert [(r[0], int(r[names.index(ORDERS)])) for r in found] == [("Cancelled", 2)] and len(found[0]) > 2
+
+
+@pytest.mark.parametrize("value", ["Cancelled", "CANC"], ids=["word", "stored_code"])
+def test_a_confirmed_number_with_a_word_or_a_code(indexed, turn_world, admin_conn, pb_db, value):
+    """VAL-13: the real plan runner. With the stored code alone the found number would be 1."""
+    number = ConfirmedNumber(measure=ORDERS, start=date(2025, 3, 1), end=date(2025, 4, 1),
+                             filters=[on_status("eq", value)], value=4, tolerance_pct=0,
+                             data_cutoff=date(2025, 3, 31), source="owner", confirmed_by="owner")
+    number_id = confirmed.store(admin_conn, indexed.tenant, number)
+    try:
+        runner = EngineRunner(turn_world.eng, lambda: connect.connect_app(pb_db))
+        results = confirmed.check(admin_conn, indexed.tenant, indexed.version, runner).results
+        assert [(r.status, r.code, r.found) for r in results] == [("ok", None, 4)]
+    finally:
+        confirmed.retire(admin_conn, indexed.tenant, number_id)
+
+
+# ================================================================ item 3 of the model: the glossary (VAL-14, VAL-23)
+@pytest.fixture(scope="module")
+def termed(dsn, pb_db):
+    doc = main_doc()
+    h.ext_data(doc)["glossary"] = [
+        {"term": "Cancelled", "meaning": "An order that was stopped.", "other_words": ["CANC"], "linked": [STATUS]}]
+    return w4.publish_doc(SimpleNamespace(dsn=dsn), pb_db, doc, index=True)
+
+
+@pytest.mark.parametrize("term", ["CANC", "Cancelled"])
+def test_a_glossary_word_does_not_change_the_word_of_a_value(termed, app_conn, term):
+    assert look(app_conn, termed, term) == ["Cancelled"]
+    assert scan(app_conn, termed, f"orders with status {term}") == [(STATUS, "Cancelled", term)]
+    assert [(i.status, i.value) for i in _resolve(app_conn, termed, term).items] == [("ok", "Cancelled")]
+    assert look(app_conn, termed, term, "status_D") == look(app_conn, termed, "xyz", "status_D") == []
+    assert scan(app_conn, termed, f"orders with status {term}", "status_D") == []

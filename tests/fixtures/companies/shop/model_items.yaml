@@ -295,9 +295,6 @@ datasets:
     display_name: Target value
     description: Sales target for a region and a month
     nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive, unit: AUD}}]
-  nonportable_extensions:
-  - vendor_name: CEPHEI
-    data: {ident: {parts: [wh_shop, shop_targets]}, grain_keys: [region, month]}
 - name: shop_customer_targets
   source: {kind: table, identifier: [wh_shop, shop_customer_targets]}
   primary_key: [region, month]
@@ -334,9 +331,6 @@ datasets:
     display_name: Target customers
     description: Active-customer target for a region and a month
     nonportable_extensions: [{vendor_name: CEPHEI, data: {additivity: additive}}]
-  nonportable_extensions:
-  - vendor_name: CEPHEI
-    data: {ident: {parts: [wh_shop, shop_customer_targets]}, grain_keys: [region, month]}
 relationships:
 - {name: line_to_order, from: order_lines, to: orders,
    from_columns: [order_no], to_columns: [order_no], cardinality: ManyToOne}
@@ -349,7 +343,7 @@ nonportable_extensions:
   data:
     tenant:
       locale: {babel_locale: en_AU, decimal_places: 2, currency_symbol: "$", negative_format: parentheses}
-      calendar: {type: fiscal_month, fiscal_year_start_month: 2, timezone: Australia/Sydney}
+      calendar: {type: fiscal_month, fiscal_year_start_month: 2, fiscal_year_label: end_year, week_start: mon, timezone: Australia/Sydney}
       warehouse_policy: {loader_query_budget: 200, statement_timeout_seconds: 15}
       default_view: sales
       roles:

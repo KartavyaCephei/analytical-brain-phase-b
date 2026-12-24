@@ -26,7 +26,7 @@ Three steps need small changes in shared files. The lead makes them in one commi
 
 | ID | Change | File |
 |---|---|---|
-| SRP-01 | New module with a function that returns the card unchanged: `split(info, sq)`. `_data_card` calls it before B6 (`turn.py:603`). It can return a `b7_gates.Refused`; then the card runs the B7 policy check on the given plan first (as the B6 error path at `turn.py:606-614`), and shows the refusal only when that check passes | `flow/dates.py` (new), `flow/turn.py` |
+| SRP-01 | New module with a function that returns the card unchanged: `split(info, user, sq)`. `_data_card` calls it before B6 (`turn.py:603`). It can return a `b7_gates.Refused`; then the card runs the B7 policy check on the given plan first (as the B6 error path at `turn.py:606-614`), and shows the refusal only when that check passes | `flow/dates.py` (new), `flow/turn.py` |
 | SRP-02 | `explain_members` accepts an id `term:<term>`. B7 does not check it against members and writes no audit row for it. `routes.explain` answers it (SRP-33). Term ids are never added to `policy.allowed_members` | `flow/b7_validate.py` (`_check_policy`, `restricted`) |
 | SRP-03 | `followup.base_of` (`followup.py:30`) saves `time.time_dim = None` when it equals the declared date of the measure of the plan, **only when `capabilities.DECLARATIONS["measure.date"]` is None**. So a follow-up that changes the measure takes the date of the new measure, and until then nothing changes | `flow/followup.py` |
 | LEV-01 | `followup.sub_question` gets an optional argument `ctx=None` and `turn.py:1046` passes it. It may return `followup.Message(text)`. The turn then makes one card: route `acknowledge`, status `ok`, narrative = the text, no query | `flow/followup.py`, `flow/turn.py` |
@@ -126,7 +126,7 @@ New file `tests/test_items_search.py`. Fake planner and fake embedding. Companie
 | SRP-41 | `delivery_count`, April 2025, planner sets `time_dim = order_date` | 4, "Deliveries is dated by Delivery date." (REL-5) |
 | SRP-42 | `order_count`, April 2025, `time_dim = delivery_date` | 4, with the "As asked" sentence |
 | SRP-44 | both measures by region, April 2025 | Orders: North 3. Deliveries: North 4 |
-| SRP-45 | both measures, rank top 1 by region | The text of SRP-45 |
+| SRP-45 | both measures, April 2025, rank top 1 by region | The text of SRP-45 |
 | SRP-03 | "How many orders in April 2025?" then edit `set_measure delivery_count` | 3, then 4 |
 | SRP-01, 02 | the base commit: all old tests; `explain_members = [term:x]` | old tests pass; no audit row for the term id |
 | SRP-13 | area description copied from another area's words | the ranking of areas does not change |
@@ -135,7 +135,7 @@ New file `tests/test_items_search.py`. Fake planner and fake embedding. Companie
 | SRP-41 | both measures, all time, no grain, rank top 1 by region | one plan, runs as today |
 | SRP-43 | `delivery_count`, April 2025 | "Deliveries is dated by Delivery date." in "how made" |
 | SRP-48 | `delivery_count`, no `time`, filter on `order_date` in April | refused `declared_date_not_supported`, no statement |
-| SRP-48 | the same filter and `time` = April 2025 | runs; the period uses the delivery date |
+| SRP-48 | `delivery_count`, `time` = April 2025, filter on `order_date` in March | runs; 1: the period uses the delivery date |
 | SRP-46 | `why` on `delivery_count` | refused `declared_date_not_supported` |
 | SRP-47 | a role that blocks `delivery_date`; `delivery_count`, April 2025 | general refusal, no name, no audit row. If the block also hides the measure, the policy refusal of today comes first |
 | SRP-51 | search for "deliveries" | `delivery_date` is in the context; not for a role that blocks it |

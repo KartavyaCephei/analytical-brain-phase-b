@@ -21,6 +21,7 @@ class LlmCall:
     ms: int
     status: str               # "ok" or an error code
     attempt: int              # 1, 2, ...
+    card: str | None = None   # sub_question_id of a card call; None for a call of the turn
 
 
 class UsageLog:

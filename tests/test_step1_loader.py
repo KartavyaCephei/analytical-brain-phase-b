@@ -222,8 +222,6 @@ def _calendar(kind):
     return mutate
 
 
-def _k_anon(d, fx): h.tenant(d)["min_group_size"] = 5
-def _pii_mask(d, fx): h.dim_ext(d, *fx.meta["pii_dim"])["pii"] = "mask"
 def _max_bytes(d, fx): h.tenant(d)["warehouse_policy"]["max_bytes_scanned"] = 1_000_000
 def _entitlement(d, fx):
     h.tenant(d)["row_grants"].append(_grant(
@@ -243,8 +241,6 @@ def _semi(rule):
     ("deferred_feature:retail_calendar", _calendar("4-4-5"), "calendar"),
     ("deferred_feature:retail_calendar", _calendar("4-5-4"), "calendar"),
     ("deferred_feature:retail_calendar", _calendar("5-4-4"), "calendar"),
-    ("deferred_feature:k_anonymity", _k_anon, "min_group_size"),
-    ("deferred_feature:pii_mask", _pii_mask, "pii"),
     ("deferred_feature:max_bytes_scanned", _max_bytes, "max_bytes_scanned"),
     ("deferred_feature:entitlement_rls", _entitlement, "entitlement"),
     ("deferred_feature:column_mask", _column_mask, "column_masks"),

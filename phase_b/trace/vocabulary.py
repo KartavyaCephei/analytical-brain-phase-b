@@ -29,7 +29,7 @@ rows_truncated periods_differ one_side_only uneven_buckets change_of_first_measu
 invalid_time_range compare_needs_time_range compare_needs_periods
 unknown_scale raw_id_mismatch invalid_number_format direction_sign_conflict number_not_in_card
 raw_id number_in_unknown_word unknown_identifier number_not_in_facts number_of_another_fact comparison_not_in_facts raw_name text_too_long
-rank_or_share group_filter invalid_plan no_period no_such_filter
+rank_or_share group_filter invalid_plan no_period no_such_filter no_such_rule
 dimension_not_allowed dimension_excluded
 rerank_timeout rerank_unavailable rerank_failed search_weak_whole_catalog'''.split())
 ENGINE_CODES = frozenset('''sec3_check_failed policy_predicate_missing warehouse_query_failed
@@ -44,7 +44,7 @@ semi_additive_needs_an_ir semi_additive_mixed_with_other_measures
 semi_additive_mixed_rules_or_datasets semi_additive_time_dimension_of_another_dataset
 semi_additive_cube_body_has_with semi_additive_time_column_missing
 semi_additive_time_dimension_mismatch semi_additive_cube_body_unparsable
-semi_additive_entity_key_not_in_view policy_column_not_a_field dataset_not_reachable'''.split())
+semi_additive_entity_key_not_in_view policy_column_not_a_field dataset_not_reachable rule_sql_not_built'''.split())
 GATEWAY_CODES = frozenset('''empty_sql comment_not_allowed forbidden_function
 limit_not_applicable set_operation_order_by load_window load_window_invalid
 warehouse_connect_failed fabric_settings_missing fabric_settings_invalid
@@ -60,6 +60,7 @@ glossary_term_repeated rule_name_repeated level_repeated level_on_personal_data
 value_meaning_on_personal_data value_meaning_repeated value_meaning_mismatch
 benchmark_repeated benchmark_unit_mismatch measure_date_not_in_view
 rule_kind_not_supported rule_period_required period_invalid period_not_closed
+measure_shows_personal_data personal_data_not_allowed_here
 publish_blocked join_type_inner_undecided
 value_meaning_empty value_meaning_character value_meaning_wrong_type value_meaning_on_key
 rule_measure_not_supported rule_value_invalid rule_members_apart benchmark_limits_reversed'''.split())
@@ -69,9 +70,20 @@ deferred_feature:entitlement_rls deferred_feature:pii_mask
 deferred_feature:column_mask'''.split())
 LOADER_CODES = LOADER_CODES | {"deferred_feature:semi_additive_first",
                              "deferred_feature:semi_additive_avg"}
+# phase_b/offline: the plan runner of the replay and of the confirmed numbers (task 2)
+OFFLINE_CODES = frozenset('''no_stored_plan version_not_loaded no_full_access_role stored_plan_invalid
+route_not_data compare_baseline_missing result_truncated value_ambiguous cube_start_failed
+path_not_in_a_client_folder out_is_not_a_file_in_a_folder file_not_readable file_not_yaml file_not_a_list
+record_invalid tolerance_invalid stored_record_invalid number_unknown report_not_written member_not_found
+result_not_one_value small_group_hidden value_out_of_range date_split_not_supported'''.split())
+
+# new UI (spec block EF 2.2, PAGE): codes of the API and of the page load checks
+UI_CODES = frozenset('''unauthorized no_access verdict_refused invalid_clarify_state not_found conflict invalid_request
+limit_reached server_misconfigured no_published_model internal_error not_pinnable
+personal_data_not_allowed_here'''.split())
 
 ALL_CODES = frozenset(set(get_args(NotCoveredReason)) | FLOW_CODES | ENGINE_CODES |
-    GATEWAY_CODES | LOADER_CODES | {CAP_CODE, REFUSAL_CODE} |
+    GATEWAY_CODES | OFFLINE_CODES | LOADER_CODES | UI_CODES | {CAP_CODE, REFUSAL_CODE} |
     set(capabilities.REFUSALS) | set(CONTRACT_HELP) |
     {'pass', 'fail', 'skipped', 'no_text', 'error', 'cancelled', 'policy_denied', 'schema_drift', 'not_covered', 'unknown_view',
     'no_view', 'no_grant_with_values',

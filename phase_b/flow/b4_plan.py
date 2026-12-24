@@ -15,7 +15,7 @@ from phase_b import config
 from phase_b.config import LIMITS
 from phase_b.contracts.pack import ContextPack
 from phase_b.contracts.plan import PlanOutput
-from phase_b.engine import capabilities
+from phase_b.engine import calculated_rules, capabilities
 from phase_b.flow import b3_retrieve, b4_ambiguity, b4_extras, b4_tools, b7_validate, followup, plan_build
 from phase_b.index import policy
 from phase_b.flow.b1_load import LoadedContext
@@ -180,6 +180,24 @@ class _MissingSetting(Exception):
     pass
 
 
+# lines for a model that has the item; without it the prompt is as before
+_TERM_LINE = "- A question about the meaning of a glossary term: route explain, explain_members = term:<term>."
+_LEVEL_LINES = ("- Follow-up: 'one level down' or 'go deeper' is the edit level_down.",
+                "- 'Go deeper in <value>' is two edits: replace_filter on the level of that value, then level_down.")
+_DATE_LINE = "- Put the period in time, not in filters. Set time_dim only when the question names that date."
+
+
+def _item_lines(ctx: LoadedContext) -> str:
+    info = policy.get_model(ctx.manifest)
+    lines = [_TERM_LINE] if info.visible_terms(ctx.user) else []
+    if info.visible_levels(ctx.user):
+        lines += _LEVEL_LINES
+    if any((ext := info.metric_ext(m)) is not None and ext.date
+           for m in policy.allowed_members(info, ctx.user)):
+        lines.append(_DATE_LINE)
+    return "".join(f"{line}\n" for line in lines)
+
+
 def _system_prompt(ctx: LoadedContext) -> str:
     """Calendar settings come from the tenant settings only: no silent defaults."""
     settings = ctx.settings or {}
@@ -195,7 +213,27 @@ def _system_prompt(ctx: LoadedContext) -> str:
         lookup_per_extra=LIMITS.lookup_per_extra, lookup_max=LIMITS.lookup_max,
         calendar_type=cal["type"], fiscal_year_start_month=cal["fiscal_year_start_month"],
         fiscal_year_label=cal["fiscal_year_label"], week_start=cal["week_start"], timezone=tz,
-        limits=capabilities.prompt_rules())
+        limits=_limits(ctx)) + _item_lines(ctx)
+
+
+_RULE_HELP = """
+- Use `rules` when the question uses the name of a listed rule. For several months, set time_grain to the
+  period of the rule. `keep` "no" keeps the others: those the rule does not hold for.
+- To change the rule of an earlier answer, use the edit set_rule or remove_rule. Without them code keeps it."""
+
+
+def _visible_rules(ctx: LoadedContext) -> list:
+    """(rule, areas) of every calculated rule that this user may see (SHR-4)."""
+    if not getattr(ctx, "manifest", None):
+        return []
+    return calculated_rules.visible(policy.get_model(ctx.manifest), ctx.user)
+
+
+def _limits(ctx: LoadedContext) -> str:
+    """The limits of the product; those of the rules only when the user may see one (D.6, D.11)."""
+    if not _visible_rules(ctx):
+        return capabilities.prompt_rules()
+    return capabilities.prompt_rules(frozenset({"rules"})) + _RULE_HELP
 
 
 # what B3 notes for code and the trace; the prompt text never refers to it, so the LLM does not get it.
@@ -209,6 +247,16 @@ def _context_body(pack: ContextPack, ctx: LoadedContext) -> dict:
     body = pack.model_dump(mode="json", exclude={"members", *_LOG_ONLY})
     body["areas"] = b3_retrieve.area_directory(ctx.manifest, ctx.user)
     body["values"] = [{k: v for k, v in value.items() if k not in ("start", "end")} for value in body["values"]]
+    rules = [{"name": r.name, "other_words": r.other_words, "labels": r.labels or [], "description": r.description,
+              "period": r.per, "areas": areas} for r, areas in _visible_rules(ctx)]
+    if rules:
+        body["rules"] = rules
+    info = policy.get_model(ctx.manifest)
+    if terms := info.visible_terms(ctx.user):
+        body["glossary"] = [{"term": t.term, "meaning": t.meaning, "other_words": list(t.other_words)}
+                            for t in terms]
+    if levels := info.visible_levels(ctx.user):
+        body["levels"] = [{"name": name, "members": members} for name, members in levels]
     kpis = b4_extras.default_kpi_pack(ctx)
     if kpis is not None:
         body["default_kpis"] = kpis

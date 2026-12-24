@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
+from pydantic import field_validator
+
 
 from phase_b.contracts.base import Contract
 from phase_b.contracts.ir import IRv1
@@ -30,11 +32,21 @@ class VisualData(Contract):
     truncated: bool = False
     column_labels: dict[str, str] | None = None       # column id -> display label; hidden members are omitted
     value_labels: dict[str, dict[str, str]] | None = None  # raw bucket date -> fiscal display label
+    # new UI (spec block EF 4.2): the shown texts and colours, made by the server
+    text: list[list[str]] | None = None                  # same shape as rows
+    tone: list[list[Literal["better", "worse", "neutral"] | None]] | None = None
+    share_text: list[str | None] | None = None           # one per row (donut, treemap)
+    series_total_text: dict[str, str] | None = None      # column -> text
+
+
+class AxisTick(Contract):
+    value: float
+    text: str
 
 
 class VisualSpec(Contract):
     kind: Literal["kpi_card", "line", "bar_h", "bar_grouped", "bar_diverging", "donut",
-                  "stacked_bar"]
+                  "stacked_bar", "treemap", "heatmap", "scatter"]
     run_ids: list[str]
     title: str
     subtitle: str
@@ -45,6 +57,16 @@ class VisualSpec(Contract):
     partial_buckets: list[str] = []
     priority: int
     data: VisualData | None = None
+    axis_ticks: dict[str, list[AxisTick]] | None = None  # "value", or "x" and "y" for scatter
+    note: str | None = None
+    alternatives: list[VisualSpec] = []                  # other correct kinds of the same result
+
+    @field_validator("alternatives")
+    @classmethod
+    def _flat(cls, v):
+        if any(a.alternatives for a in v):
+            raise ValueError("an alternative has no alternatives")
+        return v
 
 
 class TableSpec(Contract):
@@ -54,6 +76,7 @@ class TableSpec(Contract):
     truncated: bool
     grand_total: dict[str, float | None] | None
     data: VisualData | None = None
+    grand_total_text: dict[str, str] | None = None
 
 
 class QueryRun(Contract):
@@ -74,3 +97,4 @@ class QueryRun(Contract):
     error_code: str | None = None
     cache_hit: bool = False
     data_as_of: datetime | None = None
+    stale_from: datetime | None = None          # HON-55: with data_as_of from a freshness statement

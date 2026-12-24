@@ -122,6 +122,9 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
     small = n_members <= LIMITS.small_catalog_max_members
     search = config.CATALOG_MODE == "always_search"
     fuzzy_evidence = max((score for _, score in results["fuzzy"]), default=0) >= LIMITS.search_fuzzy_evidence_words
+    info, low = policy.get_model(model), norm.text.casefold()
+    term_word = any(cards.holds_term(low, w) for t in info.visible_terms(user)     # SRP-35
+                    for w in (t.term, *t.other_words))
     weak = not fts and not exact and not fuzzy_evidence and (
         top_cosine is None or top_cosine < LIMITS.not_covered_min_cosine)
     weak_small = weak or (search and small and not exact and not fuzzy_evidence
@@ -130,7 +133,7 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
     whole = small and (not search or weak_small)
     if search and whole:
         signals["fallback"] = WEAK_SEARCH_WHOLE
-    if not whole and not session_ir_active and weak:
+    if not whole and not session_ir_active and weak and not term_word:
         return _refuse("no_matching_member", top_cosine=top_cosine, signals=signals)
 
     kinds: dict[str, tuple[str, str | None]] = {m: ("view", m[5:]) for m in allowed
@@ -143,6 +146,9 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
 
     order = sorted(scores, key=lambda m: (-scores[m], m))
     selected_areas = best_areas(info=policy.get_model(model), user=user, order=order)
+    selected_areas += [v for v in sorted(allowed_views)     # SRP-12: the question names the area
+                       if v not in selected_areas
+                       and any(cards.holds_term(low, n) for n in cards.area_names(info, v))]
     signals["selected_areas"] = selected_areas
     area_members = {m for v in selected_areas for m in policy.get_model(model).view_members(v)
                     if v in mviews.get(m, [])}
@@ -183,6 +189,18 @@ def retrieve(conn, tenant_id: str, version: int, model: dict, user: UserContext,
                 added[m] = ("measure", view)
                 if view not in views:
                     views.append(view)
+    hits = [m for m in order if m in scores]
+    # SRP-51: a found measure brings its declared date; LEV-32: a found level brings the others of its list
+    related = [(date, "time_dimension", m) for m in hits
+               if kinds.get(m, ("",))[0] == "measure" and (date := getattr(info.metric_ext(m), "date", None))]
+    related += [(other, "dimension", m) for _, levels in info.visible_levels(user) for m in hits if m in levels
+                for other in levels]
+    for member, kind, by in related:
+        view = next((v for v in mviews.get(by, []) if v in mviews.get(member, [])), None)
+        if view is not None and member not in chosen and member not in added:
+            added[member] = (kind, view)
+            if view not in views:
+                views.append(view)
     members = [PackMember(member_id=m, kind=kinds.get(m, ("member", None))[0],
                           view=kinds.get(m, ("member", None))[1],
                           score=scores.get(m, 0.0), sources=sources[m]) for m in order]
@@ -257,7 +275,8 @@ def area_directory(model, user):
             value = getattr(view.ext, key, None)
             if value:
                 row[key] = value
-        use = [getattr(info._m.ds_ext[ds], "when_to_use", None) for ds in view.datasets]
+        seen = {info.dataset_of(m) for m in members}     # a table with no visible member gives no line
+        use = [getattr(info._m.ds_ext[ds], "when_to_use", None) for ds in view.datasets if ds in seen]
         if any(use):
             row["when_to_use"] = [u for u in use if u]
         result.append(row)
