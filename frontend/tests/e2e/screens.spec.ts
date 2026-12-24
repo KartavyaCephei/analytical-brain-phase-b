@@ -83,6 +83,17 @@ for (const [size, viewport] of Object.entries(sizes))
         await expect(page.getByText("Orders in week 1", { exact: true })).toBeVisible();
         await check(page, `${size}-${style}-conversations`);
       });
+      test("Home", async ({ page }) => {
+        await page.goto("/#home");
+        await expect(page.getByRole("heading", { name: "Region: North" })).toBeVisible();
+        await expect(page.getByText("Triggered")).toBeVisible();
+        await page.waitForTimeout(900);
+        await check(page, `${size}-${style}-home`);
+        await page.getByRole("button", { name: "Columns" }).click();
+        await page.getByRole("button", { name: /^Online/ }).click();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `test-results/shots/${size}-${style}-home-columns.png` });
+      });
       test("watchlist", async ({ page }) => {
         await page.goto("/#watch");
         await expect(page.getByText("Triggered")).toBeVisible();

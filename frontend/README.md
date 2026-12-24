@@ -13,9 +13,10 @@
 ## Open and closed parts (`shell/features.ts`)
 - Progress (step 13) is open for everybody.
 - Evidence (step 12) and conversations (step 14) are open for everybody. `false` in `features` hides them.
-- Charts (step 18), saved views (step 15), dashboards and watchlist (step 16) are built. They are open only in `npm run dev` and `dev:mocks`, until their server part is on GitHub: then set `charts`, `views`, `boards` or `watch` to `true`. Pages: `#boards`, `#board/<id>`, `#watch`.
-- Types that the server does not have yet are in `src/api/later.ts`. Remove each one when `ui-openapi.json` has it.
-- Home (step 17): only the look is there, with data from props ("Explore").
+- Charts (step 18) and the watchlist (step 16) are open for everybody.
+- Saved views (step 15), dashboards (step 16) and Home (step 17) are connected, but open only in `npm run dev` and `dev:mocks`: a run of a view (`POST /views/{id}/run`) has no display texts yet (`text`, `axis_ticks`, `share_text`). When the server sends them, set `views`, `boards` and `home` to `true`.
+- Pages: `#home`, `#boards`, `#board/<id>`, `#watch` (in the menu only while Home is closed).
+- `src/api/later.ts` has the one type that the server does not have yet: `options.areas` of `GET /boards`.
 
 ## Rules that `src/test/guards.test.ts` checks
 - The browser shows the text of the server. It never calculates or formats a business number.

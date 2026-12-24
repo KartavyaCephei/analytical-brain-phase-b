@@ -365,6 +365,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** BoardArea */
+        BoardArea: {
+            /** Area */
+            area: string;
+            /** Filters */
+            filters: components["schemas"]["BoardFilter"][];
+            /** Kinds */
+            kinds: components["schemas"]["BoardKind"][];
+            /** Label */
+            label: string;
+        };
         /** BoardCreate */
         BoardCreate: {
             /**
@@ -375,10 +386,33 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** BoardFilter */
+        BoardFilter: {
+            /** Dimension */
+            dimension: string;
+            /** Label */
+            label: string;
+        };
+        /** BoardKind */
+        BoardKind: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
         /** BoardList */
         BoardList: {
             /** Boards */
             boards: components["schemas"]["BoardSummary"][];
+            options: components["schemas"]["BoardOptions"];
+        };
+        /**
+         * BoardOptions
+         * @description What this user may add to a dashboard or filter it by.
+         */
+        BoardOptions: {
+            /** Areas */
+            areas: components["schemas"]["BoardArea"][];
         };
         /** BoardSave */
         BoardSave: {

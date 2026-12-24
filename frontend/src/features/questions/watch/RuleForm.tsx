@@ -1,6 +1,10 @@
 /** New and edit of one watch rule (DSH-8). The limit is typed in the unit of the measure (DSH-9). */
+import type { Schemas } from "../../../api/client";
 import { useState } from "react";
-import type { Rule, RuleBody, RuleOptions } from "../../../api/later";
+
+type Rule = Schemas["WatchRule"];
+type RuleBody = Schemas["WatchRuleBody"];
+type RuleOptions = Schemas["WatchOptions"];
 
 /** A rule that the user may still see. */
 export type SeenRule = Rule & { area: string; measure: string; limit: number };

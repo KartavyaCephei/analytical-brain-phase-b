@@ -36,8 +36,8 @@ type Props = {
   ask?: ((question: string) => void) | undefined;
 };
 
-/** One `BlockResult` in all its states (6.1). Each sentence about the data comes from the server (UI-6). */
-export function BlockBody({ result, chartKind, retry, ask }: Props) {
+/** What the server says about the data of a block: always shown under it (6.1). */
+export function BlockLines({ result }: { result: BlockResult }) {
   const lines = [
     result.fixed_period ? "Fixed dates" : null,
     ...(result.filters_not_used ?? []).map((name) => "Filter not used here: " + name),
@@ -46,11 +46,16 @@ export function BlockBody({ result, chartKind, retry, ask }: Props) {
     ...(result.warnings ?? []),
     ...(result.notes ?? []),
   ].filter((x): x is string => Boolean(x));
-  const under = lines.map((line) => (
+  return lines.map((line) => (
     <p key={line} className="sub">
       {line}
     </p>
   ));
+}
+
+/** One `BlockResult` in all its states (6.1). Each sentence about the data comes from the server (UI-6). */
+export function BlockBody({ result, chartKind, retry, ask }: Props) {
+  const under = <BlockLines result={result} />;
   if (result.status !== "ok")
     return (
       <div className="min-w-0 space-y-3">
@@ -82,7 +87,7 @@ export function BlockBody({ result, chartKind, retry, ask }: Props) {
   return (
     <div className="min-w-0 space-y-3">
       {(result.subtitle || result.period_text) && (
-        <p className="sub">{[result.subtitle, result.period_text].filter(Boolean).join(" · ")}</p>
+        <p className="sub">{(result.period_text && !result.subtitle.includes(result.period_text) ? [result.subtitle, result.period_text] : [result.subtitle]).filter(Boolean).join(" · ")}</p>
       )}
       {empty && <p className="copy">{result.message ?? "Nothing to show."}</p>}
       {(kpi || change) && (

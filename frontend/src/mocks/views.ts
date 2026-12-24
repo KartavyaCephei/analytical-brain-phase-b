@@ -3,7 +3,7 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import type { Schemas } from "../api/client";
 import type { BlockResult } from "../features/questions/boards/BlockBody";
 import { boardResults } from "./boards";
-import { block, mainBlock, rankingBlock, regions } from "./home";
+import { block, detailBlock, focusBlock, mainBlock, rankingBlock, regions } from "./home";
 import { euro, rowsData, table } from "./make";
 
 const comparison = table("Period comparison", {
@@ -16,6 +16,8 @@ const comparison = table("Period comparison", {
 /** The kinds of the standard views and of the extra blocks. */
 const kinds: Record<string, Partial<BlockResult>> = {
   main: mainBlock,
+  focus: focusBlock,
+  ranking_detail: detailBlock,
   kpis: { title: "Period comparison", table: comparison },
   ranking: { ...rankingBlock, title: "Top values", row_count: regions.length },
   split_over_time: { title: "By split over time", chart: mainBlock.chart ?? null },
@@ -57,7 +59,9 @@ export const viewHandlers: HttpHandler[] = [
   http.post("/api/views/:id/run", async ({ params, request }) => {
     const found = find(String(params.id));
     if (!found) return missing();
-    const { sort } = (await request.json()) as Schemas["ViewRun"];
+    const { sort, filters } = (await request.json()) as Schemas["ViewRun"];
+    // The detail of a ranking has the name of the chosen value.
+    if (String(params.id).endsWith(":ranking_detail")) return HttpResponse.json({ ...found, title: "Region: " + (filters?.[0]?.value ?? "") });
     return HttpResponse.json(sort ? sorted(found, sort) : found);
   }),
   http.get("/api/turns/:turn/cards/:card/extras", ({ params }) => {

@@ -44,7 +44,7 @@ it("a failed preview shows only its title", async () => {
 });
 
 it("says when there is none, and offers Try again after a failure", async () => {
-  server.use(http.get("/api/boards", failed, { once: true }), http.get("/api/boards", () => HttpResponse.json({ boards: [] })));
+  server.use(http.get("/api/boards", failed, { once: true }), http.get("/api/boards", () => HttpResponse.json({ boards: [], options: { areas: [] } })));
   const { user } = open();
   expect(await screen.findByRole("alert")).toHaveTextContent("The server had an error.");
   await user.click(button("Try again"));

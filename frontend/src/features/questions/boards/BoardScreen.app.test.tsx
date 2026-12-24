@@ -126,8 +126,8 @@ it("shows the sentence of limit_reached and drops the block that was not saved",
   expect(screen.queryByRole("heading", { name: "Performance" })).toBeNull();
 });
 
-it("without options there is no add bar, but a sentence", async () => {
-  server.use(http.get("/api/boards", () => HttpResponse.json({ boards: [] })));
+it("with no blocks to choose there is no add bar, but a sentence", async () => {
+  server.use(http.get("/api/boards", () => HttpResponse.json({ boards: [], options: { areas: [] } })));
   open("#board/b-1/edit=1");
   expect(await screen.findByText("You can add a block by saving one from an answer.")).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Add a block" })).toBeNull();

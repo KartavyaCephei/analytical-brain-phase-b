@@ -1,12 +1,14 @@
 /** Step 16, the list of dashboards. Presentational: saving is done by the callbacks. */
+import type { Schemas } from "../../../api/client";
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Pin, Plus, Trash2 } from "lucide-react";
 import { errorText } from "../../../api/errors";
-import type { BoardSummary } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { Dialog } from "../shell/Dialog";
 import { Drawn, type BlockResult } from "./BlockBody";
 import { DeleteDialog } from "./DeleteDialog";
+
+type BoardSummary = Schemas["BoardSummary"];
 
 export type { BoardSummary };
 type Props = {

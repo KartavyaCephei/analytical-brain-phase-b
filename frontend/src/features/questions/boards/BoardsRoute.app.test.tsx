@@ -13,7 +13,7 @@ afterEach(() => { features.boards = before; });
 const started = (wait = 0) =>
   http.get("/api/boards", async () => {
     await delay(wait);
-    return HttpResponse.json({ boards: boards.map((b) => ({ ...b, start_page: b.board_id === "b-2" })) });
+    return HttpResponse.json({ boards: boards.map((b) => ({ ...b, start_page: b.board_id === "b-2" })), options: { areas: [] } });
   });
 const ask = () => screen.findByRole("heading", { name: "What would you like to know?" });
 
@@ -42,9 +42,9 @@ it("DSH-6: an address with a screen wins, and so does a page that is opened whil
   first.unmount();
   server.use(started(80));
   const { user } = renderApp();
-  await user.click(await screen.findByRole("button", { name: "Watchlist" }));
+  await user.click(await screen.findByRole("button", { name: "Dashboards" }));
   await delay(150);
-  expect(location.hash).toBe("#watch");
+  expect(location.hash).toBe("#boards");
 });
 
 it("DSH-6: without a start page, or when the list fails, the Ask page opens", async () => {
@@ -59,7 +59,7 @@ it("DSH-6: without a start page, or when the list fails, the Ask page opens", as
 it("without the server part there is no menu entry, no screen and no request", async () => {
   features.boards = false;
   let asked = 0;
-  server.use(http.get("/api/boards", () => { asked++; return HttpResponse.json({ boards: [] }); }));
+  server.use(http.get("/api/boards", () => { asked++; return HttpResponse.json({ boards: [], options: { areas: [] } }); }));
   renderApp("#boards");
   expect(await ask()).toBeVisible();
   expect(screen.queryByRole("button", { name: "Dashboards" })).toBeNull();

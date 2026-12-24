@@ -1,12 +1,11 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../../api/client";
-import type { Extras } from "../../../api/later";
+import { api, type Schemas } from "../../../api/client";
 import { SlotBlock } from "../boards/BlockBody";
 import { features } from "../shell/features";
 import { useBlock } from "./useBlock";
 
-type Item = Extras["blocks"][number];
+type Item = Schemas["ExtraBlock"];
 
 function ExtraBlock({ item }: { item: Item }) {
   const slot = useBlock(item.view_id);
@@ -36,7 +35,7 @@ function Blocks({ turnId, cardId }: { turnId: string; cardId: string }) {
     retry: false,
     staleTime: Infinity,
   });
-  return data?.blocks.map((item) =>
+  return data?.blocks?.map((item) =>
     item.load === "now" ? <ExtraBlock key={item.view_id} item={item} /> : <Later key={item.view_id} item={item} />,
   );
 }

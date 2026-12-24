@@ -35,9 +35,9 @@ from tests.fixtures import world4b_validate as w
 DEFAULT_SMALLEST_GROUP = 5
 N = DEFAULT_SMALLEST_GROUP
 KINDS = ("mask", "allow_aggregate_only")
-CUBE_SHA = {  # the Cube model of today
-    "alpha": "55caa728a737b6cd7c659d253048ae6e998ee09c4ce845b1d6acf4ea0d2f867c",
-    "beta": "faa7d3d366401a07025d58b58238383604c4fa8334195c0c76e4d582a2f61fa2"}
+CUBE_SHA = {  # the Cube model; renewed for C4: a date is written "(...)::date"
+    "alpha": "5caf52eb1426167f1dfa03691e4615701f99d52e752f549ada53384430acf93a",
+    "beta": "949d2916773e65b0ba417e49cf900cd14dcf26c4c9a4dd2508a81d69dfd3f79c"}
 
 
 # ================================================================ PRV-1, PRV-2: contract and capabilities

@@ -1,8 +1,15 @@
 /** Made-up dashboards (step 16). The handlers keep what is changed until `forgetBoards()`. */
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { Board, BoardList, BoardOptions, BoardSummary, Tile, Values } from "../api/later";
+import type { Schemas } from "../api/client";
 import type { BlockResult } from "../features/questions/boards/BlockBody";
 import { block, kpiBlocks, mainBlock, rankingBlock, regionBars, regions, salesTrend } from "./home";
+
+type Board = Schemas["Board"];
+type BoardList = Schemas["BoardList"];
+type BoardOptions = Schemas["BoardOptions"];
+type BoardSummary = Schemas["BoardSummary"];
+type Tile = Schemas["Tile"];
+type Values = Schemas["ValuesReply"];
 
 const byRegion = block("v-regions", "Net sales by region", { chart: regionBars, period_text: "November 2026" });
 const monthly = block("v-trend", "Net sales by month", { chart: salesTrend, filters_not_used: ["Product range"] });
@@ -75,6 +82,8 @@ export const boardOptions: BoardOptions = {
 
 const values: Values = { label: "Region", values: regions.map(([name]) => ({ value: name, label: name })), truncated: false };
 
+const ranges: Values = { label: "Product range", values: ["Basics", "Outdoor"].map((name) => ({ value: name, label: name })), truncated: false };
+
 let stored = new Map<string, Board>();
 let count = 0;
 
@@ -144,5 +153,7 @@ export const boardHandlers: HttpHandler[] = [
     for (const b of stored.values()) b.start_page = b.board_id === board_id;
     return HttpResponse.json({ board_id });
   }),
-  http.get("/api/values", () => HttpResponse.json(values)),
+  http.get("/api/values", ({ request }) =>
+    HttpResponse.json(new URL(request.url).searchParams.get("dimension") === "d.range" ? ranges : values),
+  ),
 ];

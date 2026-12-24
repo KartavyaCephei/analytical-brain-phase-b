@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { askHandlers } from "./ask";
 import { boardHandlers } from "./boards";
 import { conversationHandlers } from "./conversations";
+import { homeHandlers } from "./home";
 import { me } from "./me";
 import { viewHandlers } from "./views";
 import { watchHandlers } from "./watch";
@@ -13,6 +14,7 @@ export const handlers = [
   ),
   ...askHandlers,
   ...conversationHandlers,
+  ...homeHandlers,
   ...viewHandlers,
   ...boardHandlers,
   ...watchHandlers,

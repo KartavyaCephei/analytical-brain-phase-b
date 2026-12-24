@@ -1,11 +1,12 @@
 /** Puts a saved view on a dashboard of the user, or on a new one (DSH-4). */
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../../../api/client";
+import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
-import type { Board } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { Dialog } from "../shell/Dialog";
+
+type Board = Schemas["Board"];
 
 const NEW = "new";
 

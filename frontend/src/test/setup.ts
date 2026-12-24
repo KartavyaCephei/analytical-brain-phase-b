@@ -1,3 +1,4 @@
+import { configure } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
@@ -7,6 +8,9 @@ import { forgetConversations } from "../mocks/conversations";
 import { server } from "../mocks/server";
 import { forgetWatch } from "../mocks/watch";
 import { resetAuth } from "../state/auth";
+
+// The first screen of a file is loaded and drawn while the computer runs the other files: 1 s is too short.
+configure({ asyncUtilTimeout: 3000 });
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: "error" });

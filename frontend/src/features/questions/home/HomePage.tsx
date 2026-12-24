@@ -1,13 +1,12 @@
 /** Step 17, "Daily brief". Presentational: every block is a reply of the server, every section without one is absent. */
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, Bell, House, PanelsTopLeft, Pin, SquarePen, Store } from "lucide-react";
 import { EmptyState } from "../../../components/EmptyState";
-import { BlockBody, CellValue, Drawn, SlotBlock, type Slot } from "../boards/BlockBody";
-import { columnLabel, seriesOf, type Visual } from "../charts/data";
+import { BlockBody, BlockLines, CellValue, Drawn, SlotBlock, type Slot } from "../boards/BlockBody";
 import { Block } from "../saved/Block";
-import { Seg, Select } from "../shell/controls";
+import { Select } from "../shell/controls";
+import { SplitChart } from "./SplitChart";
 
-/** No server type yet, step 17: the reply of GET /home, the choices of GET /values and the boards of GET /boards. */
 export type Choice = { label: string; options: { value: string; label: string }[]; value: string; set: (value: string) => void };
 export type HomeProps = {
   dateText: string;
@@ -49,41 +48,6 @@ function ChoiceSelect({ choice }: { choice: Choice }) {
         </option>
       ))}
     </select>
-  );
-}
-
-/** The split chart with its legend of server totals. Flow and Columns are the other correct kinds of the server. */
-function SplitChart({ chart }: { chart: Visual }) {
-  const [tab, select] = useState(0);
-  const views = [chart, ...(chart.alternatives ?? [])];
-  const shown = views[tab] ?? chart;
-  const data = shown.data;
-  const totals = data?.series_total_text;
-  const series = data ? seriesOf(shown, data) : [];
-  return (
-    <>
-      {views.length > 1 && (
-        <Seg label="Chart type" options={views.map((v) => (v.kind === "line" ? "Flow" : "Columns"))} value={tab} set={select} />
-      )}
-      {/* the list of totals below is the legend */}
-      <div className={totals ? "min-w-0 [&>ul]:hidden" : "min-w-0"}>
-        <Drawn visual={shown} />
-      </div>
-      {data && totals && (
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {series.map((s, i) => (
-            <li
-              key={s.column}
-              className="min-w-0 border-l-2 px-3 py-1"
-              style={{ borderColor: `var(--color-series-${String((i % 6) + 1)})` }}
-            >
-              <div className="sub wrap-anywhere">{columnLabel(data, s.column)}</div>
-              <b className="font-semibold">{totals[data.columns[s.column] ?? ""]}</b>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 
@@ -145,7 +109,7 @@ export function HomePage(p: HomeProps) {
           {p.main && (
             <div className="min-w-0 border-t-2 border-text pt-4">
               <Block
-                title={main?.title ?? p.main.splitLabel}
+                title={main?.title ?? "Main number"}
                 state={p.main.failed ? "failed" : main ? "ready" : "loading"}
                 {...(p.main.retry ? { retry: p.main.retry } : {})}
               >
@@ -157,8 +121,12 @@ export function HomePage(p: HomeProps) {
                         {main.change && <CellValue cell={main.change} />}
                       </div>
                     )}
-                    {main.period_text && <p className="sub">{main.period_text}</p>}
+                    {(main.period_text ?? p.main.splitLabel) && (
+                      <p className="sub">{[main.period_text, p.main.splitLabel].filter(Boolean).join(" · ")}</p>
+                    )}
+                    {!main.kpi && !main.chart && <p className="copy">{main.message ?? "Nothing to show."}</p>}
                     {main.chart && <SplitChart chart={main.chart} />}
+                    <BlockLines result={main} />
                   </>
                 ) : (
                   main && <BlockBody result={main} />
@@ -175,29 +143,33 @@ export function HomePage(p: HomeProps) {
               {focus?.status !== "ok" ? (
                 <SlotBlock title="In focus" slot={p.focus} />
               ) : (
-                (focus.items ?? []).map((item) => (
-                  <button
-                    key={item.kind + item.title}
-                    type="button"
-                    className="group rule w-full py-5 text-left hover:bg-subtle"
-                    onClick={() => {
-                      p.ask(item.question);
-                    }}
-                  >
-                    <span className="row cap mb-2">
-                      <span
-                        aria-hidden="true"
-                        className={
-                          "size-2 rounded-full " + (item.tone === "worse" ? "bg-err" : item.tone === "better" ? "bg-ok" : "bg-slate")
-                        }
-                      />
-                      {item.kind === "fall" ? "Decline" : "Growth"}
-                      <ArrowUpRight size={16} aria-hidden="true" className="ml-auto transition group-hover:translate-x-1" />
-                    </span>
-                    <span className="display block text-[24px] wrap-anywhere">{item.title}</span>
-                    <span className="sub mt-2 block">{item.text}</span>
-                  </button>
-                ))
+                <>
+                  {(focus.items ?? []).map((item) => (
+                    <button
+                      key={item.kind + item.title}
+                      type="button"
+                      className="group rule w-full py-5 text-left hover:bg-subtle"
+                      onClick={() => {
+                        p.ask(item.question);
+                      }}
+                    >
+                      <span className="row cap mb-2">
+                        <span
+                          aria-hidden="true"
+                          className={
+                            "size-2 rounded-full " + (item.tone === "worse" ? "bg-err" : item.tone === "better" ? "bg-ok" : "bg-slate")
+                          }
+                        />
+                        {item.kind === "fall" ? "Decline" : "Growth"}
+                        <ArrowUpRight size={16} aria-hidden="true" className="ml-auto transition group-hover:translate-x-1" />
+                      </span>
+                      <span className="display block text-[24px] wrap-anywhere">{item.title}</span>
+                      <span className="sub mt-2 block">{item.text}</span>
+                    </button>
+                  ))}
+                  {!focus.items?.length && <p className="copy py-5">{focus.message ?? "Nothing to show."}</p>}
+                  <BlockLines result={focus} />
+                </>
               )}
             </section>
           )}

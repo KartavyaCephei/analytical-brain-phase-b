@@ -1,9 +1,12 @@
 /** Step 16, one dashboard: the daily view, and the studio where blocks are added, moved, resized and removed. */
+import type { Schemas } from "../../../api/client";
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronLeft, Filter, House, Maximize2, Minimize2, Pin, Plus, Trash2 } from "lucide-react";
-import type { Board, Tile } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { SlotBlock, type Slot } from "./BlockBody";
+
+type Board = Schemas["Board"];
+type Tile = Schemas["Tile"];
 
 export type { Board, Tile };
 export type BoardFilter = {

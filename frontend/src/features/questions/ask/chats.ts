@@ -1,3 +1,4 @@
+import { go } from "../shell/route";
 import { create } from "zustand";
 import { useAuth } from "../../../state/auth";
 import { api, ApiError, type Schemas, type StreamLine } from "../../../api/client";
@@ -46,8 +47,7 @@ async function send(id: string, turn: ChatTurn) {
   const lines: StreamLine[] = [];
   const show = (line: StreamLine) => {
     lines.push(line);
-    // The server adds this text to the first line with step 11; before that there is no date.
-    const askedAt = (line as { asked_at_text?: string | null }).asked_at_text;
+    const askedAt = line.type === "accepted" ? line.asked_at_text : null;
     patch(id, turn.key, { lines: [...lines], ...(askedAt ? { askedAt } : {}) });
   };
   try {
@@ -123,6 +123,13 @@ export function ask(id: string, question: string) {
   const turn: ChatTurn = { key: crypto.randomUUID(), question };
   change(id, (turns) => [...turns, turn]);
   return send(id, turn);
+}
+
+/** Asks in a new chat and opens it. */
+export function askNew(question: string) {
+  const id = crypto.randomUUID();
+  void ask(id, question);
+  go("chat", id);
 }
 
 export type ClarifyReply = { index: number; label: string } | { text: string };

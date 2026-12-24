@@ -1,6 +1,12 @@
 /** Made-up watch rules (step 16). */
+import type { Schemas } from "../api/client";
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { Rule, RuleBody, RuleCheck, RuleOptions, WatchCheck } from "../api/later";
+
+type Rule = Schemas["WatchRule"];
+type RuleBody = Schemas["WatchRuleBody"];
+type RuleCheck = Schemas["WatchResult"];
+type RuleOptions = Schemas["WatchOptions"];
+type WatchCheck = Schemas["WatchCheck"];
 
 const rule = { area: "sales", above: false, enabled: true };
 
@@ -82,6 +88,7 @@ function toRule(rule_id: string, body: RuleBody): Rule {
   return {
     ...body,
     rule_id,
+    scope_value: body.scope_value ?? null,
     measure_label: measure?.label ?? body.measure,
     scope_label: area?.scopes.find((s) => s.value === body.scope_value)?.label ?? (area?.scope_label ? "All regions" : null),
     limit_text: String(body.limit) + " " + unit,
