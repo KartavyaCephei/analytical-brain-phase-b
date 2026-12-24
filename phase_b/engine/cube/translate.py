@@ -52,7 +52,7 @@ from phase_b.s1 import measure_shapes, personal, value_meaning
 REL = {"ManyToOne": "many_to_one", "OneToMany": "one_to_many", "OneToOne": "one_to_one"}
 DTYPE = {"String": "string", "Integer": "number", "Decimal": "number", "Boolean": "boolean"}
 _AGG = {exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Count: "count"}
-_MARK = re.compile(r"__C__(\w+?)__E__")
+_MARK = re.compile(r"__C__(\d+)__E__")
 
 
 class TranslateError(Exception):
@@ -100,20 +100,32 @@ def _sqlglot_dialect(dialect: str) -> str:
     return "tsql" if dialect == "tsql" else "postgres"
 
 
-def _cubeify(expr_sql: str, dialect: str) -> str:
-    """Prefix every column of a model expression with {CUBE}. (quoted by the dialect)."""
+def _cubeify(expr_sql: str, dialect: str, cube: str = "CUBE") -> str:
+    """Prefix every column of a model expression with {CUBE}. (quoted by the dialect), or with another cube of a join.
+    A mark holds the position of the name, not the name: a name can have a space or any other character."""
     tree = sqlglot.parse_one(expr_sql, read=_sqlglot_dialect(dialect))
+    names: list[str] = []
 
     def mark(node):
         if isinstance(node, exp.Column):
             if node.table:
                 raise ValueError("qualified column in a model expression")
-            return exp.Var(this=f"__C__{node.name}__E__")
+            names.append(node.name)
+            return exp.Var(this=f"__C__{len(names) - 1}__E__")
         return node
 
     tree = tree.transform(mark)
     out = tree.sql(dialect=_sqlglot_dialect(dialect))
-    return _MARK.sub(lambda m: "{CUBE}." + _qcol(m.group(1), dialect), out)
+    return _MARK.sub(lambda m: f"{{{cube}}}." + _qcol(names[int(m.group(1))], dialect), out)
+
+
+def _field_sql(m, ds: str, name: str, dialect: str, cube: str = "CUBE") -> str:
+    """The SQL of a field that a key or a join names. The loader checks the expression of the field, so the query must
+    use the same one: the name of the field can differ from the column."""
+    text = m.fields[f"{ds}.{name}"]["expression"]["sql"]
+    out = _cubeify(text, dialect, cube)
+    is_binary = isinstance(sqlglot.parse_one(text, read=_sqlglot_dialect(dialect)), exp.Binary)
+    return f"({out})" if is_binary else out
 
 
 def _is_plain_column(expr_sql: str) -> str | None:
@@ -234,22 +246,23 @@ class _Build:
 
 
 def _pk_sql(cols: list[str], dialect: str) -> str:
+    """`cols`: the SQL of each key field."""
     if len(cols) == 1:
-        return "{CUBE}." + _qcol(cols[0], dialect)
+        return cols[0]
     sep = " + '|' + " if dialect == "tsql" else " || '|' || "
-    cast = "CAST({CUBE}.%s AS NVARCHAR(4000))" if dialect == "tsql" else "CAST({CUBE}.%s AS TEXT)"
-    return sep.join(cast % _qcol(c, dialect) for c in cols)
+    cast = "CAST(%s AS NVARCHAR(4000))" if dialect == "tsql" else "CAST(%s AS TEXT)"
+    return sep.join(cast % c for c in cols)
 
 
 def _guard_measures(col: str, field_sql: str, pk: list[str], dialect: str) -> list[dict]:
     """The three hidden measures of a currency / unit column. The text is trimmed and upper-cased BEFORE min and max:
     on the raw text a third value can sort between two spellings of one currency. `blank` counts only rows that exist
-    (a row missing after an outer join has no key)."""
+    (a row missing after an outer join has no key). `pk`: the SQL of each key field."""
     raw = _cubeify(field_sql, dialect)
     text = (f"UPPER(LTRIM(RTRIM(CAST({raw} AS NVARCHAR(4000)))))" if dialect == "tsql"
             else f"UPPER(TRIM(CAST({raw} AS TEXT)))")
     value = f"NULLIF({text}, '')"
-    here = "".join(f"{{CUBE}}.{_qcol(c, dialect)} IS NOT NULL AND " for c in pk)
+    here = "".join(f"{c} IS NOT NULL AND " for c in pk)
     lo, hi, blank = (unit_guard.guard_name(col, p) for p in unit_guard.PARTS)
     return [{"name": lo, "type": "min", "sql": value, "public": False},
             {"name": hi, "type": "max", "sql": value, "public": False},
@@ -338,7 +351,7 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
         d = m.ds[ds]
         cube: dict[str, Any] = {"name": ds, "sql_table": _qtable(m.ds_ext[ds].ident, dialect),
                                 "joins": [], "dimensions": [], "measures": []}
-        pk = d.get("primary_key") or []
+        pk = [_field_sql(m, ds, c, dialect) for c in d.get("primary_key") or []]
         if pk:
             cube["dimensions"].append({"name": "pk__", "sql": _pk_sql(pk, dialect), "type": "string",
                                        "primary_key": True, "public": False})
@@ -370,7 +383,7 @@ def _to_cube(manifest: dict, dialect: str) -> tuple[str, _Build]:
 
     edges: dict[str, list[str]] = {}
     for r in m.doc.get("relationships", []):
-        on = " AND ".join(f"{{CUBE}}.{_qcol(a, dialect)} = {{{r['to']}}}.{_qcol(c, dialect)}"
+        on = " AND ".join(f"{_field_sql(m, r['from'], a, dialect)} = {_field_sql(m, r['to'], c, dialect, r['to'])}"
                           for a, c in zip(r["from_columns"], r["to_columns"]))
         # OSSIE: an absent cardinality means ManyToOne (the loader validates the join the same way)
         card = r.get("cardinality", "ManyToOne")
