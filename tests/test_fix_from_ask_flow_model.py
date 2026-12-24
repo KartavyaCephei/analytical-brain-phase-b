@@ -195,6 +195,24 @@ def test_c5_a_key_that_repeats_beyond_the_sample_is_refused(fixture_alpha, repea
     pytest.fail(f"model accepted; joined total {joined} instead of {total}")
 
 
+class SlowKeyCheckRunner(ReadOnlyRunner):
+    """The "key does not repeat" statement of a join runs out of time."""
+
+    def run(self, sql, params=None, **kw):
+        if "GROUP BY" in sql and "IS NOT NULL" in sql:
+            raise ReadOnlyViolation("statement_timeout", {"seconds": 10})
+        return super().run(sql, params, **kw)
+
+
+def test_c5_a_time_out_of_the_key_check_refuses_the_model_and_names_the_relationship(fixture_alpha):
+    """C5. A key check that could not finish never accepts the model."""
+    d = doc("alpha")
+    with pytest.raises(LoaderRefusal) as exc:
+        loader.load(d, SlowKeyCheckRunner(fixture_alpha, budget=500))
+    assert exc.value.code == "join_key_check_timeout"
+    assert exc.value.detail["relationship"] == d["relationships"][0]["name"]
+
+
 # ---------------------------------------------------------------- C6: field names against column names
 def _amount_field_renamed(measure_sql: str) -> dict:
     """The field `amount_x` is the column `amount_a`; measure_a and ratio_a use `measure_sql`."""

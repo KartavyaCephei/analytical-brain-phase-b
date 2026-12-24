@@ -594,7 +594,13 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
                          "OneToOne": ["from", "to"]}[card]
             for s in one_sides:   # the "one" side must not repeat the key (fan-out)
                 ds, exprs = sides[s]
-                dup = _dups(run, m.table(ds), exprs, not_null=True, sample=sample)
+                try:        # always the full table: a key that repeats makes every total too high
+                    dup = _dups(run, m.table(ds), exprs, not_null=True, sample=False)
+                except ReadOnlyViolation as e:
+                    if e.code != "statement_timeout":
+                        raise
+                    raise _refuse("join_key_check_timeout", relationship=name, one_side=ds,
+                                  **e.detail) from None
                 if dup:
                     raise _refuse("join_check_failed", relationship=name, duplicates=dup,
                                   one_side=ds)
@@ -620,7 +626,7 @@ def _check_joins(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> N
         pct = _pct(overlap)
         items.append(LoadItem(
             f"join:{name}", "skipped_unverified" if sample else "ok",
-            f"same type category; no key repeats on the one side; overlap {pct}"
+            f"same type category; no key repeats on the one side (complete check); overlap {pct}"
             + (" (sampled)" if sample else "")))
         if overlap < 1:   # passes the tenant threshold, but the owner should know
             items.append(LoadItem(
