@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import psycopg
 import pytest
 
-from phase_b.contracts.ir import IRv1, TimeRange
+from phase_b.contracts.ir import Filter, IRv1, TimeRange
 from phase_b.db import connect
 from phase_b.engine.cube.process import CubeProcess
 from phase_b.index import policy, s2
@@ -135,25 +135,80 @@ def _database_zone(dsn: str, zone: str):
             conn.execute(f'ALTER DATABASE "{name}" RESET timezone')
 
 
-MARCH = ("SELECT date_trunc('{}', date_a::timestamp)::date, SUM(amount_a) FROM wh_a.events_a "
-         "WHERE date_a >= DATE '2025-03-01' AND date_a < DATE '2025-04-01' GROUP BY 1")
+ZONES = ["UTC", "Asia/Kolkata", "America/New_York"]
+DATE_A, AT_A = "events_a.date_a", "events_a.at_a"
+# date_a::timestamp has no zone; at_a is an instant, and the zone of the question says its day
+MARCH = {DATE_A: ("SELECT date_trunc('{grain}', date_a::timestamp)::date, SUM(amount_a) FROM wh_a.events_a "
+                  "WHERE date_a >= DATE '2025-03-01' AND date_a < DATE '2025-04-01' GROUP BY 1"),
+         AT_A: ("SELECT date_trunc('{grain}', at_a AT TIME ZONE '{zone}')::date, SUM(amount_a) FROM wh_a.events_a "
+                "WHERE at_a AT TIME ZONE '{zone}' >= '2025-03-01' AND at_a AT TIME ZONE '{zone}' < '2025-04-01' "
+                "GROUP BY 1")}
 
 
-@pytest.mark.parametrize("grain", ["month", "day"])
-@pytest.mark.parametrize("zone", ["UTC", "Asia/Kolkata", "America/New_York"])
-def test_c4_march_of_a_date_column_on_a_server_in_another_time_zone(proc, pb_db, fixture_alpha, zone, grain):
-    """C4. On a server whose time zone is not UTC, a user gets sums in the wrong month or on the wrong days."""
-    model = _load(doc("alpha"), fixture_alpha)
-    ir = IRv1(view="view_a", measures=["events_a.measure_a"], time_grain=grain,
-              time=TimeRange(kind="absolute", start="2025-03-01", end="2025-04-01"))    # the end is exclusive
+@pytest.fixture(scope="module")
+def exact_time(fixture_alpha):
+    """A column with an exact time, at all hours of the day."""
+    admin = admin_dsn_of(fixture_alpha)
+    with psycopg.connect(admin, autocommit=True) as conn:
+        conn.execute("ALTER TABLE wh_a.events_a ADD COLUMN at_a timestamptz")
+        conn.execute("UPDATE wh_a.events_a SET at_a = (date_a::timestamp AT TIME ZONE 'UTC') "
+                     "+ (event_id % 24) * INTERVAL '1 hour' + INTERVAL '7 minutes'")
+    try:
+        yield
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute("ALTER TABLE wh_a.events_a DROP COLUMN at_a")
+
+
+def _two_times(dsn: str, tenant_zone: str = "UTC") -> dict:
+    d = doc("alpha")
+    h.dataset(d, "events_a")["fields"].append({
+        "name": "at_a", "expression": {"sql": "at_a"}, "datatype": "DateTimeTz", "dimension": {"is_time": True},
+        "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": {"time_dimension": {"grain": "day"}}}]})
+    view = h.views(d)[0]
+    view["time_dimensions"].append(AT_A)
+    view["ext"]["alternate_time_dims"] = [AT_A]
+    h.tenant(d)["calendar"]["timezone"] = tenant_zone
+    return _load(d, dsn)
+
+
+def _march(time_dim: str, grain: str, **kw) -> IRv1:
+    return IRv1(view="view_a", measures=["events_a.measure_a"], time_grain=grain, time=TimeRange(
+        kind="absolute", start="2025-03-01", end="2025-04-01", time_dim=time_dim), **kw)        # the end is exclusive
+
+
+@pytest.mark.parametrize("grain", ["day", "week", "month"])
+@pytest.mark.parametrize("zone", ZONES)
+@pytest.mark.parametrize("time_dim", [DATE_A, AT_A])
+def test_c4_a_date_never_moves_and_an_exact_time_keeps_its_zone(proc, pb_db, fixture_alpha, exact_time, time_dim, zone,
+                                                                grain):
+    """C4. On a server whose time zone is not UTC, a user gets the sums of a date column on the wrong days. A column with
+    an exact time is right today and must stay so."""
+    model = _two_times(fixture_alpha)
     with _database_zone(fixture_alpha, zone):
         assert ref(fixture_alpha, "SHOW timezone") == [(zone,)]
-        right = _rows(ref(fixture_alpha, MARCH.format(grain)))
-        res = _run(proc, fixture_alpha, pb_db, model, ir)
+        right = _rows(ref(fixture_alpha, MARCH[time_dim].format(grain=grain, zone="UTC")))
+        res = _run(proc, fixture_alpha, pb_db, model, _march(time_dim, grain))
     assert res.status == "ok", (res.status, res.error_code)
     got = _rows(res.rows)
     total = (round(sum(v for _, v in got), 2), round(sum(v for _, v in right), 2))
     assert got == right, f"{zone}/{grain}: wrong={got[:4]} right={right[:4]} totals(wrong, right)={total}"
+
+
+@pytest.mark.parametrize("server", ZONES)
+@pytest.mark.parametrize("tenant", ["Asia/Kolkata", "America/New_York"])
+def test_c4_a_client_with_a_zone_of_its_own(proc, pb_db, fixture_alpha, exact_time, tenant, server):
+    """C4. The zone of the client moves the exact time only: also when one question uses both columns."""
+    model = _two_times(fixture_alpha, tenant)
+    both = _march(DATE_A, "day", filters=[Filter(member=AT_A, op="gte", values=["2025-03-10"])])
+    with _database_zone(fixture_alpha, server):
+        for time_dim in (DATE_A, AT_A):
+            res = _run(proc, fixture_alpha, pb_db, model, _march(time_dim, "day"))
+            assert _rows(res.rows) == _rows(ref(fixture_alpha, MARCH[time_dim].format(grain="day", zone=tenant)))
+        right = ref(fixture_alpha, "SELECT date_a, SUM(amount_a) FROM wh_a.events_a WHERE date_a >= DATE '2025-03-01' "
+                                   f"AND date_a < DATE '2025-04-01' AND at_a AT TIME ZONE '{tenant}' >= '2025-03-10' "
+                                   "GROUP BY 1")
+        assert _rows(_run(proc, fixture_alpha, pb_db, model, both).rows) == _rows(right)
 
 
 # ---------------------------------------------------------------- C5: a sampled join check

@@ -25,6 +25,23 @@ export function dialectFor(dbType, weekStart) {
   let cls;
   if (dbType === "postgres") {
     cls = class extends PostgresQuery {
+      // A date has no time zone. The stock SQL compares and groups it as timestamptz: the server would read the date in
+      // its own zone and could move it to another day. translate.py writes a date column as "(...)::date"; a column with
+      // an exact time keeps the stock conversion.
+      convertTz(field) {
+        return field.endsWith("::date") ? `(${field})::timestamp` : super.convertTz(field);
+      }
+      sqlTemplates() {
+        const templates = super.sqlTemplates();
+        // A bound is midnight in the zone of the query, sent as an instant: back to that midnight, without a zone.
+        for (const name of ["time_range_filter", "time_not_in_range_filter", "gt", "gte", "lt", "lte"]) {
+          const stock = templates.filters[name];
+          const local = stock.replace(/\{\{ (from_timestamp|to_timestamp|param) \}\}/g, `({{ $1 }} AT TIME ZONE '${this.timezone}')`);
+          if (local === stock) throw new Error(`Cube's filter template ${name} changed: review the date columns`);
+          templates.filters[name] = `{% if column is endingwith('::date') %}${local}{% else %}${stock}{% endif %}`;
+        }
+        return templates;
+      }
       timeGroupedColumn(granularity, dimension) {
         if (granularity === "week" && k !== 0) {
           return `(date_trunc('week', ${dimension} + interval '${k} day') - interval '${k} day')`;

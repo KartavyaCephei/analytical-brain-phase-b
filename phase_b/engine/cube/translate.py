@@ -225,6 +225,8 @@ class _Build:
         if kind == "time_dimension":
             self.kind[mid] = "time"
             out = {"name": f["name"], "sql": sql, "type": "time"}
+            if self.dialect == "postgres" and str(f.get("datatype") or "").lower() == "date":
+                out["sql"] = f"({sql})::date"        # server/dialects.js: a date is never converted to a time zone
             cal = self.info.tenant.calendar
             if cal.type == "fiscal_month" and cal.fiscal_year_start_month != 1:
                 offset = f"{cal.fiscal_year_start_month - 1} months"
