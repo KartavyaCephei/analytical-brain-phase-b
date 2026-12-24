@@ -258,7 +258,7 @@ datasets:
     description: Total overdue amount per day; down is good
     nonportable_extensions:
     - vendor_name: CEPHEI
-      data: {additivity: additive, desired_direction: decrease}
+      data: {additivity: additive, desired_direction: decrease, unit: EUR}
   - name: daily_overdue_avg
     expression: {sql: SUM(overdue_amount) / COUNT(*)}
     datatype: Decimal
@@ -266,7 +266,7 @@ datasets:
     description: Average overdue amount per row; non-additive
     nonportable_extensions:
     - vendor_name: CEPHEI
-      data: {additivity: non_additive}
+      data: {additivity: non_additive, unit: EUR}
   nonportable_extensions:
   - vendor_name: CEPHEI
     data: {ident: {parts: [wh_bank, bank_daily_overdue]}, grain_keys: [overdue_date, region]}
@@ -315,6 +315,7 @@ nonportable_extensions:
       dimensions: [bank_daily_overdue.region, bank_daily_overdue.state, bank_daily_overdue.city]
       time_dimensions: [bank_daily_overdue.overdue_date]
       ext:
+        label: Forderungen
         default_time_dim: bank_daily_overdue.overdue_date
         default_kpis: [bank_daily_overdue.daily_overdue_total, bank_daily_overdue.daily_overdue_avg]
         page:

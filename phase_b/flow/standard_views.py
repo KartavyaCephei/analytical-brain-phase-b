@@ -13,7 +13,7 @@ from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
 from phase_b.contracts.ui import BlockOther, BlockResult, Cell, FocusItem, ViewRun
 from phase_b.engine.hidden import Hidden, Masked
-from phase_b.flow import b6_resolve, naming
+from phase_b.flow import b6_resolve, card_view, naming
 from phase_b.flow import saved_views as sv
 from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
 from phase_b.flow.b1_load import LoadedContext
@@ -152,6 +152,7 @@ def _value(x) -> float | None:
 @dataclass
 class _Maker:
     ctx: LoadedContext
+    shaped: dict                                      # run id -> ShapedRun: the runs of the visuals
     info: policy.ModelInfo = field(init=False)
 
     def __post_init__(self):
@@ -190,9 +191,10 @@ class _Maker:
         labels = {c: naming.display_name(self.info, c) for c in columns if c != TIME_KEY}
         data = VisualData(columns=columns, rows=[[_point(r.get(c)) for c in columns] for r in rows],
                           column_labels=labels, truncated=bool(run.rows_meta and run.rows_meta.truncated))
-        return VisualSpec(kind=kind, run_ids=[run.run_id], title=title, subtitle=subtitle, measure=measure,
+        spec = VisualSpec(kind=kind, run_ids=[run.run_id], title=title, subtitle=subtitle, measure=measure,
                           dimension=dimension, series=[measure], priority=1, data=data,
                           dimension_label=None if dimension is None else labels.get(dimension))
+        return card_view.visual(self.info, spec, self.shaped)          # the texts of a turn (UI-1)
 
 
 def _run_of(ran: sv.Ran, *, grain: bool = False, split: bool = False, compare: bool | None = None):
@@ -409,7 +411,7 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
     fixed = sv.fixed_period(card.query_plans) and not applied
     if status in ("no_access", "unavailable", "error"):
         return sv.no_block(view_id, status, title, fixed_period=fixed)
-    make = _Maker(ctx)
+    make = _Maker(ctx, ran.shaped)
     base = kind.partition(":")[0]
     if base == "metric":
         fields = _kpi_fields(make, ran, need, title)

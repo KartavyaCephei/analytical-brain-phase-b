@@ -20,7 +20,7 @@ from phase_b.contracts.response import AnswerCard
 from phase_b.contracts.run import QueryRun
 from phase_b.contracts.ui import BlockResult, ViewRun
 from phase_b.db import views as db_views
-from phase_b.flow import b6_resolve, b7_validate, fmt, naming, problems, routes, turn
+from phase_b.flow import b6_resolve, b7_validate, card_view, fmt, naming, problems, routes, turn
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b10_shape import period_text
 from phase_b.flow.steps import Narration, NoConversations, NoEvidence, NoProgress, ShapedRun
@@ -243,6 +243,7 @@ async def _run(t, sq: PlannedSubQuestion, request: ViewRun, in_plan: tuple) -> R
     _rebind(t)
     t.spans = (sq.question_span,)                    # SAV-2: the gates of B7 read the stored question part
     card, runs = await turn._data_card(t, sq, clarify_base=None, detect=False)
+    card = card_view.with_texts(policy.get_model(ctx.manifest), card, t.shaped)     # as B14 does for a turn
     return Ran(sq, card, t.shaped, runs, not_used, applied, _head(ctx, sq, card, found, t.now))
 
 

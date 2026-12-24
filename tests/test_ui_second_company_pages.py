@@ -6,11 +6,8 @@ tests/test_ui_second_company.py, never the engine's output.
 The clock is 2025-04-30 22:30 UTC, which is 2025-05-01 00:30 in Berlin. So "today" is 1 May only in the client's zone:
     last 30 complete days 2025-04-01..04-30, the 30 before 2025-03-02..03-31, last 7 days 2025-04-24..04-30.
 
-The model is model_pages.yaml with three changes made here, in memory:
-  - `unit: EUR` on the two measures of the area arrears (the file has none, and a number shows its currency only from
-    the unit of its measure);
-  - a label for the area arrears (the file has none);
-  - arrears is the default area, so that GET /me and GET /home open it."""
+The model is model_pages.yaml with one change made here, in memory: arrears is the default area, so that GET /me and
+GET /home open it."""
 from __future__ import annotations
 
 import json
@@ -77,10 +74,7 @@ def _area(doc, name: str) -> dict:
 
 
 def bank_pages(doc):
-    """The changes of the module docstring."""
-    for name in ("daily_overdue_total", "daily_overdue_avg"):
-        h.ext_data(h.metric(doc, "bank_daily_overdue", name))["unit"] = "EUR"
-    _area(doc, AREA)["ext"]["label"] = AREA_LABEL
+    """The change of the module docstring."""
     h.tenant(doc)["default_view"] = AREA
 
 

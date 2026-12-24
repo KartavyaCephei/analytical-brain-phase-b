@@ -214,6 +214,15 @@ def _table(info, spec: TableSpec, shaped: Mapping) -> TableSpec:
     return spec.model_copy(update={"data": data, "grand_total_text": totals})
 
 
+def with_texts(info, card: AnswerCard, shaped: Mapping) -> AnswerCard:
+    """The card with the texts, tones, totals and ticks of all its visuals: the one place for a turn and for a
+    block (UI-1)."""
+    update = {name: [visual(info, v, shaped) for v in getattr(card, name)] for name in ("kpi_cards", "charts")}
+    update.update({name: [_table(info, t, shaped) for t in getattr(card, name)]
+                   for name in ("tables", "overflow_tables")})
+    return card.model_copy(update=update)
+
+
 # ================================================================ the words of one card
 def _periods(runs: list[QueryRun], shaped: Mapping, locale) -> list[str]:
     """The periods of the values. A relative period has its dates only in the columns of the shaped run
@@ -267,11 +276,9 @@ def fill(ctx, card: AnswerCard, runs: list[QueryRun], shaped: Mapping) -> Answer
         return card.model_copy(update={"message": message})
     info = policy.get_model(ctx.manifest)
     locale = info.tenant.locale
-    update: dict = {"message": message}
-    for name in ("kpi_cards", "charts"):
-        update[name] = [visual(info, v, shaped) for v in getattr(card, name)]
-    for name in ("tables", "overflow_tables"):
-        update[name] = [_table(info, t, shaped) for t in getattr(card, name)]
+    texts = with_texts(info, card, shaped)
+    update: dict = {"message": message, **{name: getattr(texts, name)
+                                           for name in ("kpi_cards", "charts", "tables", "overflow_tables")}}
     irs = [r.ir for r in runs if r.ir is not None]
     how = card.how_made
     if how is not None:
