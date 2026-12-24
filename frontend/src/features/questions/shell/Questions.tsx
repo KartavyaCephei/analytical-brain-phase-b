@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Bell, FileText, Grid2X2, Layers, LayoutDashboard, PanelLeft, Plus, SquarePen, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Bell, FileText, Grid2X2, House, Layers, LayoutDashboard, PanelLeft, Plus, SquarePen, type LucideIcon } from "lucide-react";
 import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { useTheme } from "../../../styles/theme";
@@ -17,6 +17,7 @@ import { StoredChat } from "../history/StoredChat";
 import { BoardScreen } from "../boards/BoardScreen";
 import { BoardsPage } from "../boards/BoardsPage";
 import { StartPage } from "../boards/StartPage";
+import { HomeScreen } from "../home/HomeScreen";
 import { WatchPage } from "../watch/WatchPage";
 import { Dialog } from "./Dialog";
 import { Seg } from "./controls";
@@ -94,6 +95,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
   const { theme, setTheme } = useTheme();
   const inChat = page === "chat" && chat !== undefined;
   const inHistory = features.history && page === "history";
+  const inHome = features.home && page === "home";
   const inWatch = features.watch && page === "watch";
   const inBoards = features.boards && (page === "boards" || (page === "board" && id !== ""));
   const old = features.history && page === "chat" && chat === undefined && id !== "";
@@ -128,9 +130,11 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             <span className="max-sm:sr-only">Cephei</span>
           </button>
           <nav aria-label="Pages" className="flex gap-1 md:ml-5">
-            <PageLink name="Ask" icon={SquarePen} here={!inPreview && !inWatch && !inBoards} to="ask" />
+            {features.home && <PageLink name="Home" icon={House} here={inHome} to="home" />}
+            <PageLink name="Ask" icon={SquarePen} here={!inPreview && !inHome && !inWatch && !inBoards} to="ask" />
             {features.boards && <PageLink name="Dashboards" icon={LayoutDashboard} here={inBoards} to="boards" />}
-            {features.watch && <PageLink name="Watchlist" icon={Bell} here={inWatch} to="watch" />}
+            {/* A section of Home. */}
+            {features.watch && !features.home && <PageLink name="Watchlist" icon={Bell} here={inWatch} to="watch" />}
           </nav>
           {me.onboarding_url && /^https?:\/\//.test(me.onboarding_url) && (
             <a className="link ml-auto" href={me.onboarding_url}>
@@ -148,7 +152,7 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
               </button>
             )}
             {/* The Ask page shows it under the box. */}
-            {(inChat || inPreview || inBoards) && <p className="sub">{me.data_as_of_text}</p>}
+            {(inChat || inPreview || inBoards || inHome) && <p className="sub">{me.data_as_of_text}</p>}
           </div>
           <div className="wrap ml-auto">
             {preview && (
@@ -184,6 +188,8 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             </Suspense>
           ) : inHistory ? (
             <HistoryPage />
+          ) : inHome ? (
+            <HomeScreen me={me} />
           ) : inWatch ? (
             <WatchPage />
           ) : inBoards ? (

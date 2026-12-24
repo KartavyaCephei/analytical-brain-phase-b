@@ -80,6 +80,17 @@ export function scatterOption(m: Points, c: Palette): Option {
   };
 }
 
+/** The main chart of Home: stacked columns or areas (`flow`). The parts that are not `marked` (-1: none is) are pale. */
+export function splitOption(m: Matrix, c: Palette, { flow, marked }: { flow: boolean; marked: number }): Option {
+  const base = stackedOption(m, c);
+  const series = (base.series as Option[]).map((s, i) => {
+    const opacity = marked < 0 || marked === i ? 1 : 0.2;
+    if (!flow) return { ...s, itemStyle: { opacity } };
+    return { ...s, type: "line", symbol: m.rows.length > 1 ? "none" : "circle", lineStyle: { width: 1.5, opacity }, areaStyle: { opacity: 0.6 * opacity } };
+  });
+  return { ...base, ...(flow ? { xAxis: { ...(base.xAxis as Option), boundaryGap: false } } : {}), series };
+}
+
 export function stackedOption(m: Matrix, c: Palette): Option {
   return {
     grid: { left: 4, right: 14, top: 14, bottom: 6, containLabel: true },

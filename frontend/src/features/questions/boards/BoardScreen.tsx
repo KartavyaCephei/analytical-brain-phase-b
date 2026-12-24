@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
-import type { Board, BoardOptions } from "../../../api/later";
+import type { BoardOptions } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { go } from "../shell/route";
 import { useBlock } from "../saved/useBlock";
@@ -12,6 +12,8 @@ import { boardHash, emptyState, PERIODS, useBoardState, type BoardState } from "
 import { BoardPage, type BoardFilter } from "./BoardPage";
 import { DeleteDialog } from "./DeleteDialog";
 import { useSaver, type ShownTile } from "./saver";
+
+type Board = Schemas["Board"];
 
 function LiveTile({ tile, run }: { tile: ShownTile; run: Schemas["ViewRun"] }) {
   const slot = useBlock(tile.view_id, run);
@@ -46,12 +48,13 @@ function useFilters(options: BoardOptions | null | undefined, state: BoardState,
   const choices = offered.flatMap((f, i): BoardFilter[] => {
     const found = values[i]?.data;
     if (!found) return [];
+    const all = found.values ?? [];
     const value = state.filters.find((x) => x.dimension === f.dimension)?.value ?? "";
-    const listed = found.values.some((v) => v.value === value);
+    const listed = all.some((v) => v.value === value);
     return [
       {
         label: areas.length > 1 ? f.areaLabel + ": " + f.label : f.label,
-        options: [{ value: "", label: "All" }, ...found.values, ...(value && !listed ? [{ value, label: value }] : [])],
+        options: [{ value: "", label: "All" }, ...all, ...(value && !listed ? [{ value, label: value }] : [])],
         value,
         ...(found.truncated ? { note: "Not all values of " + f.label + " are listed." } : {}),
         set: (next) => {

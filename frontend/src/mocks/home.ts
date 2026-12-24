@@ -1,4 +1,6 @@
 /** Made-up blocks of Home (step 17). The four regions add up to the main number in every block. */
+import { http, HttpResponse } from "msw";
+import type { Schemas } from "../api/client";
 import type { BlockResult } from "../features/questions/boards/BlockBody";
 import { euro, kpi, num, rowsData, table, trend, visual, type Row } from "./make";
 
@@ -23,32 +25,32 @@ export const regionBars = visual("bar_h", "Net sales by region", rowsData(["Regi
   dimension: "d.name",
 });
 
-/** One line for each channel; the weeks add up to the main number. */
+/** Long form: one row for each week and channel. The totals have the NAME of the channel as key. */
+const weeks: [string, number, number][] = [
+  ["2026-11-02", 40000, 58000],
+  ["2026-11-09", 42000, 60000],
+  ["2026-11-16", 45000, 60000],
+  ["2026-11-23", 45000, 62000],
+];
 const channels = {
-  columns: ["d.week", "online", "store"],
-  column_labels: { "d.week": "Week", online: "Online", store: "Store" },
-  rows: [
-    ["Week 1", 40000, 58000],
-    ["Week 2", 42000, 60000],
-    ["Week 3", 45000, 60000],
-    ["Week 4", 45000, 62000],
-  ],
-  text: [
-    ["Week 1", "€40,000", "€58,000"],
-    ["Week 2", "€42,000", "€60,000"],
-    ["Week 3", "€45,000", "€60,000"],
-    ["Week 4", "€45,000", "€62,000"],
-  ],
-  series_total_text: { online: "€172,000", store: "€240,000" },
+  columns: ["d.week", "d.channel", "m.value"],
+  column_labels: { "d.week": "Week", "d.channel": "Channel", "m.value": "Net sales" },
+  rows: weeks.flatMap(([week, online, store]) => [[week, "Online", online], [week, "Store", store]]),
+  text: weeks.flatMap(([, online, store], i) => [
+    ["Week " + String(i + 1), "Online", euro(online)],
+    ["Week " + String(i + 1), "Store", euro(store)],
+  ]),
+  series_total_text: { Online: "€172,000", Store: "€240,000" },
 };
 
 export const mainBlock = block("std:sales:main", "Net sales", {
   kpi: kpi("Net sales", "€412,000", 412000),
   change: { text: "+4.3% from October", tone: "better" },
   period_text: "November 2026 by channel",
-  chart: visual("line", "Net sales by channel", channels, {
-    series: ["online", "store"],
-    axis_ticks: { value: [30000, 50000, 70000].map((value) => ({ value, text: euro(value) })) },
+  chart: visual("stacked_bar", "Net sales by channel over time", channels, {
+    series: ["m.value"],
+    dimension: "d.channel",
+    axis_ticks: { value: [0, 50000, 100000, 150000].map((value) => ({ value, text: euro(value) })) },
   }),
 });
 
@@ -85,6 +87,7 @@ export const focusBlock = block("std:sales:focus", "In focus", {
 });
 
 export const rankingBlock = block("std:sales:ranking", "Regions by net sales", {
+  chart: regionBars,
   table: table("Regions by net sales", rowsData(["Region", "Net sales"], regions), { grand_total_text: { "m.value": "€412,000" } }),
 });
 
@@ -98,3 +101,23 @@ export const detailBlock = block("std:sales:ranking_detail", "North", {
     { label: "Gross margin", value: { text: "€41,000" }, change: { text: "−1.0%", tone: "worse" } },
   ],
 });
+
+export const home: Schemas["HomeReply"] = {
+  date_text: "24 December 2026",
+  client_name: "Example Stores",
+  area_label: "Sales",
+  periods: [7, 30, 90],
+  sections: {
+    main: { view_id: "std:sales:main", split_label: "Channel" },
+    kpis: kpiBlocks.map(({ view_id }) => ({ view_id })),
+    focus: { view_id: "std:sales:focus" },
+    ranking: {
+      view_id: "std:sales:ranking",
+      detail_view_id: "std:sales:ranking_detail",
+      label: "Region",
+      filter_dimension: "d.range",
+      filter_label: "Product range",
+    },
+  },
+};
+export const homeHandlers = [http.get("/api/home", () => HttpResponse.json(home))];

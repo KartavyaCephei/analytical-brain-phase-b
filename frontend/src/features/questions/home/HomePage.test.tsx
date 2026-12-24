@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { focusBlock, kpiBlocks } from "../../../mocks/home";
+import { focusBlock, kpiBlocks, mainBlock } from "../../../mocks/home";
 import { HomePage, type HomeProps } from "./HomePage";
 
 const nothing = () => undefined;
@@ -44,4 +44,11 @@ describe("HomePage", () => {
     await userEvent.selectOptions(screen.getByLabelText("Period"), "7 days");
     expect(setPeriod).toHaveBeenCalledWith(7);
   });
+});
+
+it("the lines about the data stand under the main block and under focus too", () => {
+  const late = { stale_text: "Late data.", warnings: ["A known problem."] };
+  render(<HomePage {...props} main={{ splitLabel: "Channel", result: { ...mainBlock, ...late } }} focus={{ result: { ...focusBlock, ...late } }} />);
+  expect(screen.getAllByText("Late data.")).toHaveLength(2);
+  expect(screen.getAllByText("A known problem.")).toHaveLength(2);
 });

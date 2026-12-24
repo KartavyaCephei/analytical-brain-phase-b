@@ -4,12 +4,14 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../../../api/client";
+import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
-import type { Board, Tile } from "../../../api/later";
+
+type Board = Schemas["Board"];
+type Tile = Schemas["Tile"];
 
 /** `key` names a tile on the screen. It stays when the server gives a new tile its `tile_id`. */
-export type ShownTile = Tile & { key: string };
+export type ShownTile = Tile & { key: string; tile_id: string };
 export type Layout = { title: string; tiles: ShownTile[] };
 type State = {
   /** The layout on the screen while it is not the stored one. */
@@ -48,7 +50,7 @@ class Saver {
   }
 
   layout(board: Board, draft = this.state.draft): Layout {
-    return draft ?? { title: board.title, tiles: board.tiles.map((t) => ({ ...t, key: this.keys.get(t.tile_id) ?? t.tile_id })) };
+    return draft ?? { title: board.title, tiles: board.tiles.map(({ tile_id = "", ...t }) => ({ ...t, tile_id, key: this.keys.get(tile_id) ?? tile_id })) };
   }
 
   newTile(view_id: string): ShownTile {
@@ -92,16 +94,16 @@ class Saver {
       try {
         const reply = await api.saveBoard(this.id, {
           title: sent.title,
-          tiles: sent.tiles.map((t) => ({ tile_id: t.tile_id, view_id: t.view_id, wide: t.wide, ...(t.chart_kind ? { chart_kind: t.chart_kind } : {}) })),
+          tiles: sent.tiles.map((t) => ({ tile_id: t.tile_id, view_id: t.view_id, wide: t.wide ?? false, ...(t.chart_kind ? { chart_kind: t.chart_kind } : {}) })),
           revision: this.revision,
         });
         this.revision = reply.revision;
         const ids = new Map<string, string>();
         sent.tiles.forEach((t, i) => {
-          const stored = reply.tiles[i];
+          const stored = reply.tiles[i]?.tile_id;
           if (!stored) return;
-          ids.set(t.key, stored.tile_id);
-          this.keys.set(stored.tile_id, t.key);
+          ids.set(t.key, stored);
+          this.keys.set(stored, t.key);
         });
         // A reading that is under way may still bring the layout from before.
         await this.client.cancelQueries({ queryKey });

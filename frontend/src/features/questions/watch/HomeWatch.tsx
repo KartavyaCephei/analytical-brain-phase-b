@@ -1,11 +1,17 @@
 /** The watchlist of Home (step 16). The server says value, state, difference and the two bar positions (DSH-11). */
+import type { Schemas } from "../../../api/client";
 import { useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { errorText } from "../../../api/errors";
-import type { Rule, RuleBody, RuleCheck, RuleOptions, WatchCheck } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { Dialog } from "../shell/Dialog";
 import { RuleForm, type SeenRule } from "./RuleForm";
+
+type Rule = Schemas["WatchRule"];
+type RuleBody = Schemas["WatchRuleBody"];
+type RuleCheck = Schemas["WatchResult"];
+type RuleOptions = Schemas["WatchOptions"];
+type WatchCheck = Schemas["WatchCheck"];
 
 export type WatchProps = {
   rules: Rule[];

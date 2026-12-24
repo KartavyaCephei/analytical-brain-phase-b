@@ -1,10 +1,11 @@
 /** The watchlist with the data of the server (step 16). The check runs when the rules are there (DSH-10). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../../../api/client";
+import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
-import type { RuleBody } from "../../../api/later";
 import { Alert } from "../../../components/Alert";
 import { HomeWatch } from "./HomeWatch";
+
+type RuleBody = Schemas["WatchRuleBody"];
 
 const RULES = ["watch-rules"];
 const CHECK = ["watch-check"];
@@ -24,6 +25,15 @@ function Failed({ title, error, again }: { title: string; error: unknown; again:
       <p>{errorText(error)}</p>
     </Alert>
   );
+}
+
+/** Two areas can have a measure with the same name: then the name of its area stands with it. */
+function named(options: Schemas["WatchOptions"], areas: Schemas["AreaRef"][] = []): Schemas["WatchOptions"] {
+  const label = (m: Schemas["WatchMeasure"]) => {
+    const area = areas.find((a) => a.name === m.area)?.label;
+    return area && options.measures.some((x) => x !== m && x.label === m.label) ? m.label + " · " + area : m.label;
+  };
+  return { ...options, measures: options.measures.map((m) => ({ ...m, label: label(m) })) };
 }
 
 export function WatchPage() {
@@ -50,7 +60,7 @@ export function WatchPage() {
       {list.data && (
         <HomeWatch
           rules={list.data.rules}
-          options={list.data.options}
+          options={named(list.data.options, client.getQueryData<Schemas["MeReply"]>(["me"])?.areas)}
           {...(check.data ? { check: check.data } : {})}
           checkFailed={check.isError}
           save={(body, id) => save.mutateAsync({ body, id })}

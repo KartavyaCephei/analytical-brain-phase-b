@@ -42,9 +42,9 @@ it("DSH-6: an address with a screen wins, and so does a page that is opened whil
   first.unmount();
   server.use(started(80));
   const { user } = renderApp();
-  await user.click(await screen.findByRole("button", { name: "Watchlist" }));
+  await user.click(await screen.findByRole("button", { name: "Dashboards" }));
   await delay(150);
-  expect(location.hash).toBe("#watch");
+  expect(location.hash).toBe("#boards");
 });
 
 it("DSH-6: without a start page, or when the list fails, the Ask page opens", async () => {
