@@ -287,11 +287,11 @@ class _CardDates:
 
         async def stamp(run: QueryRun) -> QueryRun:
             nonlocal arrived
-            if self.fresh is None:
-                return run
             arrived = True
             self.done()
-            await self.queried.wait()
+            await self.queried.wait()           # also without freshness: a total (in shape) comes after every data query
+            if self.fresh is None:
+                return run
             if self.date is None:
                 self.date = asyncio.ensure_future(self.fresh.for_card(self.irs, self.t.now))
             found = await self.date
@@ -368,6 +368,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
                                                        grand_total=None)})
     run = await stamp(run) if stamp is not None else run
     shaped = await t.deps.shape.shape(t.ctx, t.gctx, run, res.rows, res.columns, resolved)
+    for failed in (a for a in shaped.aux_runs if a.status == "error"):
+        await t.span("total_failed", sub_question_id=sq.sub_question_id, run_id=run.run_id, error_code=failed.error_code)
     if res.row_units:
         shaped = _with_units(t, shaped, res.row_units, ir.measures)
     return shaped.run, shaped

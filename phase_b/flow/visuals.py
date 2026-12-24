@@ -26,6 +26,7 @@ _NO_VISUAL = ("empty", "diagnostic")
 _BREAKDOWN = ("ranking", "category_breakdown", "share_of_total")
 _TABLE_SHAPES = ("multi_dim_matrix", "value_list")
 _DIVERGING_OPS = ("diff", "pct_diff")
+_TOTAL_SUFFIX = "total"
 
 
 @dataclass
@@ -303,9 +304,16 @@ def _case2_groups(shaped):
 
 def _grand_total_card(sr) -> VisualSpec | None:
     meta = sr.run.rows_meta
-    if sr.run.shape in _BREAKDOWN and meta and meta.truncated and meta.grand_total:
-        return _kpi(sr, _priority(sr), suffix="total")
-    return None
+    if sr.run.shape not in _BREAKDOWN or not meta or not meta.grand_total:
+        return None
+    complete = (len(sr.rows) > 1 and not _compare(sr) and not sr.run.ir.having         # LEV-29
+                and meta.grand_total.get(_measure(sr)) is not None)
+    return _kpi(sr, _priority(sr), suffix=_TOTAL_SUFFIX) if meta.truncated or complete else None
+
+
+def is_total_card(spec: VisualSpec) -> bool:
+    """The KPI card of the total of a list: its value is the total of the run, not a row."""
+    return spec.kind == "kpi_card" and not spec.series and spec.title.endswith(f": {_TOTAL_SUFFIX}")
 
 
 # ---------- assembly ----------
@@ -360,7 +368,8 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived)
         kpis += k
         charts += c
-        if case == 3 and (g := _grand_total_card(sr)) is not None:
+        # LEV-29: a complete list shows its total also alone on a card; a cut one as before (case 3)
+        if (g := _grand_total_card(sr)) is not None and (case == 3 or not sr.run.rows_meta.truncated):
             kpis.append(_Item(g, [sr]))
     keep_c, over_c = _split(_order(charts), limits.max_charts_per_card)
     keep_k, over_k = _split(_order(kpis), limits.max_kpi_cards_per_card)

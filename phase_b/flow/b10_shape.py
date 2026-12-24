@@ -10,6 +10,7 @@ statement goes through the injected engine source, which counts and refuses at t
 """
 from __future__ import annotations
 
+import concurrent.futures
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -169,6 +170,8 @@ class Shaper:
         if run.status not in ("ok", "empty") or run.ir is None:
             return self._passthrough(run, resolved, asked_for)
         rows = self.source.rows(run)
+        # read before a Top N cut: a hidden count that is left out is also the total minus the shown rows
+        hidden = any(isinstance(v, Hidden) for r in rows for v in r.values())
         base = self._labels(ir)
         subtitle = self._subtitle(run, resolved)
         common = dict(subtitle=subtitle, asked_for=asked_for, **base)
@@ -193,7 +196,7 @@ class Shaper:
         aux: list[QueryRun] = []
         meta = run.rows_meta
         try:
-            meta, rows = self._totals_and_share(run, ir, rows, aux)
+            meta, rows = self._totals_and_share(run, ir, rows, aux, hidden)
         except GuardRefusal as e:                # CUR-4: no part of the result is shown
             refused = run.model_copy(update={"status": "not_covered", "error_code": e.code})
             return ShapedRun(run=refused, rows=[], narrate=False, **common)
@@ -261,7 +264,7 @@ class Shaper:
         return "category_breakdown" if ir.dimensions else "scalar"
 
     # ------------------------------------------------------------ totals and share
-    def _totals_and_share(self, run, ir, rows, aux):
+    def _totals_and_share(self, run, ir, rows, aux, hidden: bool):
         """Fetch the grand total when needed (one counted statement) and apply share.
         Raises _Cap (statement refused at the cap) or _NoDenominator (share measure total
         missing or NULL, no cap hit)."""
@@ -279,6 +282,8 @@ class Shaper:
                     return meta, rows       # each row is valid alone (for example one per currency): no total
                 aux.append(self._aux(run, "grand_total", "gt"))
                 meta = meta.model_copy(update={"grand_total": self._known(total)})
+            elif meta.grand_total is None and self._lists_a_total(ir, rows, hidden):
+                meta = meta.model_copy(update={"grand_total": self._list_total(run, aux)})
             return meta, rows
         if share.share_scope == "unfiltered":
             total = self._statement(self.source.grand_total, run, scope="unfiltered")
@@ -294,7 +299,9 @@ class Shaper:
             raise _NoDenominator
         label = self.info.tenant.locale.remainder_label
         m, dim = share.measure, share.by
-        if any(isinstance(r[m], Hidden) for r in rows) and meta.grand_total:      # total - shown rows = hidden count
+        if hidden and meta.grand_total and not meta.truncated:      # LEV-29: a complete list with a hidden count
+            meta = meta.model_copy(update={"grand_total": dict.fromkeys(meta.grand_total)})
+        elif any(isinstance(r[m], Hidden) for r in rows) and meta.grand_total:      # total - shown rows = hidden count
             meta = meta.model_copy(update={"grand_total": {**meta.grand_total, m: None}})
         ext = self.info.metric_ext(m)
         shares = self.calc.share_top_n(
@@ -309,6 +316,38 @@ class Shaper:
                         and rows[i][dim] == item.key else {})
             out.append({**original, dim: item.key, m: item.value, "share": item.share})
         return meta, out
+
+    @staticmethod
+    def _lists_a_total(ir: IRv1, rows: list[dict], hidden: bool) -> bool:
+        """LEV-29 (owner, 24 Dec 2026): a complete breakdown or ranking of two rows or more has a total. Not a trend, a
+        comparison, a group filter, a target table or a joined run (its sides have no one total query). A hidden count:
+        total minus the shown rows would give it."""
+        return (bool(ir.dimensions) and len(rows) > 1 and not hidden and ir.time_grain is None and ir.compare is None
+                and not ir.having and ir.benchmark is None and not any(split_side(k)[0] for k in rows[0]))
+
+    def _list_total(self, run: QueryRun, aux: list[QueryRun]) -> dict | None:
+        """The total of a complete list, or None. The rows are shown anyway: a total that cannot be had is never an
+        error. The aux run keeps the stable code of the reason for the trace."""
+        made = self._aux(run, "grand_total", "gt")
+        try:
+            total = self._statement(self.source.grand_total, run, scope="filtered")
+        except GuardRefusal as e:               # two currencies or units in the total: each row is valid alone
+            aux.append(made.model_copy(update={"status": "not_covered", "error_code": e.code}))
+            return None
+        except _Cap:
+            aux.append(made.model_copy(update={"status": "error", "error_code": CAP_CODE, "statements": 0}))
+            return None
+        except concurrent.futures.CancelledError:
+            raise
+        except Exception:       # noqa: BLE001 - LEV-29: the list stays without a total; traced as internal_error
+            aux.append(made.model_copy(update={"status": "error", "error_code": "internal_error"}))
+            return None
+        if not total:                           # the statement failed
+            code = getattr(self.source, "total_error", None) or "internal_error"
+            aux.append(made.model_copy(update={"status": "error", "error_code": code}))
+            return None
+        aux.append(made)
+        return self._known(total)
 
     @staticmethod
     def _known(total: dict) -> dict:
