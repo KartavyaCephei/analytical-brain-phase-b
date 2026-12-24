@@ -1,22 +1,36 @@
 """Step 16 (spec block EF 6.2): the watchlist."""
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
 
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from phase_b.api.common import Api, HttpError
+from phase_b.contracts.ui import ViewRun
 from phase_b.contracts.ui_pages import WatchRuleBody, WatchRules
 from phase_b.db import connect
 from phase_b.db import watch as store
-from phase_b.flow import watch
+from phase_b.engine import hidden
+from phase_b.flow import saved_views, watch
 
 
-def run_plan(ctx, plan) -> float | None:
-    """The one number of a plan, run with the rights of `ctx.user`; None: no data. Step 15 connects the real runner.
-    Until then each rule is "unavailable"."""
-    raise RuntimeError("the plan runner is not connected")
+def run_plan(api: Api, ctx, plan) -> float | None:
+    """The one number of a plan, run as a saved view: no AI, the rights of `ctx.user`, the result cache (SAV-2, 3, 7).
+    None: no data. A run that failed raises, and the rule is "unavailable"."""
+    if api.turn_deps is None:
+        raise RuntimeError("no engine")
+    ran = asyncio.run(saved_views.run_card(api.turn_deps, ctx, plan.model_copy(update={"question_span": ""}),
+                                           ViewRun(), now=api.turn_deps.now()))
+    status = ran if isinstance(ran, str) else saved_views.status_of(ran.card)
+    if status == "empty":
+        return None
+    if status != "ok":
+        raise RuntimeError(status)
+    shaped, = ran.shaped.values()
+    value = hidden.number(shaped.rows[0].get(plan.query_plans[0].measures[0])) if shaped.rows else None
+    return None if value is None else float(value)
 
 
 def router(api: Api) -> APIRouter:
@@ -73,7 +87,7 @@ def router(api: Api) -> APIRouter:
         def work(conn, ctx, raw):
             sight = watch.look(conn, ctx)
             rules = store.list_all(conn, ctx)
-            return watch.check(ctx, rules, run_plan, sight).model_dump(mode="json")
+            return watch.check(ctx, rules, lambda c, plan: run_plan(api, c, plan), sight).model_dump(mode="json")
         return await answer("api.watch.check", request, work)
 
     @out.put("/watch-rules/{rule_id}")

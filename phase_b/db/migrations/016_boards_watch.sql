@@ -49,4 +49,7 @@ BEGIN
   END LOOP;
 END $$;
 
+-- a deleted board takes its saved views with it (015 gave only SELECT and INSERT)
+GRANT DELETE ON phase_b.saved_views TO phase_b_app;
+
 RESET ROLE;

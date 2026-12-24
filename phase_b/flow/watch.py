@@ -108,9 +108,10 @@ def _from_typed(limit, unit: str | None) -> Decimal:
 
 
 def _text(value: Decimal, unit: str | None, locale: LocaleConfig, *, signed: bool = False) -> str:
-    """The one way a number of the watchlist is written. The sign stands before the whole text ("-$5")."""
+    """The one way a number of the watchlist is written: in full, because a limit is what the user typed (95,250, never
+    "95.25 K") and the value beside it must be as exact. The sign stands before the whole text ("-$5")."""
     with localcontext(prec=400):                    # any finite float fits
-        text = number_text(Fact("watch", "value", abs(value), unit, "", (), None, None, "", None), locale)
+        text = number_text(Fact("watch", "value", abs(value), unit, "", (), None, None, "", None), locale, full=True)
     sign = "-" if value < 0 else "+" if signed and value > 0 else ""
     return sign + text
 

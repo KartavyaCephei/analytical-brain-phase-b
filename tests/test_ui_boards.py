@@ -42,7 +42,7 @@ def views(monkeypatch):
     call; an id in `gone` is a view that no longer exists."""
     seen = SimpleNamespace(calls=[], gone=set())
 
-    def titles_of(ctx, view_ids):
+    def titles_of(api, ctx, view_ids):
         seen.calls.append(list(view_ids))
         known = TITLES | {f"own_{ctx.user.user_id}": "Own view"}
         return {v: known[v] for v in view_ids if v in known and v not in seen.gone}
@@ -277,7 +277,7 @@ def test_a_new_view_is_checked_while_the_boards_of_the_user_are_locked(user, wor
     """DSH-7: the check is in the transaction of the revision, so a delete of the view cannot come between them."""
     free = []
 
-    def titles_of(ctx, view_ids):
+    def titles_of(api, ctx, view_ids):
         with connect.connect_app(pb_db) as conn:
             free.append(conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                                      (f"boards:{world.tenant}:{user.uid}",)).fetchone()[0])

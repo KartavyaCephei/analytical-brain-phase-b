@@ -12,8 +12,8 @@ from phase_b.api.common import Api, HttpError
 from phase_b.config import LIMITS
 from phase_b.contracts.ui_pages import (Board, BoardCreate, BoardList, BoardSave, BoardSummary, Pinned, PreviewTile,
                                         StartPage)
-from phase_b.db import boards, connect
-from phase_b.flow import fmt
+from phase_b.db import boards, connect, views
+from phase_b.flow import fmt, view_titles
 from phase_b.index import policy
 
 _PREVIEW = 2
@@ -21,14 +21,14 @@ _ERRORS = {boards.NotFound: (404, "not_found"), boards.Conflict: (409, "conflict
            boards.LimitReached: (422, "limit_reached"), boards.UnknownView: (422, "invalid_request")}
 
 
-def titles_of(ctx, view_ids: list[str]) -> dict[str, str]:
-    """The title of each view that this user has, or that is an existing standard view; a missing id is absent.
-    Step 15 connects the real one. Until then no view is known."""
-    return {}
+def titles_of(api: Api, ctx, view_ids: list[str]) -> dict[str, str]:
+    """The title of each view that this user has, or that is an existing standard view; a missing id is absent."""
+    return view_titles.titles_of(lambda: connect.connect_app(api.dbname), ctx, view_ids)
 
 
 def drop_views(conn, ctx, view_ids: list[str]) -> None:
-    """Delete the saved views of a deleted board, in its transaction. Step 15 connects the real one."""
+    """Delete the saved views of a deleted board, in its transaction."""
+    views.delete(conn, ctx, view_ids)
 
 
 def _within_limit(body: BoardCreate) -> None:
@@ -40,11 +40,11 @@ def _board(row: dict) -> dict:
     return Board(**{k: v for k, v in row.items() if k != "updated_at"}).model_dump(mode="json")
 
 
-def _summaries(ctx, rows: list[dict]) -> dict:
+def _summaries(api: Api, ctx, rows: list[dict]) -> dict:
     tenant = policy.get_model(ctx.manifest).tenant
     zone = ZoneInfo(tenant.calendar.timezone)
     previews = [[t["view_id"] for t in row["tiles"][:_PREVIEW]] for row in rows]
-    titles = titles_of(ctx, list(dict.fromkeys(v for preview in previews for v in preview)))     # once for the list
+    titles = titles_of(api, ctx, list(dict.fromkeys(v for preview in previews for v in preview)))     # once for the list
     out = [BoardSummary(
         board_id=row["board_id"], title=row["title"], block_count=len(row["tiles"]), pinned=row["pinned"],
         start_page=row["start_page"],
@@ -56,6 +56,9 @@ def _summaries(ctx, rows: list[dict]) -> dict:
 
 def router(api: Api) -> APIRouter:
     r = APIRouter()
+
+    def known(ctx, view_ids: list[str]) -> dict[str, str]:
+        return titles_of(api, ctx, view_ids)
 
     async def run(step: str, request: Request, work, status: int = 200):
         """`work(conn, ctx, raw)` -> the reply body."""
@@ -83,14 +86,14 @@ def router(api: Api) -> APIRouter:
     @r.get("/boards")
     async def list_boards(request: Request):
         return await run("api.boards.list", request,
-                         lambda conn, ctx, raw: _summaries(ctx, boards.list_all(conn, ctx)))
+                         lambda conn, ctx, raw: _summaries(api, ctx, boards.list_all(conn, ctx)))
 
     @r.post("/boards")
     async def create_board(request: Request):
         def work(conn, ctx, raw):
             body = api.parse(BoardCreate, raw)
             _within_limit(body)
-            return _board(boards.create(conn, ctx, body.title, body.tiles, titles_of))
+            return _board(boards.create(conn, ctx, body.title, body.tiles, known))
         return await run("api.boards.create", request, work, 201)
 
     @r.get("/boards/{board_id}")
@@ -103,7 +106,7 @@ def router(api: Api) -> APIRouter:
         def work(conn, ctx, raw):
             body = api.parse(BoardSave, raw)
             _within_limit(body)
-            return _board(boards.save(conn, ctx, board_id, body.title, body.tiles, body.revision, titles_of))
+            return _board(boards.save(conn, ctx, board_id, body.title, body.tiles, body.revision, known))
         return await run("api.boards.save", request, work)
 
     @r.delete("/boards/{board_id}")

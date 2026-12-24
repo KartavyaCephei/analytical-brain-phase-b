@@ -114,7 +114,7 @@ class Run:
         if find_spec(ROUTES_MODULE) is not None:        # absent: the HTTP test fails on its own status assert
             monkeypatch.setattr(importlib.import_module(ROUTES_MODULE), "run_plan", self)
 
-    def __call__(self, ctx, plan):
+    def __call__(self, api, ctx, plan):
         self.calls.append((ctx, plan))
         out = self.answer(plan) if callable(self.answer) else self.answer
         if isinstance(out, BaseException):
@@ -306,7 +306,8 @@ def test_the_state_of_a_rule(user, monkeypatch, above, value, limit, state):
     (100, 100, "100 unit_a", "100 unit_a", "0 unit_a"),
     (0, 100, "0 unit_a", "100 unit_a", "-100 unit_a"),
     (-5, 100, "-5 unit_a", "100 unit_a", "-105 unit_a"),
-    (100, -5, "100 unit_a", "-5 unit_a", "+105 unit_a")])
+    (100, -5, "100 unit_a", "-5 unit_a", "+105 unit_a"),
+    (1_250_000, 95_250, "1,250,000 unit_a", "95,250 unit_a", "+1,154,750 unit_a")])     # never "95.25 K"
 def test_value_limit_and_difference_are_server_texts(user, monkeypatch, value, limit, value_text, limit_text,
                                                      difference):
     """DSH-9, DSH-11, UI-1."""
@@ -680,7 +681,7 @@ def test_a_limited_user_gets_the_value_of_the_limited_rows(world, pb_db, keys, f
         engine, runner = engine_for(proc, fixture_alpha, pb_db)
         engine.register(world.tenant, world.version, world.manifest)
 
-        def real(ctx, plan):
+        def real(api, ctx, plan):
             resolved = resolve_ir(plan.query_plans[0], ctx, now=ui.NOW)
             result = asyncio.run(engine.run(resolved.ir, ctx.user, turn.gateway_context(ctx, uuid.uuid4().hex),
                                             today=resolved.today))
