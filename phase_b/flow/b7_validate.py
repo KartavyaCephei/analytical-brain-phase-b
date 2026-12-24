@@ -656,7 +656,9 @@ def validate(conn, ctx: LoadedContext, sq: PlannedSubQuestion, *, turn_id: str,
             gate = b7_gates.check(info, ctx.user, sq, question=question, spans=spans, only=b7_gates.TEXT_GATES,
                                   plans=[p for p in (clarify_base, *patched) if p is not None]) or \
                 b7_gates.rule_use(info, ctx.user, sq, question=question, spans=spans, removed=rules_removed,
-                                  options=[p for p in patched if p is not None])
+                                  options=[p for p in patched if p is not None]) or \
+                b7_gates.benchmark_use(info, ctx.user, sq, question=question, spans=spans,
+                                       options=[p for p in (clarify_base, *patched) if p is not None])   # BEN-8
             if gate is not None:
                 return _gate_result(gate)
             return ValidateResult("clarify")

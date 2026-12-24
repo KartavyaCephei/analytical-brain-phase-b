@@ -55,7 +55,7 @@ from phase_b.engine.period_sides import split_compare, to_compare_rows
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.flow import b0_auth, b1_load, b2_normalize, b3_rerank, b3_retrieve, b4_plan, b5_clarify, b6_resolve
 from phase_b.flow import b7_gates, b7_validate, disclosures, followup, graph, naming, notes, plan_build, routes, security_audit
-from phase_b.flow import dates, problems
+from phase_b.flow import benchmarks, dates, notices, problems
 from phase_b.flow.b10_shape import TIME_KEY, derived_key, period_text, split_derived_key
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b4_tools import make_tools
@@ -233,6 +233,7 @@ class _Turn:
     why_usage: list[WhyResult] = field(default_factory=list)          # B11 LLM use, added to the turn metrics
     choice_notes: dict[str, dict[str, str]] = field(default_factory=dict)      # card -> B4's "default used" note
     question: str = ""              # for the writer, its check and the B7 gates
+    guard_units: dict = field(default_factory=dict)     # run_id -> currencies / units of its rows (step 9, BEN-23)
     refusal_texts: dict[str, str] = field(default_factory=dict)      # run_id -> the full text of the engine's refusal
     spans: tuple[str, ...] = ()     # question_span of every card of the turn, for the B7 gates
     # for the stored turn (CNV-1)
@@ -360,6 +361,8 @@ async def _single(t: _Turn, sq: PlannedSubQuestion, i: int, ir: IRv1, resolved,
         t.refusal_texts[run.run_id] = res.notice
     if res.status not in _OK_RUN:
         return run, None
+    if ir is not None and ir.benchmark is not None:        # step 9 (BEN-23): the currencies / units of the number, for its target
+        t.guard_units[run.run_id] = res.guard_units
     # B2: the engine's cut flag reaches B10, which discloses it (owner, 21 Dec 2026)
     run = run.model_copy(update={"rows_meta": RowsMeta(row_count=len(res.rows), truncated=res.truncated,
                                                        grand_total=None)})
@@ -989,13 +992,55 @@ async def _run_plans(t: _Turn, sq: PlannedSubQuestion, irs: list[IRv1], resolved
         empty_notes = list(dict.fromkeys(sr.message for sr in shaped.values() if sr.message))
         if empty_notes:
             card = card.model_copy(update={"narrative_notice": " ".join(empty_notes)})
+    judgement = None
+    if status in ("ok", "partial") and sq.combine is None and len(irs) == 1 and irs[0].benchmark is not None:
+        judgement = await _judge(t, irs[0], resolved[0], runs[0].run_id, shaped)
+        if judgement is not None and judgement.refused:                    # BEN-27: merge_key_ambiguous
+            return _status_card(sq, "not_covered", judgement.refused, None,
+                                narrative_notice=disclosures.NOT_SUPPORTED.get(judgement.refused)), runs
+        if judgement is not None and judgement.facts:
+            labels = {f"{disclosures.NOTE}benchmark": " ".join(judgement.facts)}
+            runs = [notes.with_notes(r, labels) if r.run_id == runs[0].run_id else r for r in runs]
+            shaped = {k: dataclasses.replace(v, run=notes.with_notes(v.run, labels)) for k, v in shaped.items()}
     if status in ("ok", "partial", "empty"):
         t.shaped.update(shaped)
         started = time.monotonic()
         card = await _visuals(t, card, shaped)
+        if judgement is not None:                                       # step 9 (spec EF 5.1.2)
+            card = card.model_copy(update={"benchmark": judgement.note()})
+            if judgement.table is not None:
+                card = card.model_copy(update={"tables": [*card.tables, judgement.table]})
+        if status in ("ok", "partial") and irs:
+            shown, more = await _notices(t, sq, irs[0], resolved[0])
+            if shown or more:
+                card = card.model_copy(update={"notices": [*card.notices, *shown],
+                                               "notes": [*card.notes, *([more] if more else [])]})
         _show(t, card, started)
         card = await _narrate(t, card, runs, shaped)
     return _with_problems(t, sq, card, irs, resolved), runs
+
+
+async def _judge(t: _Turn, ir: IRv1, resolved, run_id: str, shaped: dict[str, ShapedRun]):
+    """Step 9: the comparison with the benchmark that the plan asks for (flow/benchmarks.py). None: no rows."""
+    sr = shaped.get(run_id)
+    if sr is None:
+        return None
+    try:
+        return await benchmarks.judge(t.deps.engine, t.ctx, t.gctx, ir, resolved, sr,
+                                      guard_units=t.guard_units.get(run_id))
+    except Exception as e:      # noqa: BLE001 - BEN-10: the number stays; the trace keeps the class only
+        await t.span("benchmark_error", sub_question_id=sr.run.sub_question_id, run_id=run_id, **_exc_fields(e))
+        return benchmarks.not_judged(ir.benchmark)
+
+
+async def _notices(t: _Turn, sq: PlannedSubQuestion, ir: IRv1, resolved) -> tuple[list, str | None]:
+    """Step 9 (BEN-41 to BEN-45): the dated notices of the period of a data card, and "and <n> more". A notice is extra
+    information: when the events cannot be read, the card keeps its data and the trace keeps the error class."""
+    try:
+        return await t.db(notices.for_card, t.ctx, ir, resolved.time.start, resolved.time.end)
+    except Exception as e:      # noqa: BLE001 - the data stays; the notices are lost and traced
+        await t.span("notices_error", sub_question_id=sq.sub_question_id, **_exc_fields(e))
+        return [], None
 
 
 def _without_values(response: TurnResponse) -> TurnResponse:
@@ -1050,6 +1095,10 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     t.narrations.append(narration)
     _note(t, sq_id, "write", started, narration=narration)
     text = narration.text if narration.text and narration.text.strip() else None
+    given = " ".join(r.derived_labels.get(f"{disclosures.NOTE}benchmark", "") for r in runs)
+    if text is not None and _judges_without_a_fact(text, given, _names_shown(shaped)):      # BEN-3: facts come as notes
+        await t.span("b13", sub_question_id=sq_id, status="fail", ms=0, error_code="judging_word")
+        return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     await t.span("b12", sub_question_id=sq_id, status="ok" if text else "no_text", ms=_ms(started),
                  llm_calls=narration.llm_calls, error_code=narration.reason or (None if text else "no_text"))
     if text is None:            # nothing for B13 to check
@@ -1072,6 +1121,26 @@ async def _narrate(t: _Turn, card: AnswerCard, runs: list[QueryRun],
     if not good:
         return card.model_copy(update={"narrative": None, "narrative_notice": NOTICE_NUMBER_CHECK})
     return card.model_copy(update={"narrative": text})
+
+
+_JUDGING = re.compile(r"\b(" + "|".join(benchmarks.JUDGING) + r")\b", re.IGNORECASE)
+
+
+def _names_shown(shaped: dict[str, ShapedRun]) -> set[str]:
+    """The row values and labels of the card."""
+    return {v for sr in shaped.values()
+            for v in (sr.measure_label, sr.dimension_label, *(x for row in sr.rows for x in row.values()))
+            if isinstance(v, str)}
+
+
+def _judges_without_a_fact(text: str, facts: str, names: set[str]) -> bool:
+    """BEN-3: a judging word in the text that no fact of code gave to the writer. A word inside a name that the card
+    shows ("Good Foods") is no judgement. A name that is only the judging word itself does not count as such a name."""
+    for name in sorted(names, key=len, reverse=True):
+        if _JUDGING.search(name) and re.search(r"\w", _JUDGING.sub("", name)):
+            text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    allowed = {m.group(1).lower() for m in _JUDGING.finditer(facts)}
+    return any(m.group(1).lower() not in allowed for m in _JUDGING.finditer(text))
 
 
 def _ms(started: float) -> int:

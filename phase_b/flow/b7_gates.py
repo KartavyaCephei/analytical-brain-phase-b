@@ -209,7 +209,7 @@ def _benchmark(info, sq, *, plans, question, spans):
 
 
 def benchmark_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: str | None = None,
-                  spans: Sequence[str] = ()) -> Refused | None:
+                  spans: Sequence[str] = (), options: Sequence[IRv1] | None = None) -> Refused | None:
     """BEN-7 to BEN-9: a benchmark that the plan cannot use, or that the question names and the plan leaves out. Asks
     nothing until benchmarks are built."""
     if capabilities.DECLARATIONS["measure.benchmarks"] is not None:
@@ -218,7 +218,8 @@ def benchmark_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: 
     def refused(code: str) -> Refused:
         return Refused(code, capabilities.user_text(code))
 
-    uses = [ir for ir in sq.query_plans if ir.benchmark is not None]
+    plans = sq.query_plans if options is None else options      # a question back: the plans its answer can give
+    uses = [ir for ir in plans if ir.benchmark is not None]
     if any(sq.combine is not None or len(ir.measures) != 1 or ir.compare is not None or ir.rank is not None
            or ir.share is not None for ir in uses):
         return refused(capabilities.BENCHMARK_WITH_OTHER_PARTS)
@@ -227,7 +228,7 @@ def benchmark_use(info, user: UserContext, sq: PlannedSubQuestion, *, question: 
         if chosen is not None and chosen.kind in ("seasonal_baseline", "peer"):
             return refused("benchmark_kind_not_supported")
     if not uses and any(not _hidden(info, user, members) for members, _ in
-                        _named_benchmarks(info, sq, plans=sq.query_plans, question=question, spans=spans)):
+                        _named_benchmarks(info, sq, plans=plans, question=question, spans=spans)):
         return refused("benchmark_not_used")
     return None
 

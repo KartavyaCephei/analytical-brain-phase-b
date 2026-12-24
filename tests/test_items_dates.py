@@ -142,10 +142,10 @@ def refused(pipeline, doc, *plans, **kw) -> tuple[str, str]:
 
 
 def test_the_date_of_a_measure_is_built():
-    """SRP-49: no other entry changes."""
+    """SRP-49: only the features that are built are declared as built."""
     assert cap.DECLARATIONS == {"measure.date": None, "calculated_rules": None,
                                 "dimension.dirty_value_map": "value_meaning_not_supported",
-                                "measure.benchmarks": "benchmark_not_supported"}
+                                "measure.benchmarks": None}             # step 9 is built
 
 
 @pytest.mark.parametrize("case", ["period", "default_period", "all_time_with_grain", "previous_period",
