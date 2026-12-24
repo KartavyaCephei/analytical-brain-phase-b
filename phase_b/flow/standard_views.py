@@ -11,7 +11,8 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ir import Compare, Filter, IRv1, TimeRange
 from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
-from phase_b.contracts.ui import BlockOther, BlockResult, Cell, ViewRun
+from phase_b.contracts.ui import BlockOther, BlockResult, Cell, FocusItem, ViewRun
+from phase_b.engine.hidden import Hidden
 from phase_b.flow import b6_resolve, naming
 from phase_b.flow import saved_views as sv
 from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
@@ -21,10 +22,11 @@ from phase_b.flow.step_visuals import _point
 from phase_b.flow.text_repair import number_text
 from phase_b.index import policy
 
-KINDS = ("metric", "kpis", "trend", "split", "ranking", "split_over_time", "ranking_detail")   # focus: step 17
+KINDS = ("metric", "kpis", "trend", "split", "ranking", "split_over_time", "ranking_detail",
+         "main", "focus")          # and "metric:<measure id>": one KPI card (step 17)
 EXTRA_KINDS = ("kpis", "ranking", "split_over_time")          # SAV-12, in the order of the answer
 _PAGE_DIMENSION = {"ranking": "ranking_dimension", "ranking_detail": "ranking_dimension", "split": "split_dimension",
-                   "split_over_time": "split_dimension"}
+                   "split_over_time": "split_dimension", "focus": "ranking_dimension"}
 
 
 @dataclass
@@ -39,10 +41,15 @@ def setting(ctx: LoadedContext, area: str, kind: str) -> Setting | None:
     run says no_access)."""
     info = policy.get_model(ctx.manifest)
     view = info.views.get(area)
-    if view is None or kind not in KINDS:
+    if view is None:
         return None
     seen = policy.member_views(info, ctx.user)
     kpis = [m for m in view.ext.default_kpis if area in seen.get(m, [])]
+    base, _, measure = kind.partition(":")
+    if base == "metric" and measure:                  # only a default KPI that this user may see (step 17)
+        return Setting([measure]) if measure in kpis else None
+    if kind not in KINDS:
+        return None
     if kind == "kpis":
         return Setting(kpis or list(view.ext.default_kpis)) if view.ext.default_kpis else None
     page = view.ext.page
@@ -51,12 +58,19 @@ def setting(ctx: LoadedContext, area: str, kind: str) -> Setting | None:
     dimension = getattr(page, _PAGE_DIMENSION[kind]) if kind in _PAGE_DIMENSION else None
     if kind in _PAGE_DIMENSION and dimension is None:
         return None
-    if kind == "split_over_time":                     # HOM-3, CHT-4: only parts that add up are stacked
-        ext = info.metric_ext(page.main_measure)
-        if ext is None or ext.additivity != "additive":
-            return None
+    if kind == "split_over_time" and not _additive(info, page.main_measure):   # HOM-3, CHT-4: only these stack
+        return None
+    if kind == "main":                                # HOM-3: the split is there only when it can be shown
+        split = page.split_dimension
+        if split is not None and _additive(info, page.main_measure) and area in seen.get(split, []):
+            dimension = split
     others = [m for m in kpis if m != page.main_measure] if kind == "ranking_detail" else []
     return Setting([page.main_measure, *others], dimension)
+
+
+def _additive(info: policy.ModelInfo, measure: str) -> bool:
+    ext = info.metric_ext(measure)
+    return ext is not None and ext.additivity == "additive"
 
 
 def may_see(ctx: LoadedContext, area: str, need: Setting) -> bool:
@@ -70,9 +84,9 @@ def title_of(ctx: LoadedContext, kind: str, need: Setting, value: str | None = N
     info = policy.get_model(ctx.manifest)
     measure = naming.display_name(info, need.measures[0])
     label = None if need.dimension is None else naming.display_name(info, need.dimension)
-    return {"metric": measure, "kpis": "All KPIs", "trend": f"{measure} over time", "split": f"{measure} by {label}",
+    return {"metric": measure, "main": measure, "focus": "In focus", "kpis": "All KPIs", "trend": f"{measure} over time", "split": f"{measure} by {label}",
             "ranking": f"Ranking by {label}", "split_over_time": f"{measure} by {label} over time",
-            "ranking_detail": f"{label}: {value}"}[kind]
+            "ranking_detail": f"{label}: {value}"}[kind.partition(":")[0]]
 
 
 def days_before(n: int) -> TimeRange:
@@ -91,6 +105,7 @@ def _grain(time: TimeRange | None) -> str:
 
 def plans(ctx: LoadedContext, area: str, kind: str, need: Setting, time: TimeRange | None,
           filters: list[Filter], value: str | None = None, *, now: datetime) -> list[IRv1]:
+    kind = kind.partition(":")[0]                     # "metric:<id>" is planned as `metric`
     base = IRv1(view=area, measures=need.measures[:1], time=time, filters=list(filters))
     dims = [] if need.dimension is None else [need.dimension]
     before = {"compare": Compare(kind="previous_period")} if _has_previous(ctx, base, now) else {}
@@ -101,6 +116,11 @@ def plans(ctx: LoadedContext, area: str, kind: str, need: Setting, time: TimeRan
         return [trend]
     if kind == "metric":
         return [base.model_copy(update=before), trend]
+    if kind == "main":
+        split = [trend.model_copy(update={"dimensions": dims})] if dims else []
+        return [base.model_copy(update=before), trend, *split]
+    if kind == "focus":                               # every value, both periods: code picks the biggest changes
+        return [base.model_copy(update={"dimensions": dims, **before})]
     if kind in ("split", "ranking"):                  # largest first: also the rows that stay when the list is cut
         return [base.model_copy(update={"dimensions": dims, "order_by": [(need.measures[0], "desc")]})]
     if kind == "split_over_time":
@@ -291,6 +311,77 @@ def _detail(make: _Maker, ran: sv.Ran, need: Setting, title: str) -> dict:
     return out
 
 
+def _main(make: _Maker, ran: sv.Ran, need: Setting, title: str, request: ViewRun) -> dict:
+    """HOM-3: the main number with its chart, split over time when it can be, else the one line."""
+    out = _kpi_fields(make, ran, need, title)
+    if not out:
+        return out
+    if need.dimension is None:
+        if "trend" in out:
+            out["chart"] = out["trend"]
+        return out
+    split = _breakdown(make, ran, need, title_of(make.ctx, "split_over_time", need), "split_over_time", request)
+    if split:
+        data = split["chart"].data.model_copy(update={"series_total_text": _part_totals(make, ran, need, split)})
+        split["chart"] = split["chart"].model_copy(update={"data": data})
+    return {**out, **split}
+
+
+def _part_totals(make: _Maker, ran: sv.Ran, need: Setting, split: dict) -> dict[str, str] | None:
+    """Split value -> the text of its sum over the period. None for a cut chart or a hidden value."""
+    m, dim = need.measures[0], need.dimension
+    sr = _run_of(ran, grain=True, split=True)
+    if split["truncated"] or any(isinstance(r.get(m), Hidden) for r in sr.rows):
+        return None
+    totals: dict[str, Decimal] = {}
+    for row in sr.rows:
+        if _value(row.get(m)) is not None:
+            part = make.info.tenant.locale.null_display_label if row.get(dim) is None else str(row[dim])
+            totals[part] = totals.get(part, Decimal(0)) + Decimal(str(row[m]))
+    return {part: make.text(float(total), m, _unit(sr, m)) for part, total in totals.items()}
+
+
+BOTH_PERIODS = " Only values with data in both periods are compared."
+
+
+def _focus(make: _Maker, ran: sv.Ran, need: Setting, days: int) -> dict:
+    """HOM-5: the biggest fall and the biggest rise over ALL values of the ranking dimension. No item from a cut list,
+    with a hidden value in the list, or when the empty value changed most."""
+    m, dim = need.measures[0], need.dimension
+    sr = _run_of(ran, split=True, compare=True)
+    if sr is None or not sr.rows:
+        return {}
+    if sr.run.rows_meta.truncated or any(isinstance(r.get(c), Hidden) for r in sr.rows
+                                         for c in (m, baseline_col(m))):
+        return {"items": []}
+    changes, unknown = [], False
+    for row in sr.rows:
+        current, before = _value(row.get(m)), _value(row.get(baseline_col(m)))
+        if current is None or before is None:         # new or gone: the change is unknown, never 0 (UI-4)
+            unknown = unknown or current is not None or before is not None
+            continue
+        changes.append((Decimal(str(row[m])) - Decimal(str(row[baseline_col(m)])), row.get(dim), current, before))
+    name, label = naming.display_name(make.info, m), naming.display_name(make.info, dim)
+    items = []
+    for kind, sign, verb in (("fall", -1, "fell"), ("rise", 1, "rose")):
+        moved = [c for c in changes if c[0] * sign > 0]
+        if not moved:
+            continue
+        most = max(c[0] * sign for c in moved)
+        first = [c for c in moved if c[0] * sign == most]
+        if any(c[1] is None for c in first):          # nobody can ask about it, and the next one is not the biggest
+            continue
+        diff, value, current, before = min(first, key=lambda c: str(c[1]))
+        unit = _unit(sr, m)
+        text = f"{name} for {label} {value} {verb} from {make.text(before, m, unit)} to " \
+               f"{make.text(current, m, unit)}.{BOTH_PERIODS if unknown else ''}"
+        question = f"How did {name} for {label} {value} change in the last {days} days compared with the " \
+                   f"{days} days before?"
+        items.append(FocusItem(kind=kind, title=f"Biggest {kind}: {value}", text=text,
+                               tone=make.tone(m, float(diff)), question=question))
+    return {"items": items}
+
+
 # ---------------------------------------------------------------- runs
 async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: str, request: ViewRun, *,
                        time: TimeRange | None, filters: list[Filter], not_used: list[str],
@@ -309,7 +400,7 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
         choices = [c for c in choices if c.dimension != need.dimension]
     card = card_of(plans(ctx, area, kind, need, time, filters, value, now=deps.now()))
     run = request.model_copy(update={"period_days": None, "filters": choices,
-                                     "sort": None if kind == "kpis" else request.sort})
+                                     "sort": None if kind in ("kpis", "focus") else request.sort})
     ran = await sv.run_card(deps, ctx, card, run, now=deps.now(), in_plan=in_plan)
     if isinstance(ran, str):
         return sv.no_block(view_id, ran)
@@ -319,8 +410,14 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
     if status in ("no_access", "unavailable", "error"):
         return sv.no_block(view_id, status, title, fixed_period=fixed)
     make = _Maker(ctx)
-    if kind == "metric":
+    base = kind.partition(":")[0]
+    if base == "metric":
         fields = _kpi_fields(make, ran, need, title)
+    elif kind == "main":
+        fields = _main(make, ran, need, title, request)
+    elif kind == "focus":
+        days = request.period_days or LIMITS.standard_view_period_days
+        fields = _focus(make, ran, need, days)
     elif kind == "kpis":
         fields = _kpi_table(make, ran, need, title)
     elif kind == "ranking_detail":

@@ -76,6 +76,10 @@ ROLES = {"role_falls": ["code_2", "code_6"], "role_rises": ["code_3", "code_7"],
 BLOCKS = {"role_no_market": ["events_a.region_code"], "role_no_tier": ["segments_a.tier"],
           "role_no_zone": ["sites_a.area"], "role_no_amount": ["events_a.amount_a"],
           "role_no_qty": ["events_a.qty_a"]}
+# a ranking column of its own: column -> the code whose rows have NULL there. code_6 is the biggest fall of 30 days,
+# code_7 the biggest rise, code_2 (-5) neither
+NULLED = {"no_code_6": "code_6", "no_code_7": "code_7", "no_code_2": "code_2"}
+BOTH_PERIODS = "only values with data in both periods are compared"
 WHY_WORDS = ("because", "due to", "driven", "explain", "caus", "contribut", "reason", "forecast", "expect", "will ",
              "likely", "share of")
 
@@ -126,6 +130,9 @@ def _warehouse():
                                 [(1, "site_1", "area_1"), (2, "site_2", "area_2")])
                 cur.executemany("INSERT INTO wh_a.events_a VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", _events())
                 cur.execute("INSERT INTO wh_a.event_items_a VALUES (1, 1, 1)")
+            for column, code in NULLED.items():                    # the same rows; one code has no value here
+                conn.execute(f"ALTER TABLE wh_a.events_a ADD COLUMN {column} text "
+                             f"GENERATED ALWAYS AS (NULLIF(region_code, '{code}')) STORED")
         yield reader.create_reader(dsn, role, "wh_a")
     finally:
         try:
@@ -212,6 +219,18 @@ def people(protected: bool):
         h.views(doc)[0]["measures"].append(PEOPLE)
         h.views(doc)[0]["ext"]["page"]["main_measure"] = PEOPLE
         h.views(doc)[0]["ext"]["default_kpis"] = [PEOPLE]
+    return mutate
+
+
+def ranked_by(column):
+    """The ranking dimension is a column that is NULL for one code (NULLED)."""
+    def mutate(doc):
+        paged(doc)
+        h.dataset(doc, "events_a")["fields"].append(
+            {"name": column, "expression": {"sql": column}, "datatype": "String", "display_name": "Market",
+             "dimension": {}, "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": {"dimension": {}}}]})
+        h.views(doc)[0]["dimensions"].append(f"events_a.{column}")
+        h.views(doc)[0]["ext"]["page"]["ranking_dimension"] = f"events_a.{column}"
     return mutate
 
 
@@ -502,14 +521,12 @@ def test_focus_of_a_cut_list_gives_no_item(cube, keys, monkeypatch):
 def test_focus_never_names_a_hidden_small_group(site):
     """HOM-5, PRV-14: code_22 (40 -> 2) and code_23 (3 -> 60) have a hidden count and are the biggest changes. They
     are not named, and no changes of theirs (38, 57) or hidden counts can be read.
-    Assumption: the items are those of the shown counts, or none."""
+    One hidden count in the list, now or before: no item at all, neither fall nor rise."""
     open_ = site(people(False), "people_open").focus(30)                 # control: no protected column
     assert codes(open_["fall"]) == {"code_22"} and codes(open_["rise"]) == {"code_23"}
     block = site(people(True), "people_hidden").run(FOCUS, 30)
     assert block.status in ("ok", "empty"), block
-    shown = {"fall": {"code_20"}, "rise": {"code_21"}}
-    for item in block.items:
-        assert codes(item) == shown[item.kind], words(item)
+    assert block.items == [], block.items
     said = " ".join(words(item) for item in block.items)
     said = re.sub(r"code_\d+", "", said)
     for number in ("38", "57", "95%", "1,900%", "2", "3"):
@@ -544,6 +561,31 @@ def test_focus_without_its_setting_does_not_exist(site, missing):
     assert site().run(FOCUS).status == "ok"
     s = site(without_page(missing), f"no_{missing}")
     assert refused(s.post(f"/views/{FOCUS}/run", {})) == NOT_FOUND
+
+
+@pytest.mark.parametrize("column, expected", [
+    ("no_code_2", {"fall": "code_6", "rise": "code_7"}),     # control: the empty value is not the biggest change
+    ("no_code_6", {"rise": "code_7"}),                       # the empty value fell most: no fall, not the next one
+    ("no_code_7", {"fall": "code_6"}),                       # the empty value rose most: no rise
+])
+def test_focus_never_names_an_empty_value(site, column, expected):
+    """HOM-5: nobody can ask about an empty value of the ranking dimension, and the next one is not "the biggest"."""
+    found = site(ranked_by(column), column).focus(30)
+    assert {kind: codes(item) for kind, item in found.items()} == {k: {v} for k, v in expected.items()}
+
+
+@pytest.mark.parametrize("days, role, said", [
+    (30, None, True),            # code_8 is new, code_9 is gone
+    (7, None, False),            # control: neither has a row in these two periods
+    (30, "role_a", False),       # control: this user sees neither
+])
+def test_focus_says_that_new_and_gone_values_are_not_compared(site, days, role, said):
+    """UI-4: with a new or gone value, "biggest" is true only of the values with data in both periods."""
+    found = site().focus(days, role=role)
+    assert set(found) == {"fall", "rise"}
+    for item in found.values():
+        assert (BOTH_PERIODS in item.text.lower()) is said, item.text
+        assert not {"code_8", "code_9"} & codes(item), words(item)
 
 
 # ================================================================ GET /home
@@ -777,6 +819,20 @@ def test_a_hidden_kpi_has_no_card(site):
     res = s.get_home(role="role_no_qty")
     assert res.status_code == 200 and res.json()["sections"]["kpis"] == [], refused(res)
     assert MEASURE_2.lower() not in res.text.lower()
+
+
+def test_a_kpi_card_exists_only_for_a_visible_default_kpi(site):
+    """6.3, SAV-4: `std:<area>:metric:<measure id>` only for a measure of `default_kpis` that this user may see in
+    the area; every other one is the same 404. Control: a default KPI of the same user runs."""
+    s = site()
+    card = f"std:view_a:metric:{B}"
+    assert [k["view_id"] for k in s.sections()["kpis"]] == [card, f"std:view_a:metric:{RATIO}"]
+    assert s.run(card, 30).status == "ok"
+    for measure in (ITEMS_C, "events_a.no_such_measure"):              # not a default KPI
+        assert refused(s.post(f"/views/std:view_a:metric:{measure}/run", {})) == NOT_FOUND, measure
+    assert refused(s.post(f"/views/{card}/run", {}, role="role_no_qty")) == NOT_FOUND           # hidden
+    assert s.sections()["main"]["view_id"] == "std:view_a:main"
+    assert refused(s.post("/views", {"standard": "main", "area": "view_a"})) == NOT_FOUND
 
 
 def test_the_ranking_section(cube, site):

@@ -18,12 +18,12 @@ os.environ.setdefault("STORE_DSN", "postgresql://unused")     # phase_b.config w
 from pydantic.json_schema import models_json_schema      # noqa: E402
 
 from phase_b.api.common import AskBody, ClarifyBody, VerdictBody      # noqa: E402
-from phase_b.contracts import response, ui      # noqa: E402
+from phase_b.contracts import response, ui, ui_home      # noqa: E402
 from phase_b.contracts.base import Contract      # noqa: E402
 
 
 def _models() -> list[type]:
-    own = [m for mod in (ui, response) for m in vars(mod).values()
+    own = [m for mod in (ui, ui_home, response) for m in vars(mod).values()
            if isinstance(m, type) and issubclass(m, Contract) and m.__module__ == mod.__name__]
     return [*own, AskBody, ClarifyBody, VerdictBody]
 
