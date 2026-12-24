@@ -4,6 +4,18 @@
    "AcceptedLine": {
     "additionalProperties": false,
     "properties": {
+     "asked_at_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Asked At Text"
+     },
      "conversation_id": {
       "title": "Conversation Id",
       "type": "string"
@@ -1839,6 +1851,180 @@
      "question"
     ],
     "title": "FocusItem",
+    "type": "object"
+   },
+   "HomeCard": {
+    "additionalProperties": false,
+    "description": "A block that is run with POST /views/{view_id}/run.",
+    "properties": {
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id"
+    ],
+    "title": "HomeCard",
+    "type": "object"
+   },
+   "HomeMain": {
+    "additionalProperties": false,
+    "properties": {
+     "split_label": {
+      "default": "",
+      "title": "Split Label",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id"
+    ],
+    "title": "HomeMain",
+    "type": "object"
+   },
+   "HomeRanking": {
+    "additionalProperties": false,
+    "properties": {
+     "detail_view_id": {
+      "title": "Detail View Id",
+      "type": "string"
+     },
+     "filter_dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Filter Dimension"
+     },
+     "filter_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Filter Label"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "detail_view_id",
+     "label"
+    ],
+    "title": "HomeRanking",
+    "type": "object"
+   },
+   "HomeReply": {
+    "additionalProperties": false,
+    "properties": {
+     "area_label": {
+      "title": "Area Label",
+      "type": "string"
+     },
+     "client_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Client Name"
+     },
+     "date_text": {
+      "title": "Date Text",
+      "type": "string"
+     },
+     "periods": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Periods",
+      "type": "array"
+     },
+     "sections": {
+      "$ref": "#/components/schemas/HomeSections"
+     }
+    },
+    "required": [
+     "date_text",
+     "area_label",
+     "periods",
+     "sections"
+    ],
+    "title": "HomeReply",
+    "type": "object"
+   },
+   "HomeSections": {
+    "additionalProperties": false,
+    "description": "A part without its page setting, or with a member this user may not see, is not there.",
+    "properties": {
+     "focus": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeCard"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "kpis": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/HomeCard"
+      },
+      "title": "Kpis",
+      "type": "array"
+     },
+     "main": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeMain"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "ranking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HomeRanking"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "title": "HomeSections",
     "type": "object"
    },
    "HowMade": {

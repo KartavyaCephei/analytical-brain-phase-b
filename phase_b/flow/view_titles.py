@@ -11,9 +11,10 @@ from phase_b.flow import saved_views, standard_views
 
 
 def _standard(ctx, view_id: str) -> str | None:
-    """The title of "std:<area>:<kind>". `ranking_detail` needs a chosen value, so it is no tile."""
-    parts = view_id.split(":")
-    if len(parts) != 3 or parts[2] == "ranking_detail":
+    """The title of "std:<area>:<kind>" or "std:<area>:metric:<measure id>". `ranking_detail` needs a chosen value and
+    `main` is a part of Home, so they are no tiles (as in POST /views)."""
+    parts = view_id.split(":", 2)
+    if len(parts) != 3 or parts[2] in ("ranking_detail", "main"):
         return None
     need = standard_views.setting(ctx, parts[1], parts[2])
     if need is None or not standard_views.may_see(ctx, parts[1], need):

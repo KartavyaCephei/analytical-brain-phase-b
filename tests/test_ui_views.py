@@ -890,12 +890,6 @@ def test_the_all_kpis_block_of_several_measures(cube, fixture_alpha, keys):
     assert [r[1] for r in rows][:2] == close([total(world, PREVIOUS_30), total(world, PREVIOUS_30, SUM_B)])
 
 
-def test_focus_waits_for_step_17(world, cube, keys):
-    """SAV-11: `focus` is not built yet."""
-    v = views(world, cube, keys)
-    assert refused(v.post("/views/std:view_a:focus/run", {})) == NOT_FOUND
-
-
 def test_a_period_on_fixed_dates_is_no_longer_fixed(world, cube, keys):
     """Decision 14: `period_days` replaced the fixed dates, so this result has `fixed_period: false`."""
     v = views(world, cube, keys, plan(world, time=JANUARY))

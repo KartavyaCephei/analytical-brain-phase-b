@@ -104,14 +104,18 @@ def _run(world, pb_db, keys, rec=None, plans=None, session_id=None, **kw):
 
 
 # ================================================================ the turn and its hooks
-def test_default_hooks_change_nothing_and_new_fields_are_empty(world, pb_db, keys):
-    """SEAM-B: the no-op defaults give the same response as recording fakes; every new field is empty."""
+def test_default_hooks_change_nothing_and_unused_fields_are_empty(world, pb_db, keys):
+    """SEAM-B: the no-op defaults give the same response as recording fakes. Step 11 fills the fields of the turn and
+    the words of the card; every other new field is empty."""
     plain, deps = _run(world, pb_db, keys)
     hooked, _ = _run(world, pb_db, keys, Recorder())
     assert _plain(plain) == _plain(hooked)
-    assert plain.conversation_id is None and plain.created_at is None
+    assert plain.conversation_id == plain.turn_id and plain.created_at == ui.NOW
     card = plain.answers[0]
-    assert card.status == "ok" and {k: card.model_dump()[k] for k in CARD_NEW} == CARD_NEW
+    filled = {"headline", "scope_line", "scope_chips", "notes", "definitions"}
+    assert card.status == "ok" and card.headline
+    assert {k: card.model_dump()[k] for k in CARD_NEW if k not in filled} \
+        == {k: v for k, v in CARD_NEW.items() if k not in filled}
     assert "progress_error" not in [e[2] for e in deps.trace.events]
 
 

@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from babel.dates import format_time
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import Field
@@ -53,8 +52,7 @@ def _clock(ctx):
         return fmt.local_date(local(value).date(), tenant.locale)
 
     def asked_at_text(value) -> str:
-        clock = format_time(local(value).time(), format="short", locale=fmt._locale(tenant.locale))
-        return f"{date_text(value)}, {clock}"
+        return fmt.local_moment(local(value), zone, tenant.locale)
 
     return date_text, asked_at_text
 

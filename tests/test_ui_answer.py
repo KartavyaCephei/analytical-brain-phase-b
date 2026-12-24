@@ -191,6 +191,12 @@ def with_data(card) -> list:
     return found
 
 
+def list_and_total(card) -> tuple[list, object]:
+    """LEV-29: a complete list has the total of the engine on its own card, before the chart and the table."""
+    total, = [v for v in with_data(card) if v.kind == "kpi_card"]
+    return [*(v for v in card.charts if v.data is not None), *(t for t in card.tables if t.data is not None)], total
+
+
 def feb(**kw):
     return TimeRange(kind="absolute", start=date(2025, 2, 1), end=date(2025, 3, 1), time_dim=DATE, **kw)
 
@@ -396,7 +402,9 @@ def test_text_of_cells_and_series_total(make, pb_db, keys, locale):
     mutate, north, south, total, _ = LOCALES[locale]
     world = make(mutate)
     card = ok(card_of(world, pb_db, keys, world.ir(dimensions=[REGION])))
-    for v in with_data(card):
+    listed, whole = list_and_total(card)
+    assert whole.data.text == [[total]], whole.data.text
+    for v in listed:
         assert v.data.rows == [["code_1", 1234.25], ["code_2", 987.48]], v.data.rows       # raw values stay
         assert v.data.text == [["code_1", north], ["code_2", south]], v.data.text
     assert card.charts, "control: a chart"
@@ -462,7 +470,9 @@ def test_null_value_has_the_null_label(make, pb_db, keys, locale):
     world = make(mutate)
     card = ok(card_of(world, pb_db, keys, world.ir(dimensions=[REGION]),
                       engine=Engine([("code_1", 1234.25), ("code_2", None)])))
-    for v in with_data(card):
+    listed, whole = list_and_total(card)
+    assert listed and whole.data.text == [[north]], whole.data.text
+    for v in listed:
         assert v.data.text == [["code_1", north], ["code_2", "(no value)"]], v.data.text
 
 

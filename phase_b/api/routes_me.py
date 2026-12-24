@@ -16,7 +16,7 @@ from phase_b import config
 from phase_b.api.common import Api, HttpError
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.ui import AreaRef, Example, MeReply
-from phase_b.flow import b6_resolve, fmt, number_text
+from phase_b.flow import b6_resolve, fmt, home, number_text
 from phase_b.flow.naming import display_name, readable
 from phase_b.index import policy
 
@@ -78,7 +78,7 @@ def _me(api: Api, user) -> MeReply:
     info = policy.get_model(ctx.manifest)
     tenant, locale = info.tenant, info.tenant.locale
     areas = [v for v in info.views if v in ctx.allowed_views]
-    default = tenant.default_view if tenant.default_view in areas else areas[0]
+    default = home.default_area(ctx)                 # the area that Home opens
     ext = info.views[default].ext
     zone = b6_resolve.effective_timezone(None, ctx.user.timezone, tenant.calendar.timezone)
     now = api.turn_deps.now() if api.turn_deps is not None else datetime.now(timezone.utc)

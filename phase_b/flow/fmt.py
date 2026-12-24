@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 
 from babel import Locale
-from babel.dates import format_date, format_skeleton
+from babel.dates import format_date, format_skeleton, format_time
 from babel.numbers import format_decimal
 
 from phase_b.contracts.s1_ext import LocaleConfig
@@ -38,6 +38,12 @@ def compact(v: float | int, cfg: LocaleConfig) -> str:
 
 def local_date(d: date, cfg: LocaleConfig) -> str:
     return format_date(d, format="medium", locale=_locale(cfg))
+
+
+def local_moment(moment: datetime, zone: tzinfo, cfg: LocaleConfig) -> str:
+    """The date and the time of an instant in a zone: "Mar 15, 2025, 8:00 PM"."""
+    there = moment.astimezone(zone)
+    return f"{local_date(there.date(), cfg)}, {format_time(there.time(), format='short', locale=_locale(cfg))}"
 
 
 def period(span: tuple[date, date], cfg: LocaleConfig) -> str:

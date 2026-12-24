@@ -1416,13 +1416,14 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex          # server-made, before B4
     now = deps.now()
     user = await _verify(deps, token)                               # AuthRefused propagates
-    _accepted(deps, turn_id, session_id)
     try:
         ctx = await _load(deps, user, session_id)
     except b1_load.LoadRefused as e:
+        _accepted(deps, turn_id, session_id, None, now)
         await _span(deps, user.tenant_id, turn_id, "b1_refused", reason=e.reason)
         return await _finish(deps, None, turn_id, trace_id, session_id,
                              [_refused_card(question)], [], [], None, steps_ms, started)
+    _accepted(deps, turn_id, session_id, ctx, now)
     t = _start(deps, ctx, turn_id, now)
     await t.span("b1", model_version=ctx.model_version)
     t.asked = question
@@ -1434,11 +1435,11 @@ async def run_turn(token: str, question: str, session_id: str | None, *,
     return await _plan_and_run(t, trace_id, question, session_id, steps_ms, started, session_ir_active=active)
 
 
-def _accepted(deps: TurnDeps, turn_id: str, session_id: str | None) -> None:
-    """PRG: the first event, after the token is verified."""
+def _accepted(deps: TurnDeps, turn_id: str, session_id: str | None, ctx: LoadedContext | None, now: datetime) -> None:
+    """PRG: the first event, after the token is verified and the model is loaded (its locale writes the time)."""
     try:
         deps.progress.emit(turn_id, {"type": "accepted", "turn_id": turn_id,
-                                     "conversation_id": session_id or turn_id})
+                                     "conversation_id": session_id or turn_id, "ctx": ctx, "now": now})
     except Exception as e:      # noqa: BLE001
         log.warning("progress hook failed: %s", type(e).__name__)
 
@@ -1480,13 +1481,14 @@ async def resume_turn(token: str, clarify_state_id: str, answer: ClarifyAnswer, 
     turn_id, trace_id = uuid.uuid4().hex, uuid.uuid4().hex
     now = deps.now()
     user = await _verify(deps, token)
-    _accepted(deps, turn_id, session_id)
     try:
         ctx = await _load(deps, user, session_id)
     except b1_load.LoadRefused as e:
+        _accepted(deps, turn_id, session_id, None, now)
         await _span(deps, user.tenant_id, turn_id, "b1_refused", reason=e.reason)
         return await _finish(deps, None, turn_id, trace_id, session_id, [_refused_card("")], [], [], None,
                              steps_ms, started)
+    _accepted(deps, turn_id, session_id, ctx, now)
     t = _start(deps, ctx, turn_id, now)
     if session_id is not None and not await t.db(_session_is_usable, ctx, session_id):
         await t.span("session_owner_mismatch")

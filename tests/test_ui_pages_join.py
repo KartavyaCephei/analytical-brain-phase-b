@@ -78,6 +78,7 @@ def test_a_board_shows_the_titles_of_a_pinned_and_a_standard_view(v):
 
 
 @pytest.mark.parametrize("bad", ["no_such_view", "std:view_a:no_kind", "std:no_area:ranking", "std:view_a:ranking_detail",
+                                 "std:view_a:main", "std:view_a:metric:events_a.no_such",
                                  "x:t:c:ranking", "std:view_a"])
 def test_a_view_that_does_not_exist_is_refused(v, bad):
     assert board(v, v.pin()).status_code == 201                                            # control
@@ -134,6 +135,14 @@ def test_a_delete_never_takes_the_view_of_another_user(v):
         finally:
             conn.close()
         assert stored(v, view_id) == left, uid
+
+
+def test_a_kpi_card_of_home_can_be_a_tile(v):
+    view_id = f"std:view_a:metric:{A}"
+    shown = preview(v, made_board(v, view_id)["board_id"])
+    assert shown == {view_id: v.run(view_id).title} and shown[view_id]
+    res = board(v, view_id, role=BLIND)
+    assert (res.status_code, res.json()) == (422, UNKNOWN)
 
 
 # ================================================================ watchlist

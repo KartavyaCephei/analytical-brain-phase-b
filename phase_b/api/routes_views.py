@@ -21,7 +21,7 @@ def _create(deps, ctx, body: ViewCreate) -> ViewCreated:
         return ViewCreated(view_id=view_id, title=title, fixed_period=fixed)
     need = std.setting(ctx, body.area, body.standard)
     if need is None or body.standard == "ranking_detail" \
-            or not std.may_see(ctx, body.area, need):
+            or body.standard == "main" or not std.may_see(ctx, body.area, need):
         raise sv.Refused(*sv.NOT_FOUND)
     return ViewCreated(view_id=f"std:{body.area}:{body.standard}", title=std.title_of(ctx, body.standard, need),
                        fixed_period=False)
@@ -29,7 +29,7 @@ def _create(deps, ctx, body: ViewCreate) -> ViewCreated:
 
 async def _run(deps, ctx, view_id: str, body: ViewRun):
     """view_id: a stored id, "std:<area>:<kind>" or "x:<turn_id>:<card_id>:<kind>"."""
-    parts = view_id.split(":")
+    parts = view_id.split(":", 2) if view_id.startswith("std:") else view_id.split(":")   # "metric:<measure id>"
     if parts[0] == "std" and len(parts) == 3:
         return await std.run_std(deps, ctx, view_id, parts[1], parts[2], body)
     if parts[0] == "x" and len(parts) == 4:

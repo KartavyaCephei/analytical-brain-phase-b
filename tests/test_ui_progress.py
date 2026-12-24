@@ -217,6 +217,7 @@ def test_the_lines_come_in_order(world, pb_db, keys):
     assert types(lines) == ["accepted", "interpreted", "chart", "checking", "checked", "done"]
     accepted, response = of(lines, "accepted"), of(lines, "done")["response"]
     assert (accepted["turn_id"], accepted["conversation_id"]) == (response["turn_id"], "chat_1")
+    assert accepted["asked_at_text"].replace("\u202f", " ") == "Mar 15, 2025, 12:00\u202fPM".replace("\u202f", " ")
     assert {line["card"] for line in lines[1:-1]} == {"sq_1"}
     assert of(lines, "checked")["passed"] is True and of(lines, "checked")["text"].strip()
     assert of(lines, "chart")["visual"]["data"]["rows"] == [[VALUE]]

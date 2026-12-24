@@ -98,6 +98,7 @@ class AcceptedLine(Contract):
     type: Literal["accepted"] = "accepted"
     turn_id: str
     conversation_id: str
+    asked_at_text: str | None = None       # as in a stored chat; null when no model could be loaded
 
 
 class InterpretedLine(Contract):
