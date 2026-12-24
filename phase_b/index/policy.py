@@ -12,7 +12,7 @@ from typing import Literal
 
 from phase_b.contracts.s1_ext import DimensionExt
 from phase_b.contracts.user import UserContext
-from phase_b.s1 import loader, measure_shapes, personal
+from phase_b.s1 import loader, measure_shapes, personal, value_meaning
 from phase_b.s1.lineage import Lineage
 
 NON_EQUALITY_OPS = frozenset({"neq", "not_in", "gte", "lte", "between"})
@@ -112,9 +112,18 @@ class ModelInfo:
                                   for w in (t.term, *t.other_words)))
 
     def visible_terms(self, user: UserContext) -> list:
-        """A term without links, or with at least one linked member that the user may see."""
+        """A term without links, or with at least one linked member that the user may see. Without the words that
+        name a value of a linked column which this user may not see; without its term, the whole entry is left out."""
         seen = member_views(self, user)
-        return [t for t in self.glossary if not t.linked or any(m in seen for m in t.linked)]
+        out = []
+        for t in self.glossary:
+            if t.linked and not any(m in seen for m in t.linked):
+                continue
+            if not _may_name(self, user, seen, t.linked, t.term):
+                continue
+            others = [w for w in t.other_words if _may_name(self, user, seen, t.linked, w)]
+            out.append(t if len(others) == len(t.other_words) else t.model_copy(update={"other_words": others}))
+        return out
 
     def visible_levels(self, user: UserContext) -> list[tuple[str, list[str]]]:
         """(name, the members the user may see, top first) of every level list with at least two of them."""
@@ -268,6 +277,31 @@ def allowed_members(model, user: UserContext) -> set[str]:
     """Visible member ids plus the ids of the allowed views ("view:<name>")."""
     info = get_model(model)
     return set(member_views(info, user)) | {view_member_id(v) for v in allowed_views(info, user)}
+
+
+def _may_name(info: ModelInfo, user: UserContext, seen: dict, linked: list[str], word: str) -> bool:
+    """VAL-23: `word` is no value with a meaning of a linked column, or the user may see it in one of them. With a
+    right on another column nothing can be checked here (no value index): a stored code is left out, as in
+    `s2.word_of`; the business word stays."""
+    named = False
+    form = value_meaning.match_form(word)
+    for member in linked:
+        meanings = value_meaning.of(info, member)
+        business = value_meaning.to_word(meanings, word)
+        is_word = value_meaning.match_form(business) == form
+        if business not in meanings:
+            continue
+        named = True
+        if member not in seen:
+            continue
+        preds = value_predicates(info, user, member)
+        if preds is None:
+            return True
+        granted = {value_meaning.match_form(str(v)) for key, vals in preds if key == member for v in vals}
+        asked = {value_meaning.match_form(v) for v in (word, *meanings[business])} if is_word else {form}
+        if granted & asked or (is_word and any(key != member for key, _ in preds)):
+            return True
+    return not named
 
 
 def value_predicates(model, user: UserContext, dimension_id: str,

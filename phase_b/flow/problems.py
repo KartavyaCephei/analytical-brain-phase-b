@@ -16,6 +16,7 @@ from phase_b.flow import fmt
 from phase_b.flow.naming import display_name
 from phase_b.index import policy
 from phase_b.index.cards import _synonyms
+from phase_b.s1 import value_meaning
 from phase_b.s1.lineage import Lineage
 
 SHOWN_STATES = frozenset({"open", "accepted", "handled"})
@@ -127,11 +128,13 @@ def _visible(info, user: UserContext) -> set[str]:
 
 
 def _hidden_names(info, hidden: set[str]) -> re.Pattern | None:
-    """Business names, synonyms and column names of the members that this user may not see."""
+    """Business names, synonyms, column names and values with a meaning of the members that this user may not see."""
     names: set[str] = set()
     for member in hidden:
         names |= {display_name(info, member), member.split(".", 1)[1], *_synonyms(info.field(member) or {}),
                   *info.glossary_names(member)}
+        for word, stored in value_meaning.of(info, member).items():         # VAL-23
+            names |= {word, *stored}
     words = sorted((n.strip() for n in names if n.strip()), key=len, reverse=True)
     return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, words))})(?!\w)", re.IGNORECASE) if words else None
 
