@@ -19,7 +19,7 @@ const props = {
 describe("history", () => {
   it("opens another conversation from the rail, not the current one", async () => {
     const open = vi.fn();
-    render(<HistoryRail items={conversations.items} current="c-1" open={open} openAll={() => undefined} />);
+    render(<HistoryRail items={conversations.items} current="c-1" open={open} find={() => undefined} openAll={() => undefined} />);
     await userEvent.click(screen.getByRole("button", { name: /net sales by region/ }));
     await userEvent.click(screen.getByRole("button", { name: /North region/ }));
     expect(open.mock.calls).toEqual([["c-2"]]);

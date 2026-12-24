@@ -223,6 +223,7 @@ class Limits:
     suggestion_min_similarity: float = 0.3
     # new UI (spec block EF, UI-15 and Q-6)
     history_page_size: int = 20
+    standard_view_period_days: int = 30    # SAV-11: the period of a standard view
     turn_page_size: int = 10
     max_blocks_per_board: int = 12
     max_boards: int = 50

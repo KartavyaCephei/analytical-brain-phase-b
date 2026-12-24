@@ -5,7 +5,10 @@ the card with kpi_cards, charts, tables and overflow_tables filled.
 Values channel (spec 16 amendment 12): each VisualSpec and TableSpec gets `data` from the card's shaped rows:
 the column ids and the raw values (numbers as numbers, dates as ISO text, NULL as null). Columns of members the
 user may not see are dropped; rows are capped by gateway_row_limit (a cut sets `truncated`). Without a context no
-values are given (fail closed). Rows are never logged; turn.py removes `data` before S4."""
+values are given (fail closed). Rows are never logged; turn.py removes `data` before S4.
+
+New chart kinds (spec block EF 6.4): the model of the context says which measures can be added. A run whose guarded
+measure has no single currency or unit gets no new kind, and neither does a chart that lost one of its columns."""
 from __future__ import annotations
 
 import dataclasses
@@ -20,7 +23,7 @@ from phase_b.flow.b10_shape import TIME_KEY, baseline_col
 from phase_b.flow.b1_load import LoadedContext
 from phase_b.flow.b7_validate import Dispatch
 from phase_b.flow.steps import ShapedRun
-from phase_b.flow.visuals import build_card_visuals
+from phase_b.flow.visuals import NEW_KINDS, build_card_visuals, splits_of, unit_of
 from phase_b.engine.bucket_position import bucket_calendar, label_of
 from phase_b.engine.hidden import Hidden, shown
 from phase_b.index import policy
@@ -34,6 +37,34 @@ def _dispatch_of(runs: list[ShapedRun]) -> Dispatch | None:
     if len(runs) == 1 and runs[0].run.shape == "scalar" and runs[0].run.derived_metrics:
         return Dispatch(case=1)
     return None
+
+
+# ---------------------------------------------------------------- what the model says about the measures
+def _model_facts(ctx: LoadedContext | None, runs: list[ShapedRun]) -> tuple[set[str] | None, set[str]]:
+    """(ids of the measures that can be added, run ids without one currency or unit); (None, ...) without a model."""
+    if ctx is None or not isinstance(ctx.manifest, (Mapping, policy.ModelInfo)):
+        return None, set()
+    info = policy.get_model(ctx.manifest)
+    additive, mixed = set(), set()
+    for sr in runs:
+        for m in (sr.run.ir.measures if sr.run.ir else ()):
+            if (ext := info.metric_ext(m)) is None:
+                continue
+            if ext.additivity == "additive":
+                additive.add(m)
+            if (ext.currency_column or ext.unit_column) and unit_of(sr, m) is None:
+                mixed.add(sr.run.run_id)
+    return additive, mixed
+
+
+def _without_new_kinds(charts: list[VisualSpec], run_ids: set[str]) -> list[VisualSpec]:
+    out = []
+    for c in charts:
+        if not run_ids.intersection(c.run_ids):
+            out.append(c)
+        elif c.kind not in NEW_KINDS:
+            out.append(c.model_copy(update={"alternatives": [a for a in c.alternatives if a.kind not in NEW_KINDS]}))
+    return out
 
 
 # ---------------------------------------------------------------- values channel
@@ -169,6 +200,24 @@ class _Values:
             return r.get(key) is None, r.get(key) or r.get(before) or ""
         return self._table([dataclasses.replace(sr, rows=sorted(sr.rows, key=place)) for sr in runs], cols, _point)
 
+    def _two_splits(self, spec: VisualSpec) -> VisualData:
+        """Long form: first split, second split, value. A missing cell has no row. Time is in order."""
+        sr = self._runs(spec.run_ids)[0]
+        splits = splits_of(sr)
+        if splits[0] == TIME_KEY:
+            sr = dataclasses.replace(sr, rows=sorted(sr.rows, key=lambda r: (r.get(TIME_KEY) is None,
+                                                                             r.get(TIME_KEY) or "")))
+        return self._table([sr], [*splits, spec.measure], _point)
+
+    def with_values(self, chart: VisualSpec) -> VisualSpec | None:
+        """The chart and its alternatives with their values. A new kind that lost a column is not offered (None)."""
+        data = self._two_splits(chart) if chart.kind in ("heatmap", "stacked_bar") else self.chart(chart)
+        needed = 2 if chart.kind == "treemap" else 3
+        if chart.kind in NEW_KINDS and len(data.columns) != needed:
+            return None
+        others = [a for alt in chart.alternatives if (a := self.with_values(alt)) is not None]
+        return chart.model_copy(update={"data": data, "alternatives": others})
+
     def table(self, spec: TableSpec) -> TableSpec:
         data = self._table(self._runs([spec.run_id]), list(spec.columns))
         return spec.model_copy(update={"data": data, "truncated": spec.truncated or data.truncated})
@@ -182,13 +231,15 @@ class DefaultCardVisualsStep:
 
     def build(self, ctx: LoadedContext, card: AnswerCard, shaped: Mapping[str, ShapedRun]) -> AnswerCard:
         runs = list(shaped.values())
-        vis = build_card_visuals(runs, dispatch=_dispatch_of(runs), limits=self._limits)
+        additive, mixed = _model_facts(ctx, runs)
+        vis = build_card_visuals(runs, dispatch=_dispatch_of(runs), limits=self._limits, additive=additive)
+        vis.charts = _without_new_kinds(vis.charts, mixed)
         update = {"kpi_cards": vis.kpi_cards, "charts": vis.charts, "tables": vis.tables,
                   "overflow_tables": vis.overflow_tables}
         if ctx is not None:
             v = _Values(ctx, shaped, self._limits.gateway_row_limit)
             update = {"kpi_cards": [k.model_copy(update={"data": v.kpi(k)}) for k in vis.kpi_cards],
-                      "charts": [c.model_copy(update={"data": v.chart(c)}) for c in vis.charts],
+                      "charts": [out for c in vis.charts if (out := v.with_values(c)) is not None],
                       "tables": [v.table(t) for t in vis.tables],
                       "overflow_tables": [v.table(t) for t in vis.overflow_tables]}
         return card.model_copy(update=update)

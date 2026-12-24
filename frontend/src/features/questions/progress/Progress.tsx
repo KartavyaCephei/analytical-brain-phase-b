@@ -1,21 +1,13 @@
 /** Step 13. A phase is shown only when its line has arrived; no timer moves it (PRG-8). */
-import { Activity, Check, CircleAlert } from "lucide-react";
-import type { Schemas } from "../../../api/client";
+import { useState } from "react";
+import { Activity, ArrowRight, Check, CircleAlert } from "lucide-react";
+import type { Schemas, StreamLine } from "../../../api/client";
+import { ChartCard } from "../charts/ChartCard";
 import { DataTable } from "../charts/DataTable";
 import { registry } from "../charts/registry";
 
-export type ProgressLine = Schemas[
-  | "AcceptedLine"
-  | "InterpretedLine"
-  | "RecordsLine"
-  | "ChartLine"
-  | "CheckingLine"
-  | "CheckedLine"
-  | "DoneLine"
-  | "ErrorLine"];
-
 const PHASES = ["Reading your question", "Matching records", "Comparing periods", "Checking totals"];
-const PHASE: Partial<Record<NonNullable<ProgressLine["type"]>, number>> = {
+const PHASE: Partial<Record<NonNullable<StreamLine["type"]>, number>> = {
   accepted: 0,
   interpreted: 0,
   records: 1,
@@ -30,7 +22,8 @@ function PhaseChart({ visual }: { visual: Schemas["VisualSpec"] }) {
   return <Drawn visual={visual} data={visual.data} />;
 }
 
-export function Progress({ lines }: { lines?: ProgressLine[] }) {
+export function Progress({ lines }: { lines?: StreamLine[] | undefined }) {
+  const [values, showValues] = useState(false);
   const step = Math.max(-1, ...(lines ?? []).map((l) => (l.type ? (PHASE[l.type] ?? -1) : -1)));
   if (!lines || step < 0)
     return (
@@ -39,9 +32,22 @@ export function Progress({ lines }: { lines?: ProgressLine[] }) {
         Preparing your answer…
       </section>
     );
+  const charts = lines.flatMap((l) => (l.type === "chart" ? [l.visual] : []));
+  if (values)
+    return (
+      <section className="min-w-0 space-y-4" aria-label="Values of the answer">
+        <div role="status" className="box row text-muted">
+          <Activity size={16} aria-hidden="true" className="animate-pulse" />
+          Writing the text
+        </div>
+        {charts.map((v, i) => (
+          <ChartCard key={i} visual={v} />
+        ))}
+      </section>
+    );
   const chips = [...new Set(lines.flatMap((l) => (l.type === "interpreted" ? l.chips : [])))];
   const records = lines.findLast((l) => l.type === "records");
-  const chart = lines.findLast((l) => l.type === "chart");
+  const chart = charts.at(-1);
   const checked = lines.findLast((l) => l.type === "checked" || l.type === "checking");
   return (
     <section role="status" className="box min-w-0">
@@ -72,7 +78,7 @@ export function Progress({ lines }: { lines?: ProgressLine[] }) {
               <b>{r.value_text}</b>
             </div>
           ))}
-        {step === 2 && chart?.type === "chart" && <PhaseChart visual={chart.visual} />}
+        {step === 2 && chart && <PhaseChart visual={chart} />}
         {step === 3 &&
           (checked?.type === "checked" ? (
             <div className="row">
@@ -83,6 +89,17 @@ export function Progress({ lines }: { lines?: ProgressLine[] }) {
             <p className="sub">Checking…</p>
           ))}
       </div>
+      {charts.length > 0 && (
+        <button
+          type="button"
+          className="link mt-4"
+          onClick={() => {
+            showValues(true);
+          }}
+        >
+          Show answer <ArrowRight size={14} aria-hidden="true" />
+        </button>
+      )}
     </section>
   );
 }

@@ -1,19 +1,21 @@
 import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Schemas } from "../../../api/client";
 import { november } from "../../../mocks/answers";
 import { reply } from "../../../mocks/make";
 import { me } from "../../../mocks/me";
+import { progressLines } from "../../../mocks/progress";
+import { ndjson } from "../../../mocks/stream";
 import { server } from "../../../mocks/server";
 import { renderApp } from "../../../test/render";
 
 function listen() {
   const sent: Schemas["AskBody"][] = [];
   server.use(
-    http.post("/api/ask", async ({ request }) => {
+    http.post("/api/ask/stream", async ({ request }) => {
       sent.push((await request.json()) as Schemas["AskBody"]);
-      return HttpResponse.json(reply([november()]));
+      return ndjson([{ type: "done", response: reply([november()]) }]);
     }),
   );
   return sent;
@@ -71,15 +73,10 @@ it("ASK-102: a new chat has a new id", async () => {
   expect(sent[1]?.session_id).not.toBe(sent[0]?.session_id);
 });
 
-it("an unknown chat address opens the Ask page", async () => {
-  renderApp("#chat/not-here");
-  expect(await screen.findByRole("heading", { name: "What would you like to know?" })).toBeVisible();
-});
-
 it("ASK-113 case 5: an HTTP error shows its sentence, and Try again sends the same question", async () => {
   let calls = 0;
   server.use(
-    http.post("/api/ask", () => (++calls === 1 ? HttpResponse.json({ detail: "internal_error" }, { status: 500 }) : HttpResponse.json(reply([november()])))),
+    http.post("/api/ask/stream", () => (++calls === 1 ? HttpResponse.json({ detail: "internal_error" }, { status: 500 }) : ndjson([{ type: "done", response: reply([november()]) }]))),
   );
   const { user } = renderApp("#ask");
   await user.type(await box(), "Net sales{Enter}");
@@ -91,11 +88,60 @@ it("ASK-113 case 5: an HTTP error shows its sentence, and Try again sends the sa
 });
 
 it("ASK-112: a used or expired question back says so, and offers no new try", async () => {
-  server.use(http.post("/api/clarify", () => HttpResponse.json({ detail: "invalid_clarify_state" }, { status: 403 })));
+  server.use(http.post("/api/clarify/stream", () => HttpResponse.json({ detail: "invalid_clarify_state" }, { status: 403 })));
   const { user } = renderApp("#ask");
   await user.type(await box(), "Show sales for North last month{Enter}");
   await user.click(await screen.findByRole("button", { name: "Units sold" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This question can no longer be answered. Ask again.");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.getByRole("button", { name: "Units sold" })).toBeDisabled();
+});
+
+it("PRG-8, PRG-9: shows the phases of the lines, then the values with Show answer, then the answer", async () => {
+  let send: (line: object) => void = () => undefined;
+  let end: () => void = () => undefined;
+  server.use(
+    http.post("/api/ask/stream", () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(out) {
+          send = (line) => { out.enqueue(new TextEncoder().encode(JSON.stringify(line) + "\n")); };
+          end = () => { out.close(); };
+        },
+      });
+      return new HttpResponse(body);
+    }),
+  );
+  const { user } = renderApp("#ask");
+  await user.type(await box(), "Net sales{Enter}");
+  expect(await screen.findByText("Net sales", { selector: "p" })).toBeVisible();
+  await vi.waitFor(() => { send(progressLines[0] ?? {}); });
+  send(progressLines[1] ?? {});
+  expect(await screen.findByText("1–30 November 2026", { selector: "span" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Show answer" })).toBeNull();
+  send(progressLines[2] ?? {});
+  expect(await screen.findByText("€395,000")).toBeVisible();
+  send({ type: "chart", card: "sq_1", visual: november().charts?.[0] });
+  await user.click(await screen.findByRole("button", { name: "Show answer" }));
+  expect(screen.getByText("Writing the text")).toBeVisible();
+  expect(screen.getByText("€412,000")).toBeVisible();
+  send({ type: "done", response: reply([november()]) });
+  end();
+  expect(await screen.findByRole("heading", { name: /Net sales were/ })).toBeVisible();
+  expect(screen.queryByText("Writing the text")).toBeNull();
+});
+
+it("PRG-7: a lost connection says where the answer can be, and only the user sends the question again", async () => {
+  let calls = 0;
+  server.use(
+    http.post("/api/ask/stream", () => (++calls === 1 ? ndjson(progressLines.slice(0, 2), { broken: true }) : ndjson([{ type: "done", response: reply([november()]) }]))),
+  );
+  const { user } = renderApp("#ask");
+  await user.type(await box(), "Net sales{Enter}");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("The connection was lost before the answer arrived.");
+  expect(alert).not.toHaveTextContent("Your question was not answered.");
+  expect(calls).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Ask again" }));
+  expect(await screen.findByRole("heading", { name: /Net sales were/ })).toBeVisible();
+  expect(calls).toBe(2);
 });

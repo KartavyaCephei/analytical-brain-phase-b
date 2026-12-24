@@ -13,6 +13,8 @@ const SENTENCES: Record<string, string> = {
   server_misconfigured: "The service is not set up correctly. Tell your administrator.",
   no_published_model: "There is no published data model yet. Tell your administrator.",
   internal_error: "The server had an error.",
+  stream_broken:
+    "The connection was lost before the answer arrived. The server goes on with your question, so asking again can answer it twice.",
   network: "The server cannot be reached. Check your connection.",
 };
 

@@ -10,9 +10,9 @@ What the caller gives: the engine (its warehouse runner and gateway are built by
 and the LLM adapter. Everything else is the real step: 4d/4e (real_steps), B14 AnswerBuilder, S4 session store,
 the DB trace sink, the Cube live lookup.
 
-distinct_values: `distinct_for` if given; else, with `distinct_gateway`, phase_b.index.distinct (v1.0 item 4) on the
-turn's model; else a source that refuses every fetch (the distinct_values card fails, other cards run). CubeEngine has
-no public accessor for its loop-aware gateway (engine/ is not this lane's), so the caller passes it."""
+distinct_values: `distinct_for` if given; else phase_b.index.distinct (v1.0 item 4) on the turn's model, through
+`distinct_gateway` or else the engine's loop-aware gateway (step 15 checks filter values with it); else a source that
+refuses every fetch (the distinct_values card fails, other cards run)."""
 from __future__ import annotations
 
 import threading
@@ -79,7 +79,8 @@ def build_turn_deps(*, dbname: str, public_key: str, engine, llm, embed_fn: Call
     access = ModelAccess()
     return TurnDeps(
         public_key=public_key, store_connect=store_connect, engine=engine, llm=llm, embed_fn=embed_fn,
-        live_for=live_for(engine), distinct_for=distinct_for or default_distinct_for(distinct_gateway, engine.dialect),
+        live_for=live_for(engine), distinct_for=distinct_for or default_distinct_for(
+            distinct_gateway or getattr(engine, "_gateway", None), engine.dialect),
         **steps,
         answer=AnswerBuilder(summarize=TurnSummarizer(llm), number_check=steps["number_check"]),
         session=SessionStoreImpl(store_connect, trace=trace), trace=trace,
