@@ -61,7 +61,7 @@ value_meaning_on_personal_data value_meaning_repeated value_meaning_mismatch
 benchmark_repeated benchmark_unit_mismatch measure_date_not_in_view
 rule_kind_not_supported rule_period_required period_invalid period_not_closed
 measure_shows_personal_data personal_data_not_allowed_here
-publish_blocked join_type_inner_undecided measure_check_failed join_key_check_timeout
+publish_blocked join_type_inner_undecided measure_check_failed join_key_check_timeout area_named_like_dataset
 value_meaning_empty value_meaning_character value_meaning_wrong_type value_meaning_on_key
 rule_measure_not_supported rule_value_invalid rule_members_apart benchmark_limits_reversed'''.split())
 FLOW_CODES = FLOW_CODES | {"judging_word"}        # step 9 (BEN-3): a judging word that no fact of code gave
