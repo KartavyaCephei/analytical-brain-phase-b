@@ -345,6 +345,62 @@ export interface components {
              */
             warnings?: string[];
         };
+        /** Board */
+        Board: {
+            /** Board Id */
+            board_id: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Revision */
+            revision: number;
+            /** Start Page */
+            start_page: boolean;
+            /** Tiles */
+            tiles: components["schemas"]["Tile"][];
+            /** Title */
+            title: string;
+        };
+        /** BoardCreate */
+        BoardCreate: {
+            /**
+             * Tiles
+             * @default []
+             */
+            tiles?: components["schemas"]["Tile"][];
+            /** Title */
+            title: string;
+        };
+        /** BoardList */
+        BoardList: {
+            /** Boards */
+            boards: components["schemas"]["BoardSummary"][];
+        };
+        /** BoardSave */
+        BoardSave: {
+            /** Revision */
+            revision: number;
+            /** Tiles */
+            tiles: components["schemas"]["Tile"][];
+            /** Title */
+            title: string;
+        };
+        /** BoardSummary */
+        BoardSummary: {
+            /** Block Count */
+            block_count: number;
+            /** Board Id */
+            board_id: string;
+            /** Edited Text */
+            edited_text: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Preview */
+            preview: components["schemas"]["PreviewTile"][];
+            /** Start Page */
+            start_page: boolean;
+            /** Title */
+            title: string;
+        };
         /**
          * CardProblem
          * @description A known problem of the data behind a card (HON-20).
@@ -672,6 +728,29 @@ export interface components {
             /** Question */
             question: string;
         };
+        /** ExtraBlock */
+        ExtraBlock: {
+            /**
+             * Load
+             * @enum {string}
+             */
+            load: "now" | "on_open";
+            /** Title */
+            title: string;
+            /** View Id */
+            view_id: string;
+        };
+        /**
+         * ExtrasReply
+         * @description GET /turns/{turn_id}/cards/{card_id}/extras (SAV-12).
+         */
+        ExtrasReply: {
+            /**
+             * Blocks
+             * @default []
+             */
+            blocks?: components["schemas"]["ExtraBlock"][];
+        };
         /** FilterChoice */
         FilterChoice: {
             /** Dimension */
@@ -889,6 +968,21 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * Pinned
+         * @description Body and reply of PUT /boards/{id}/pin.
+         */
+        Pinned: {
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** PreviewTile */
+        PreviewTile: {
+            /** Title */
+            title: string;
+            /** View Id */
+            view_id: string;
+        };
         /** RecordRow */
         RecordRow: {
             /** Label */
@@ -927,6 +1021,14 @@ export interface components {
              */
             direction: "asc" | "desc";
         };
+        /**
+         * StartPage
+         * @description Body and reply of PUT /preferences/start-page; null: no start page.
+         */
+        StartPage: {
+            /** Board Id */
+            board_id: string | null;
+        };
         /** TableSpec */
         TableSpec: {
             /** Columns */
@@ -950,6 +1052,29 @@ export interface components {
             title: string;
             /** Truncated */
             truncated: boolean;
+        };
+        /**
+         * Tile
+         * @description DSH-3. An empty `tile_id` in a request: the server makes one.
+         */
+        Tile: {
+            /**
+             * Chart Kind
+             * @default null
+             */
+            chart_kind?: ("kpi_card" | "line" | "bar_h" | "bar_grouped" | "bar_diverging" | "donut" | "stacked_bar" | "treemap" | "heatmap" | "scatter") | null;
+            /**
+             * Tile Id
+             * @default
+             */
+            tile_id?: string;
+            /** View Id */
+            view_id: string;
+            /**
+             * Wide
+             * @default false
+             */
+            wide?: boolean;
         };
         /** TurnMetrics */
         TurnMetrics: {
@@ -1045,6 +1170,31 @@ export interface components {
             turn_id: string;
             /** Turn Summary */
             turn_summary: string | null;
+        };
+        /** ValueChoice */
+        ValueChoice: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * ValuesReply
+         * @description GET /values?area=&dimension= (only the ranking and the filter dimension of the page).
+         */
+        ValuesReply: {
+            /** Label */
+            label: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated?: boolean;
+            /**
+             * Values
+             * @default []
+             */
+            values?: components["schemas"]["ValueChoice"][];
         };
         /** VerdictBody */
         VerdictBody: {
@@ -1244,6 +1394,136 @@ export interface components {
             subtitle: string;
             /** Title */
             title: string;
+        };
+        /** WatchArea */
+        WatchArea: {
+            /** Area */
+            area: string;
+            /** Scope Label */
+            scope_label: string | null;
+            /** Scopes */
+            scopes: components["schemas"]["WatchScope"][];
+        };
+        /** WatchCheck */
+        WatchCheck: {
+            /** Outside Count */
+            outside_count: number;
+            /** Period Text */
+            period_text: string;
+            /** Rules */
+            rules: components["schemas"]["WatchResult"][];
+        };
+        /** WatchMeasure */
+        WatchMeasure: {
+            /** Area */
+            area: string;
+            /** Label */
+            label: string;
+            /** Measure */
+            measure: string;
+            /** Unit Label */
+            unit_label: string;
+        };
+        /** WatchOptions */
+        WatchOptions: {
+            /** Areas */
+            areas: components["schemas"]["WatchArea"][];
+            /** Measures */
+            measures: components["schemas"]["WatchMeasure"][];
+        };
+        /** WatchResult */
+        WatchResult: {
+            /**
+             * Difference Text
+             * @default null
+             */
+            difference_text?: string | null;
+            /**
+             * Limit Position
+             * @default null
+             */
+            limit_position?: number | null;
+            /**
+             * Message
+             * @default null
+             */
+            message?: string | null;
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "within" | "triggered" | "paused" | "no_data" | "unavailable";
+            /**
+             * Value Position
+             * @default null
+             */
+            value_position?: number | null;
+            /**
+             * Value Text
+             * @default null
+             */
+            value_text?: string | null;
+        };
+        /**
+         * WatchRule
+         * @description All but the id and the two switches are null when the user may not see the rule's measure, area or value now.
+         */
+        WatchRule: {
+            /** Above */
+            above: boolean;
+            /** Area */
+            area: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Limit */
+            limit: number | null;
+            /** Limit Text */
+            limit_text: string | null;
+            /** Measure */
+            measure: string | null;
+            /** Measure Label */
+            measure_label: string | null;
+            /** Rule Id */
+            rule_id: string;
+            /** Scope Label */
+            scope_label: string | null;
+            /** Scope Value */
+            scope_value: string | null;
+            /** Unit Label */
+            unit_label: string | null;
+        };
+        /** WatchRuleBody */
+        WatchRuleBody: {
+            /** Above */
+            above: boolean;
+            /** Area */
+            area: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Limit */
+            limit: number;
+            /** Measure */
+            measure: string;
+            /**
+             * Scope Value
+             * @default null
+             */
+            scope_value?: string | null;
+        };
+        /** WatchRules */
+        WatchRules: {
+            options: components["schemas"]["WatchOptions"];
+            /** Rules */
+            rules: components["schemas"]["WatchRule"][];
+        };
+        /** WatchScope */
+        WatchScope: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
     };
     responses: never;
