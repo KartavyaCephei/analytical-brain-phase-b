@@ -16,6 +16,7 @@ The model is model_pages.yaml with four changes made here, in memory (the file i
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -233,7 +234,7 @@ def test_the_hand_sql_agrees_with_the_expected_numbers(cube):
     assert (before["Seeland"], now["Seeland"], before["Bergland"], now["Bergland"]) == (12000, 21000, 21000, 10500)
 
 
-# ================================================================ the model as it is shipped
+# ================================================================ the area names of the shipped model
 def test_an_area_named_like_a_table_does_not_stop_the_pages(cube, keys):
     """The model loads and is published, so its pages must answer. Today the engine refuses the whole model:
     "Found conflicting cube and view name 'bank_locations'"."""
@@ -287,10 +288,11 @@ def test_a_chat_is_listed_and_opens_with_no_warehouse_statement(world, cube, key
     assert before > 0                                                                       # control: asks are counted
     item, = v.ok("GET", "/conversations")["items"]
     assert (item["title"], item["question_count"], item["value_text"]) == (question, 1, "116,1 K EUR"), item
-    assert item["date_text"].endswith(".2025") or item["date_text"].count(".") == 2, item
+    assert item["date_text"] == "01.05.2025", item                                          # Berlin, not 30 April
     opened = v.ok("GET", f"/conversations/{item['conversation_id']}/turns")
     shown, = opened["turns"]
     assert (shown["turn_id"], shown["state"], shown["question"]) == (turn.turn_id, "shown", question)
+    assert shown["asked_at_text"] == "01.05.2025, 00:30"
     live, stored = turn.model_dump(mode="json")["answers"][0], shown["response"]["answers"][0]
     for name in ("headline", "scope_line", "narrative"):
         assert stored[name] == live[name], name
@@ -405,6 +407,16 @@ def test_the_visuals_of_a_block_carry_their_ready_text(bank):
         data = getattr(bank.run(view_id), part).data
         found[name] = None if data.text is None else data.text[0][-1]
     assert found == {"main": "116,1 K EUR", "pinned": "116,1 K EUR", "average": "552,86 EUR", "ranking": "21 K EUR"}
+
+
+def test_the_period_line_of_a_block_is_written_for_the_reader(bank):
+    """UI-1, UI-2: the screen prints `subtitle` and `period_text` as they are, so their dates are in the client's form
+    (no ISO date) and they hold no code word of the model."""
+    pinned = bank.pin(bank.ask("What is the daily overdue total with its period?"))
+    for view_id, body in ((f"std:{AREA}:main", None), (pinned, {"period_days": 7})):
+        block = bank.run(view_id, body)
+        line = f"{block.subtitle} | {block.period_text}"
+        assert block.period_text and not re.search(r"\d{4}-\d{2}-\d{2}|full_prior_period", line), line
 
 
 # ================================================================ 8. no ranking dimension
