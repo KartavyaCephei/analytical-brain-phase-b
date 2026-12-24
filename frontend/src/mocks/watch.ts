@@ -1,4 +1,5 @@
 /** Made-up watch rules (step 16). */
+import type { HttpHandler } from "msw";
 import type { WatchProps } from "../features/questions/watch/HomeWatch";
 
 const rule = { area: "sales", above: false, enabled: true };
@@ -45,3 +46,5 @@ export const watch: Pick<WatchProps, "rules" | "options" | "check"> = {
     ],
   },
 };
+
+export const watchHandlers: HttpHandler[] = [];

@@ -85,7 +85,7 @@ it("a live answer shows its date when the first line has it, else nothing", asyn
   await user.type(await screen.findByLabelText("Your question"), "One{Enter}");
   expect(await screen.findByText("Mar 15, 2025, 12:00 PM")).toBeVisible();
   text = null;
-  await user.type(screen.getByLabelText("Your question"), "Two{Enter}");
+  await user.type(await screen.findByLabelText("Your question"), "Two{Enter}");
   await screen.findByText("Two");
   await delay(60);
   expect(screen.getAllByText("Mar 15, 2025, 12:00 PM")).toHaveLength(1);

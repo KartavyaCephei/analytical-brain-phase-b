@@ -9,10 +9,17 @@
  */
 export const preview: boolean = import.meta.env.DEV || import.meta.env.MODE === "mocks";
 
-/** Parts that need a server part. `false` hides a part when the server does not have it. */
-export const features: Record<"evidence" | "history", boolean> = {
+/** Parts that need a server part. `preview`: only in development, until that server part is on GitHub. */
+export const features: Record<"evidence" | "history" | "charts" | "views" | "boards" | "watch", boolean> = {
   /** Step 12. */
   evidence: true,
   /** Step 14: rail, drawer, all conversations, save, old chats. */
   history: true,
+  /** Step 18: treemap, heatmap, scatter, stacked columns. Closed: their data as a table. */
+  charts: preview,
+  /** Step 15: pin button, extra blocks under an answer, sorted lists. */
+  views: preview,
+  /** Step 16. */
+  boards: preview,
+  watch: preview,
 };

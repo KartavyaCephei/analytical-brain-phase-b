@@ -1,4 +1,5 @@
 /** Made-up dashboards (step 16). */
+import type { HttpHandler } from "msw";
 import type { BoardSummary } from "../features/questions/boards/BoardLibrary";
 import type { Board } from "../features/questions/boards/BoardPage";
 import type { BlockResult } from "../features/questions/boards/BlockBody";
@@ -40,3 +41,5 @@ export const board: Board = {
     { tile_id: "t-3", view_id: "std:sales:ranking", wide: true },
   ],
 };
+
+export const boardHandlers: HttpHandler[] = [];
