@@ -51,6 +51,10 @@ def setting(ctx: LoadedContext, area: str, kind: str) -> Setting | None:
     dimension = getattr(page, _PAGE_DIMENSION[kind]) if kind in _PAGE_DIMENSION else None
     if kind in _PAGE_DIMENSION and dimension is None:
         return None
+    if kind == "split_over_time":                     # HOM-3, CHT-4: only parts that add up are stacked
+        ext = info.metric_ext(page.main_measure)
+        if ext is None or ext.additivity != "additive":
+            return None
     others = [m for m in kpis if m != page.main_measure] if kind == "ranking_detail" else []
     return Setting([page.main_measure, *others], dimension)
 
@@ -334,10 +338,8 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
 async def run_std(deps, ctx: LoadedContext, view_id: str, area: str, kind: str, request: ViewRun) -> BlockResult:
     """A standard view of an area: the last complete days (30 unless asked)."""
     info = policy.get_model(ctx.manifest)
-    if area not in info.views or setting(ctx, area, kind) is None:
+    if area not in policy.allowed_views(info, ctx.user) or setting(ctx, area, kind) is None:    # UI-9: the same reply
         raise sv.Refused(*sv.NOT_FOUND)
-    if area not in policy.allowed_views(info, ctx.user):
-        return sv.no_block(view_id, "no_access")
     time = days_before(request.period_days or LIMITS.standard_view_period_days)
     return await run_standard(deps, ctx, view_id, area, kind, request, time=time, filters=[], not_used=[])
 

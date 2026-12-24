@@ -934,6 +934,35 @@ def test_a_dimension_that_is_not_in_the_area_is_reported(cube, fixture_alpha, ke
     assert numbers(block.kpi)[0] == close(total(world, LAST_30))
 
 
+def ratio_is_main(doc):
+    paged(doc)
+    h.views(doc)[0]["ext"]["page"]["main_measure"] = "events_a.ratio_a"
+
+
+def test_a_measure_that_cannot_be_added_is_never_split_over_time(cube, fixture_alpha, keys):
+    """HOM-3, CHT-4: one line, and no stacked columns: the parts of a ratio do not add up to it."""
+    world = publish(cube, fixture_alpha, ratio_is_main)
+    v = views(world, cube, keys)
+    assert v.run("std:view_a:trend").chart.kind == "line"
+    assert refused(v.post("/views/std:view_a:split_over_time/run", {})) == NOT_FOUND
+    assert kinds(extras(v)) == {"kpis": "now", "ranking": "now"}
+
+
+def one_area_role(doc):
+    two_areas(doc)
+    h.tenant(doc)["roles"].append({"name": "role_only_s", "access_scope": "all_rows", "allowed_views": ["view_s"]})
+
+
+def test_a_forbidden_area_is_answered_as_an_unknown_one(cube, fixture_alpha, keys):
+    """UI-9: the reply does not tell that the area exists."""
+    world = publish(cube, fixture_alpha, one_area_role)
+    v = views(world, cube, keys)
+    assert v.run("std:view_a:kpis").status == "ok"                                              # control: it exists
+    assert v.get("/me", role="role_only_s").status_code != 403                                  # control: a valid user
+    for area in ("view_a", "no_such_area"):
+        assert refused(v.post(f"/views/std:{area}:kpis/run", {}, role="role_only_s")) == NOT_FOUND, area
+
+
 def without_region(code):
     def mutate(doc):
         paged(doc)
