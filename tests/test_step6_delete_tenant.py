@@ -22,7 +22,8 @@ TENANT_TABLES = [
     "result_cache", "clarify_state", "security_audit", "trace_turn", "trace_span", "gateway_audit",
     "s2_routes", "turn_statements", "verdicts", "turn_ratings", "replay_runs", "publish_log", "member_name_vectors",
     "confirmed_numbers", "confirmed_runs", "data_problems",
-    "events"]                                               # step 9: dated events (migration 012)
+    "events",                                               # step 9: dated events (migration 012)
+    "conversations", "conversation_turns"]                  # step 14 (migration 013)
 # NOT NULL columns without a default, per table (besides tenant_id)
 EXTRA = {
     "model_versions": "version", "member_cards": "model_version, member_id",
@@ -37,7 +38,9 @@ EXTRA = {
     "member_name_vectors": "model_version, member_id, term, embedding",
     "confirmed_numbers": "number_id, record", "confirmed_runs": "run_id, model_version, status",
     "data_problems": "target, kind, severity, text, state, repaired, source, as_of",
-    "events": "position, event"}
+    "events": "position, event",
+    "conversations": "user_id, conversation_id, title, turn_count, last_at, last_summary",
+    "conversation_turns": "user_id, turn_id, conversation_id, seq, question, created_at, response, plans, access"}
 VALUES = {
     "version": "1", "model_version": "1", "member_id": "'m'", "dimension_id": "'d'",
     "value": "'v'", "question_id": "'q'", "turn_id": "'t1'", "payload": "'{}'::jsonb",
@@ -49,7 +52,10 @@ VALUES = {
     "number_id": "'n'", "record": "'{}'::jsonb",
     "target": "'x'", "kind": "'k'", "severity": "'info'", "text": "'x'", "state": "'open'",
     "repaired": "false", "source": "'s'", "as_of": "'2025-01-01'",
-    "position": "0", "event": "'{}'::jsonb"}
+    "position": "0", "event": "'{}'::jsonb",
+    "conversation_id": "'c'", "title": "'x'", "turn_count": "1", "last_at": "now()", "last_summary": "'{}'::jsonb",
+    "seq": "1", "question": "'x'", "created_at": "now()", "response": "'{}'::jsonb", "plans": "'{}'::jsonb",
+    "access": "'{}'::jsonb"}
 CKPT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
 
 

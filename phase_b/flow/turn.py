@@ -1184,9 +1184,9 @@ async def _load(deps: TurnDeps, user, session_id: str | None) -> LoadedContext:
 
 
 async def _stored_base(t: _Turn, session_id: str | None) -> bool:
-    """CNV-12: with no usable session turn, the newest stored turn that the user may still see is the base. True: the
-    turns of this context are now the stored ones."""
-    if session_id is None or t.ctx.session_turns:
+    """CNV-12: when no usable session turn has data cards, the newest stored turn that the user may still see is the
+    base. True: this context now starts with the stored turn; newer session turns stay after it."""
+    if session_id is None or followup.active_cards(t.ctx.session_turns):
         return False
     try:
         turns = await asyncio.to_thread(t.deps.conversations.base_turns, t.ctx, session_id)
@@ -1195,7 +1195,7 @@ async def _stored_base(t: _Turn, session_id: str | None) -> bool:
         return False
     if not turns:
         return False
-    t.ctx = dataclasses.replace(t.ctx, session_turns=list(turns))
+    t.ctx = dataclasses.replace(t.ctx, session_turns=[*turns, *t.ctx.session_turns])
     return True
 
 

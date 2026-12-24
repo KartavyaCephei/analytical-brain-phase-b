@@ -29,6 +29,8 @@ from phase_b.flow.naming import display_name, unique_names
 from phase_b.index import policy
 
 CLARIFY_QUESTION = "Which measure do you mean?"
+_HAVING = frozenset(("with", "having", "have", "has", "had", "placed"))      # "customers with cancelled orders"
+_ARTICLES = frozenset(("a", "an", "any", "some"))
 
 
 def tokens(text: str) -> list[str]:
@@ -110,6 +112,26 @@ def detect(info, user, question: str) -> Ambiguity:
     if len(exact) != 1:
         return Ambiguity(True, kept, views, "several measures in one view", core=sorted(core))
     return Ambiguity(False, kept, views, "one measure named exactly", exact[0])
+
+
+def _without_filter_words(info, user, question: str, ir: IRv1) -> str:
+    """The question without the measure words that stand inside a filter of the plan: "customers with cancelled orders",
+    where the plan counts customers and filters "Cancelled". The order must be: the measure, one of `_HAVING`,
+    a value of the filter, the other measure word. All else ("customers and cancelled orders") stays as it is."""
+    q, own = tokens(question), _with_glossary(info, ir.measures[0])
+    values = [t for f in ir.filters if f.op in ("eq", "in") for v in f.values if (t := tuple(tokens(str(v))))]
+    others = sorted((p for m in policy.member_views(info, user) if info.kinds.get(m) == "measure" and m != ir.measures[0]
+                     for p in _with_glossary(info, m)), key=len, reverse=True)
+    for i in range(len(q) - 1, 0, -1):                  # from the end, so that the positions before stay right
+        at = i - 1 if q[i - 1] in _ARTICLES else i
+        if at < 1 or q[at - 1] not in _HAVING or not any(contains(q[:at - 1], p) for p in own):
+            continue
+        for end in (i + len(v) for v in values if tuple(q[i:i + len(v)]) == v):
+            word = next((p for p in others if tuple(q[end:end + len(p)]) == p), None)
+            if word is not None:
+                del q[end:end + len(word)]
+                break
+    return " ".join(q)
 
 
 def _label(info, mid: str, view: str) -> str:
@@ -207,7 +229,7 @@ def apply(plan: PlanOutput, question: str, ctx, *, session_view: str | None = No
     ir = sq.query_plans[0]
     old = ir.measures[0]
     info = policy.get_model(ctx.manifest)
-    res = detect(info, ctx.user, question)
+    res = detect(info, ctx.user, _without_filter_words(info, ctx.user, question, ir))
     if not res.ambiguous or old not in res.candidates:
         return plan
     mviews = policy.member_views(info, ctx.user)
