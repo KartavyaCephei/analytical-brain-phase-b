@@ -438,9 +438,9 @@ def test_stubs_do_nothing():
     for cls, protocol in [(DbConversationStore, steps.ConversationStore), (ModelAccess, steps.Access),
                           (TurnEvidence, steps.EvidenceRecorder), (StreamProgress, steps.Progress)]:
         assert all(hasattr(cls, m) for m in vars(protocol) if not m.startswith("_"))
-    store = DbConversationStore(None, ModelAccess())
-    assert store.save(None, None) is None and store.read_turn(None, "t") is None and store.base_turns(None, "c") == []
-    assert ModelAccess().record(None, None, {}) == {} and ModelAccess().allowed(None, {}) is False
+    # step 14 filled these two classes (tests/test_ui_conversations_store.py); without a record nothing is shown
+    assert isinstance(DbConversationStore(None, ModelAccess()), steps.ConversationStore)
+    assert isinstance(ModelAccess(), steps.Access) and ModelAccess().allowed(None, {}) is False
     assert TurnEvidence().step("t", None, "search", 1, {}) is None and TurnEvidence().build("t", None, ()) == {}
     assert StreamProgress().emit("t", {}) is None
 
