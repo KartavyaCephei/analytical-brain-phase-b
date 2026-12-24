@@ -74,8 +74,8 @@ def _measure(sr) -> str:
 
 
 def _measures(sr) -> list[str]:
-    """The measures that get their own cards and charts: all of a comparison, else the first one."""
-    return list(sr.run.ir.measures) if _compare(sr) else [_measure(sr)]
+    """The measures of a run; each one gets its own cards and charts."""
+    return list(sr.run.ir.measures)
 
 
 def _dims(sr) -> list[str]:
@@ -116,7 +116,7 @@ def splits_of(sr) -> list[str]:
 
 
 def _title(sr, measure: str | None = None) -> str:
-    """Name and unit. In a comparison of several measures: of `measure`, else the names of all of them."""
+    """Name and unit. With several measures: of `measure`, else the names of all of them."""
     if len(_measures(sr)) > 1:
         if measure is None:
             return " / ".join(sr.measure_labels.get(m, m) for m in _measures(sr))
@@ -196,15 +196,14 @@ def _negative(sr, m: str) -> bool:
     return any(_is_number(v := r.get(m)) and v < 0 for r in sr.rows)
 
 
-def _share_kind(sr, limits, additive) -> str:
-    m = _measure(sr)
+def _share_kind(sr, limits, m: str, additive) -> str:
     ok = len(sr.rows) <= limits.max_share_slices and not _negative(sr, m) and (additive is None or m in additive)
     return "donut" if ok else "bar_h"
 
 
 def _breakdown_kind(sr, limits, m: str, additive) -> tuple[str, list[str]]:
     if sr.run.shape == "share_of_total":
-        return _share_kind(sr, limits, additive), []
+        return _share_kind(sr, limits, m, additive), []
     if not _compare(sr):
         return "bar_h", []
     delta = [derived_key(op, m) for op in _ops(sr) if op in _DIVERGING_OPS]
@@ -270,14 +269,14 @@ def _one_split_kinds(sr, limits, additive, chosen: str) -> list[str]:
     return kinds
 
 
-def _two_split_kinds(sr, limits, additive) -> list[str]:
+def _two_split_kinds(sr, limits, additive, m: str) -> list[str]:
     """Kinds of a result with two splits, the preferred one first."""
     splits = splits_of(sr)
     if not _plain(sr) or sr.run.shape not in ("multi_dim_matrix", "time_series") or len(splits) != 2 \
             or len(sr.rows) < 2 or _incomplete(sr) or not _whole(sr, limits):
         return []
     kinds = []
-    if splits[0] == TIME_KEY and _part_of_whole(sr, limits, _measure(sr), additive):
+    if splits[0] == TIME_KEY and _part_of_whole(sr, limits, m, additive):
         kinds.append("stacked_bar")
     pairs = [(r.get(splits[0]), r.get(splits[1])) for r in sr.rows]
     first, second = ({p[i] for p in pairs} for i in (0, 1))
@@ -293,18 +292,18 @@ def _by_category(sr) -> bool:
     return sr.run.shape == "time_series" and _plain(sr) and len(splits) == 2 and len({r.get(splits[1]) for r in sr.rows}) > 1
 
 
-def _split_spec(kind, sr, pr) -> VisualSpec:
+def _split_spec(kind, sr, pr, m: str) -> VisualSpec:
     """A chart of two splits: `dimension` is the second one; the first is the time bucket or the other dimension."""
     second = splits_of(sr)[1]
     meta = sr.run.rows_meta
-    return _spec(kind, sr, pr, dimension=second, series=[_measure(sr)],
+    return _spec(kind, sr, pr, dimension=second, series=[m], measure=m,
                  dimension_label=next((c.name for c in sr.columns if c.key == second), None),
                  partial=meta.partial_period_buckets if meta and sr.run.ir.time_grain else ())
 
 
 def _other(kind, sr, chart: VisualSpec) -> VisualSpec:
     if kind in ("heatmap", "stacked_bar"):
-        return _split_spec(kind, sr, chart.priority)
+        return _split_spec(kind, sr, chart.priority, chart.measure)
     if kind == "scatter":
         measures = list(sr.run.ir.measures)
         return chart.model_copy(update={"kind": kind, "series": measures,
@@ -356,10 +355,14 @@ def _kpi(sr, pr, *, series=(), suffix="", subtitle=None, measure=None) -> Visual
 
 
 def _derived_cards(sr, pr) -> list[VisualSpec]:
+    """One card per op and measure; without a comparison only for the values that the run holds."""
+    held = {*sr.run.derived_metrics, *(sr.rows[0] if sr.rows else ())}
     out = []
     for op in _ops(sr):
         for m in _measures(sr):
             key = derived_key(op, m)
+            if not _compare(sr) and key not in held:
+                continue
             label = sr.run.derived_labels.get(key)
             sub = f"{sr.subtitle}; {label}" if label else sr.subtitle
             out.append(_kpi(sr, pr, series=[key], suffix=op, subtitle=sub, measure=m))
@@ -490,11 +493,12 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
                 or (additive is not None and _by_category(sr)):
             # a bar has one name; a line would join people with the same masked text
             out.tables.append(_table(sr))
-            if additive is not None and sr.run.shape in ("multi_dim_matrix", "time_series") \
-                    and (kinds := _two_split_kinds(sr, limits, additive)):
-                chosen = _split_spec(kinds[0], sr, _priority(sr))
-                others = [_other(k, sr, chosen) for k in kinds[1:]]
-                charts.append(_Item(chosen.model_copy(update={"alternatives": others}), [sr]))
+            if additive is not None and sr.run.shape in ("multi_dim_matrix", "time_series"):
+                for m in _measures(sr):
+                    if kinds := _two_split_kinds(sr, limits, additive, m):
+                        chosen = _split_spec(kinds[0], sr, _priority(sr), m)
+                        others = [_other(k, sr, chosen) for k in kinds[1:]]
+                        charts.append(_Item(chosen.model_copy(update={"alternatives": others}), [sr]))
             continue
         if sr.run.shape in _BREAKDOWN and (_compare(sr) or _sides_of(sr)) or \
                 sr.run.shape == "time_series" and _compare(sr) or sr.run.shape != "scalar" and _has(sr, Hidden):

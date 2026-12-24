@@ -11,6 +11,7 @@ import pytest
 from phase_b.contracts.ir import Compare, TimeRange
 from phase_b.contracts.response import AnswerCard
 from phase_b.flow.b6_resolve import ResolvedCompare, ResolvedRange
+from phase_b.flow.naming import ColumnInfo
 from tests.fixtures import world4d_shape as ws
 from tests.fixtures import world4d_visuals as w
 from tests.test_step4d_b10_shape import _cmp_rows, shape
@@ -107,3 +108,25 @@ def test_c8_compare_subtitle_has_no_internal_code_word(name, mode):
     assert not code_word.search(_compared(name, "arbitrary_periods", mode))              # control: two named periods
     subtitle = _compared(name, "previous_period", mode)
     assert not code_word.search(subtitle), subtitle
+
+
+@pytest.mark.parametrize("kind,count", [("scalar", 6), ("category_breakdown", 5)])
+def test_c2_measures_cut_by_a_limit_are_in_a_table(name, kind, count):
+    """C2: more measures than cards or charts: the cut ones are in a table, none is left out in silence."""
+    measures = w.W[name].measures[:count]
+    card = w.build([_asked(name, kind, measures)])
+    assert len(card.kpi_cards) <= 4 and len(card.charts) <= 3
+    assert card.tables or card.overflow_tables
+    assert set(measures) <= _visible(card)
+
+
+@pytest.mark.parametrize("kind", ["scalar", "category_breakdown", "time_series"])
+def test_c2_each_measure_has_its_own_name_and_unit(name, kind):
+    """C2: the title of each card and chart uses the name and unit of its own measure."""
+    a, b = w.W[name].measures[:2]
+    sr = dataclasses.replace(_asked(name, kind, [a, b]), unit="u1",
+                             columns=[ColumnInfo(key=m, member_id=m, name=m, unit=u, kind="measure", side=None,
+                                                 period=None) for m, u in ((a, "u1"), (b, "u2"))])
+    card = w.build([sr])
+    shown = card.kpi_cards or card.charts
+    assert [(s.measure, s.title) for s in shown] == [(a, f"Label of {a} (u1)"), (b, f"Label of {b} (u2)")]

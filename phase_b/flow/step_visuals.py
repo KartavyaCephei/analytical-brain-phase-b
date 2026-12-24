@@ -212,6 +212,8 @@ class _Values:
     def with_values(self, chart: VisualSpec) -> VisualSpec | None:
         """The chart and its alternatives with their values. A new kind that lost a column is not offered (None)."""
         data = self._two_splits(chart) if chart.kind in ("heatmap", "stacked_bar") else self.chart(chart)
+        if not set(chart.series or [chart.measure]).intersection(data.columns):
+            return None                             # no value the user may see: no chart of the names alone
         needed = 2 if chart.kind == "treemap" else 3
         if chart.kind in NEW_KINDS and len(data.columns) != needed:
             return None
