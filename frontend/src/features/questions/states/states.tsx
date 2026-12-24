@@ -144,6 +144,7 @@ export function NoAccess({ card, ask }: { card: Card; ask: AnswerActions["ask"] 
 /** Case 5: the server answered with an error card, or did not answer at all. */
 export function Failed({ card, error, reference, retry }: { card?: Card; error?: ApiError; reference?: string; retry: () => void }) {
   const closed = error?.code === "invalid_clarify_state";
+  const lost = error?.code === "stream_broken"; // the server may have the answer (PRG-7)
   return (
     <Alert
       tone="err"
@@ -153,13 +154,13 @@ export function Failed({ card, error, reference, retry }: { card?: Card; error?:
         !closed && (
           <button type="button" className="btn" onClick={retry}>
             <RotateCcw size={13} aria-hidden="true" />
-            Try again
+            {lost ? "Ask again" : "Try again"}
           </button>
         )
       }
     >
       <p>{card?.message ?? errorText(error)}</p>
-      <p>Your question was not answered. No numbers are shown.</p>
+      {!lost && <p>Your question was not answered. No numbers are shown.</p>}
       {reference && <p className="wrap-anywhere">Reference for support: {reference}</p>}
     </Alert>
   );

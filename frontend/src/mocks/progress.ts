@@ -1,5 +1,5 @@
 /** Made-up lines of the progress stream (step 13). */
-import type { ProgressLine } from "../features/questions/progress/Progress";
+import type { StreamLine } from "../api/client";
 import { euro, trend, type Row } from "./make";
 
 const months: Row[] = [
@@ -9,7 +9,7 @@ const months: Row[] = [
   ["November", 412000],
 ];
 
-export const progressLines: ProgressLine[] = [
+export const progressLines: StreamLine[] = [
   { type: "accepted", turn_id: "T-1", conversation_id: "c-1" },
   { type: "interpreted", card: "sq_1", chips: ["Net sales", "Region", "1–30 November 2026"] },
   { type: "records", card: "sq_1", rows: months.map(([label, v]) => ({ label, value_text: euro(v ?? 0) })) },

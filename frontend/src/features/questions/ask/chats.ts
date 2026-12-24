@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, ApiError, type Schemas } from "../../../api/client";
+import { api, ApiError, type Schemas, type StreamLine } from "../../../api/client";
 
 /** The open conversations of this page, in memory only (UI-7). Step 14 loads old ones from the server. */
 export type ChatTurn = {
@@ -7,6 +7,8 @@ export type ChatTurn = {
   question: string;
   /** An old answer that this user may not see any more; there is no `response` then (step 14). */
   hidden?: boolean;
+  /** The progress of the answer so far (step 13). */
+  lines?: StreamLine[];
   /** None of the three: the answer is on its way. */
   response?: Schemas["TurnResponse"];
   error?: ApiError;
@@ -27,8 +29,13 @@ function patch(id: string, key: string, part: Partial<ChatTurn>) {
 }
 
 async function send(id: string, turn: ChatTurn) {
+  const lines: StreamLine[] = [];
+  const show = (line: StreamLine) => {
+    lines.push(line);
+    patch(id, turn.key, { lines: [...lines] });
+  };
   try {
-    const response = turn.clarify ? await api.clarify(turn.clarify) : await api.ask({ question: turn.question, session_id: id });
+    const response = await (turn.clarify ? api.clarify(turn.clarify, show) : api.ask({ question: turn.question, session_id: id }, show));
     patch(id, turn.key, { response });
   } catch (error) {
     patch(id, turn.key, { error: error instanceof ApiError ? error : new ApiError(0, "internal_error") });

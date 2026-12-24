@@ -44,6 +44,9 @@ for (const [size, viewport] of Object.entries(sizes))
         await check(page, `${size}-${style}-ask`);
         await page.getByLabel("Your question").fill("How were net sales in November?");
         await page.keyboard.press("Enter");
+        await expect(page.getByText("Reading your question")).toBeVisible();
+        await page.getByRole("button", { name: "Show answer" }).click();
+        await expect(page.getByText("Writing the text")).toBeVisible();
         await expect(page.getByRole("heading", { level: 1, name: /Net sales fell/ })).toBeVisible();
         await expect(page.locator("svg text").first()).toBeVisible();
         await check(page, `${size}-${style}-answer`);
@@ -67,6 +70,12 @@ for (const [size, viewport] of Object.entries(sizes))
       });
     });
   }
+
+test("the page has an icon", async ({ page, request }) => {
+  await page.goto("/");
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  expect((await request.get(icon ?? "/none")).headers()["content-type"]).toContain("image/svg+xml");
+});
 
 test("token screen", async ({ page }) => {
   await page.setViewportSize(sizes.phone);

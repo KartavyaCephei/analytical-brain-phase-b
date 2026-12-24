@@ -1,21 +1,38 @@
-import { delay, http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import type { Schemas } from "../api/client";
 import { answerTo, clarified } from "./answers";
+import type { Reply } from "./make";
+import { ndjson } from "./stream";
 
-const slow = import.meta.env.MODE === "mocks" ? 900 : 0;
+const gap = import.meta.env.MODE === "mocks" ? 350 : 0;
+
+/** The lines that the server sends for this reply; a phase without content is not sent (PRG-8). */
+export function linesOf(response: Reply): object[] {
+  const cards = response.answers.flatMap((a) => {
+    const card = a.sub_question_id;
+    const visual = a.charts?.[0];
+    const rows = visual?.kind === "line" && visual.data?.columns.length === 2 ? visual.data.text?.slice(-4) : undefined;
+    return [
+      ...(a.scope_chips?.length ? [{ type: "interpreted", card, chips: a.scope_chips }] : []),
+      ...(rows ? [{ type: "records", card, rows: rows.map(([label, value_text]) => ({ label, value_text })) }] : []),
+      ...(visual ? [{ type: "chart", card, visual }, { type: "checking", card }, { type: "checked", card, passed: true, text: "The numbers were checked." }] : []),
+    ];
+  });
+  return [{ type: "accepted", turn_id: response.turn_id, conversation_id: response.conversation_id }, ...cards, { type: "done", response }];
+}
 
 export const askHandlers = [
-  http.post("/api/ask", async ({ request }) => {
+  http.post("/api/ask/stream", async ({ request }) => {
     const { question, session_id } = (await request.json()) as Schemas["AskBody"];
-    await delay(slow);
     if (/server is down/i.test(question)) return HttpResponse.json({ detail: "internal_error" }, { status: 500 });
-    return HttpResponse.json({ ...answerTo(question), conversation_id: session_id ?? null });
+    const lines = linesOf({ ...answerTo(question), conversation_id: session_id ?? null });
+    if (/connection breaks/i.test(question)) return ndjson(lines.slice(0, 2), { gap, broken: true });
+    return ndjson(lines, { gap });
   }),
-  http.post("/api/clarify", async ({ request }) => {
+  http.post("/api/clarify/stream", async ({ request }) => {
     const body = (await request.json()) as Schemas["ClarifyBody"];
-    await delay(slow);
     const labels = ["Net sales", "Gross sales", "Units sold"];
-    return HttpResponse.json(clarified(body.free_text ?? labels[body.option_index ?? 0] ?? ""));
+    return ndjson(linesOf(clarified(body.free_text ?? labels[body.option_index ?? 0] ?? "")), { gap });
   }),
   http.post("/api/verdict", () => HttpResponse.json({ ok: true })),
 ];

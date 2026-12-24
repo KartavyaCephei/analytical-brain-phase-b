@@ -44,7 +44,7 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
   if (!response)
     return (
       <Turn question={turn.question}>
-        <Progress />
+        <Progress lines={turn.lines} />
       </Turn>
     );
   const several = response.answers.length > 1;

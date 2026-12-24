@@ -2,7 +2,7 @@
 
 - `npm install`, then `npm run dev:mocks`: all screens with a mock server, no backend. "Explore" lists the 21 case screens and the pages of later steps.
 - `npm run dev`: the same with the real server on port 8000.
-- Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run test:e2e` (phone and desktop, light and dark, no sideways scroll; pictures go to `test-results/shots/`).
+- Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run test:e2e` (phone and desktop, light and dark, no sideways scroll; pictures go to `test-results/shots/`). With an installed browser: `PW_CHANNEL=msedge` (PowerShell: `$env:PW_CHANNEL="msedge"`).
 - `npm run api:types` makes `src/api/schema.d.ts` from `../docs/contracts/ui-openapi.json`. Never edit it by hand.
 
 ## Where things are
