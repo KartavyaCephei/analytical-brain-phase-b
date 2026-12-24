@@ -16,12 +16,11 @@ from phase_b import config
 from phase_b.api.common import Api, HttpError
 from phase_b.contracts.ir import IRv1, TimeRange
 from phase_b.contracts.ui import AreaRef, Example, MeReply
-from phase_b.flow import b6_resolve, fmt, home, number_text
+from phase_b.flow import b6_resolve, card_view, fmt, home, number_text
 from phase_b.flow.naming import display_name, readable
 from phase_b.index import policy
 
 log = logging.getLogger("phase_b.api.me")
-DATA_UP_TO = "Data up to {date}"
 BY, OVER_TIME = "{measure} by {dimension}", "{measure} over time"
 MAX_EXAMPLES = 3                        # ASK-104
 DATE_WAIT_SECONDS = 5.0                 # then the header goes out without the date
@@ -93,7 +92,7 @@ def _me(api: Api, user) -> MeReply:
     return MeReply(
         user_id=ctx.user.user_id, client_name=tenant.display_name, area_label=ext.label,
         onboarding_url=config.ONBOARDING_URL if onboards else None,
-        data_as_of_text=None if day is None else DATA_UP_TO.format(date=fmt.local_date(day, locale)),
+        data_as_of_text=None if day is None else card_view.DATA_UP_TO.format(date=fmt.local_date(day, locale)),
         locale=locale.babel_locale, timezone=zone,
         today_text=number_text.weekday_date(now.astimezone(ZoneInfo(zone)).date(), locale),
         can_view_sql=True,                               # every user (owner, 23 Dec 2026)

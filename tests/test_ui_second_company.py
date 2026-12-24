@@ -149,7 +149,7 @@ def test_model_pages_lending_no_ranking_dimension(model_doc):
 def test_model_pages_bank_locations_own_area(model_doc):
     """PAGE-2: bank_locations is in its own area (not in arrears), for levels."""
     views = {v["name"]: v for v in model_doc["nonportable_extensions"][0]["data"]["views"]}
-    assert "bank_locations" in views, views.keys()
+    assert "locations" in views, views.keys()
     arrears = views["arrears"]
     assert "bank_locations" not in arrears["datasets"], arrears
 

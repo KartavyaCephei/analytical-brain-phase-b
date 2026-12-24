@@ -13,7 +13,7 @@ from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
 from phase_b.contracts.ui import BlockOther, BlockResult, Cell, FocusItem, ViewRun
 from phase_b.engine.hidden import Hidden, Masked
-from phase_b.flow import b6_resolve, naming
+from phase_b.flow import b6_resolve, card_view, naming
 from phase_b.flow import saved_views as sv
 from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
 from phase_b.flow.b1_load import LoadedContext
@@ -152,6 +152,7 @@ def _value(x) -> float | None:
 @dataclass
 class _Maker:
     ctx: LoadedContext
+    shaped: dict                                      # run id -> ShapedRun: the runs of the visuals
     info: policy.ModelInfo = field(init=False)
 
     def __post_init__(self):
@@ -188,11 +189,14 @@ class _Maker:
     def visual(self, kind: str, run, columns: list[str], rows: list[dict], title: str, measure: str,
                dimension: str | None = None, subtitle: str = "") -> VisualSpec:
         labels = {c: naming.display_name(self.info, c) for c in columns if c != TIME_KEY}
+        ran = self.shaped.get(run.run_id)             # the time column has the name that a turn gives it
+        labels.update({c.key: c.name for c in getattr(ran, "columns", ()) if c.key == TIME_KEY})
         data = VisualData(columns=columns, rows=[[_point(r.get(c)) for c in columns] for r in rows],
                           column_labels=labels, truncated=bool(run.rows_meta and run.rows_meta.truncated))
-        return VisualSpec(kind=kind, run_ids=[run.run_id], title=title, subtitle=subtitle, measure=measure,
+        spec = VisualSpec(kind=kind, run_ids=[run.run_id], title=title, subtitle=subtitle, measure=measure,
                           dimension=dimension, series=[measure], priority=1, data=data,
                           dimension_label=None if dimension is None else labels.get(dimension))
+        return card_view.visual(self.info, spec, self.shaped)          # the texts of a turn (UI-1)
 
 
 def _run_of(ran: sv.Ran, *, grain: bool = False, split: bool = False, compare: bool | None = None):
@@ -264,8 +268,8 @@ def _kpi_table(make: _Maker, ran: sv.Ran, need: Setting, title: str) -> dict:
     data = VisualData(columns=columns, rows=[[r[0][0], *(value for _, value in r[1:])] for r in rows],
                       text=[[text for text, _ in r] for r in rows],
                       column_labels=dict(zip(columns, ["Measure", "Previous", "Current", "Difference", "Change"])))
-    return {"table": TableSpec(run_id=run.run_id, title=title, columns=columns, truncated=False, grand_total=None,
-                               data=data), "row_count": len(rows)}
+    spec = TableSpec(run_id=run.run_id, title=title, columns=columns, truncated=False, grand_total=None, data=data)
+    return {"table": card_view.table(make.info, spec, make.shaped), "row_count": len(rows)}
 
 
 def _breakdown(make: _Maker, ran: sv.Ran, need: Setting, title: str, kind: str, request: ViewRun) -> dict:
@@ -285,8 +289,9 @@ def _breakdown(make: _Maker, ran: sv.Ran, need: Setting, title: str, kind: str, 
         spec = spec.model_copy(update={"data": sv.ordered(spec.data, request.sort.column, request.sort.direction)})
     out = {"chart": spec, "row_count": len(spec.data.rows), "truncated": spec.data.truncated}
     if kind == "ranking":
-        out["table"] = TableSpec(run_id=sr.run.run_id, title=title, columns=columns, truncated=spec.data.truncated,
-                                 grand_total=None, data=spec.data)
+        out["table"] = card_view.table(make.info, TableSpec(
+            run_id=sr.run.run_id, title=title, columns=columns, truncated=spec.data.truncated, grand_total=None,
+            data=spec.data), make.shaped)
     return out
 
 
@@ -409,7 +414,7 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
     fixed = sv.fixed_period(card.query_plans) and not applied
     if status in ("no_access", "unavailable", "error"):
         return sv.no_block(view_id, status, title, fixed_period=fixed)
-    make = _Maker(ctx)
+    make = _Maker(ctx, ran.shaped)
     base = kind.partition(":")[0]
     if base == "metric":
         fields = _kpi_fields(make, ran, need, title)
@@ -428,7 +433,7 @@ async def run_standard(deps, ctx: LoadedContext, view_id: str, area: str, kind: 
         failed = ran.card.status == "partial"
         status = "error" if failed else "empty"
         return sv.no_block(view_id, status, title, fixed_period=fixed)
-    return BlockResult(view_id=view_id, title=title, subtitle=ran.head.get("period_text") or "", status=status,
+    return BlockResult(view_id=view_id, title=title, subtitle="", status=status,
                        fixed_period=fixed, filters_not_used=[*not_used, *ran.not_used], **ran.head, **fields)
 
 
