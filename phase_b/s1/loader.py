@@ -635,14 +635,29 @@ def _pct(overlap: float) -> str:
     return f"{overlap * 100:.1f}%"
 
 
+def _as_engine(sql: str, dialect: str) -> str:
+    """A measure with its columns named as the engine names them (translate._cubeify): quoted, of table `t`."""
+    from phase_b.engine.cube import translate          # local: the engine is not needed to import the loader
+    try:
+        if len(sqlglot.parse(sql, read=translate._sqlglot_dialect(dialect))) != 1:
+            return sql                                  # the guard of the runner sees the whole text
+        return translate._cubeify(sql, dialect, "t").replace("{t}.", "t.")
+    except sqlglot.errors.SqlglotError:
+        return sql                                      # the server, or the guard, refuses it
+
+
 def _check_measures(m: _Model, run: _Run, sample: bool, items: list[LoadItem]) -> None:
     for mid, met in m.metrics.items():
         ds = mid.split(".", 1)[0]
         # sampling: proving that the SQL plans and runs is enough (no rows are read)
         top, limit = _rows(run, 0 if sample else None)
-        inner = f"SELECT {top}{m.projection(ds)} FROM {m.table(ds)}{limit}"
+        inner = f"SELECT {top}* FROM {m.table(ds)}{limit}"      # the table's columns: a field name can differ
+        try:
+            measure = _as_engine(met["expression"]["sql"], m.dialect)
+        except ValueError:                              # a column with a table name: the engine cannot read it
+            raise _refuse("measure_check_failed", member=mid, error_class="qualified_column") from None
         with _guard("measure_check_failed", member=mid):
-            run(f"SELECT {_wrap(met['expression']['sql'])} FROM ({inner}) t")
+            run(f"SELECT {_wrap(measure)} FROM ({inner}) t")
         items.append(LoadItem(f"measure:{mid}", "ok", "the measure SQL runs"))
 
 

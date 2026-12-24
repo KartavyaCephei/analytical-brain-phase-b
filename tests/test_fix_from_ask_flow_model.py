@@ -231,6 +231,13 @@ def test_c6b_a_measure_that_loads_also_answers(proc, pb_db, fixture_alpha):
     assert float(res.rows[0][0]) == float(ref(fixture_alpha, "SELECT SUM(amount_a) FROM wh_a.events_a")[0][0])
 
 
+def test_c6c_a_name_the_engine_reads_differently_is_refused(fixture_alpha):
+    """C6. The engine quotes a column name, so on Postgres `Amount_a` is not the column `amount_a`."""
+    with pytest.raises(LoaderRefusal) as exc:
+        _load(_amount_field_renamed("SUM(Amount_a)"), fixture_alpha)
+    assert exc.value.code == "measure_check_failed"
+
+
 # ---------------------------------------------------------------- C7: one dimension that cannot be listed
 class RefusingRunner(ReadOnlyRunner):
     """Refuses every statement that reads the column `tier`."""
