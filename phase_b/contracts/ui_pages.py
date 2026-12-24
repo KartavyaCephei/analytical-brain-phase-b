@@ -66,8 +66,31 @@ class BoardSummary(Contract):
     preview: list[PreviewTile]
 
 
+class BoardKind(Contract):
+    kind: str                                   # `standard` of POST /views
+    label: str
+
+
+class BoardFilter(Contract):
+    dimension: str                              # its values: GET /values
+    label: str
+
+
+class BoardArea(Contract):
+    area: str
+    label: str
+    kinds: list[BoardKind]
+    filters: list[BoardFilter]
+
+
+class BoardOptions(Contract):
+    """What this user may add to a dashboard or filter it by."""
+    areas: list[BoardArea]
+
+
 class BoardList(Contract):
     boards: list[BoardSummary]
+    options: BoardOptions
 
 
 class Pinned(Contract):

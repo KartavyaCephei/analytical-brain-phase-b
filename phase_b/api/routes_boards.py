@@ -13,7 +13,7 @@ from phase_b.config import LIMITS
 from phase_b.contracts.ui_pages import (Board, BoardCreate, BoardList, BoardSave, BoardSummary, Pinned, PreviewTile,
                                         StartPage)
 from phase_b.db import boards, connect, views
-from phase_b.flow import fmt, view_titles
+from phase_b.flow import board_options, fmt, view_titles
 from phase_b.index import policy
 
 _PREVIEW = 2
@@ -51,7 +51,7 @@ def _summaries(api: Api, ctx, rows: list[dict]) -> dict:
         edited_text="Edited " + fmt.local_date(row["updated_at"].astimezone(zone).date(), tenant.locale),
         preview=[PreviewTile(view_id=v, title=titles.get(v, "")) for v in preview])
         for row, preview in zip(rows, previews)]
-    return BoardList(boards=out).model_dump(mode="json")
+    return BoardList(boards=out, options=board_options.options(ctx)).model_dump(mode="json")
 
 
 def router(api: Api) -> APIRouter:

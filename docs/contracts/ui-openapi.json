@@ -893,6 +893,41 @@
     "title": "Board",
     "type": "object"
    },
+   "BoardArea": {
+    "additionalProperties": false,
+    "properties": {
+     "area": {
+      "title": "Area",
+      "type": "string"
+     },
+     "filters": {
+      "items": {
+       "$ref": "#/components/schemas/BoardFilter"
+      },
+      "title": "Filters",
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/BoardKind"
+      },
+      "title": "Kinds",
+      "type": "array"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "area",
+     "label",
+     "kinds",
+     "filters"
+    ],
+    "title": "BoardArea",
+    "type": "object"
+   },
    "BoardCreate": {
     "additionalProperties": false,
     "properties": {
@@ -918,6 +953,44 @@
     "title": "BoardCreate",
     "type": "object"
    },
+   "BoardFilter": {
+    "additionalProperties": false,
+    "properties": {
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dimension",
+     "label"
+    ],
+    "title": "BoardFilter",
+    "type": "object"
+   },
+   "BoardKind": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "label"
+    ],
+    "title": "BoardKind",
+    "type": "object"
+   },
    "BoardList": {
     "additionalProperties": false,
     "properties": {
@@ -927,12 +1000,34 @@
       },
       "title": "Boards",
       "type": "array"
+     },
+     "options": {
+      "$ref": "#/components/schemas/BoardOptions"
      }
     },
     "required": [
-     "boards"
+     "boards",
+     "options"
     ],
     "title": "BoardList",
+    "type": "object"
+   },
+   "BoardOptions": {
+    "additionalProperties": false,
+    "description": "What this user may add to a dashboard or filter it by.",
+    "properties": {
+     "areas": {
+      "items": {
+       "$ref": "#/components/schemas/BoardArea"
+      },
+      "title": "Areas",
+      "type": "array"
+     }
+    },
+    "required": [
+     "areas"
+    ],
+    "title": "BoardOptions",
     "type": "object"
    },
    "BoardSave": {

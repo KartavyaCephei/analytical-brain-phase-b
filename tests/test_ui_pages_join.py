@@ -11,12 +11,12 @@ from tests import ui_common as ui
 from tests.conftest import admin_conn_to
 from tests.fixtures import helpers as h
 from tests.fixtures import world4a as w4
-from tests.test_ui_views import (A, GRANTS, LAST_30, REGION, SUM_A, Views, by_region, cube, keys, paged,  # noqa: F401
+from tests.test_ui_views import (A, GRANTS, LAST_30, REGION, SITE_AREA, TIER, Views, by_region, cube, keys, paged,  # noqa: F401
                                  publish, total)
 
 UNKNOWN = {"detail": "invalid_request"}
 STD = "std:view_a:ranking"
-BLIND = "role_no_measure_a"
+BLIND, NO_TIER = "role_no_measure_a", "role_no_tier"
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,8 @@ def _env(monkeypatch):
 def _mutate(doc):
     paged(doc)
     h.views(doc)[0]["ext"]["default_kpis"] = [A]
-    h.tenant(doc)["roles"].append({"name": BLIND, "access_scope": "all_rows", "column_blocks": [A]})
+    h.tenant(doc)["roles"] += [{"name": BLIND, "access_scope": "all_rows", "column_blocks": [A]},
+                               {"name": NO_TIER, "access_scope": "all_rows", "column_blocks": [TIER]}]
 
 
 @pytest.fixture(scope="module")
@@ -135,6 +136,47 @@ def test_a_delete_never_takes_the_view_of_another_user(v):
         finally:
             conn.close()
         assert stored(v, view_id) == left, uid
+
+
+def options(v, **kw) -> list[dict]:
+    return call(v, "GET", "/boards", **kw).json()["options"]["areas"]
+
+
+def test_the_offered_blocks_and_filters_follow_the_settings_and_the_rights(v):
+    """DSH-3, DSH-5. Each offered kind can be made and run; each offered filter has its values."""
+    area, = options(v)
+    assert area["area"] == "view_a" and area["label"]
+    kinds = {k["kind"]: k["label"] for k in area["kinds"]}
+    dims = {f["dimension"]: f["label"] for f in area["filters"]}
+    assert list(kinds) == ["metric", "trend", "split", "kpis", "ranking"] and list(dims) == [REGION, SITE_AREA]
+    assert (kinds["metric"], kinds["trend"], kinds["kpis"]) == ("Metric", "Trend", "Performance")
+    assert kinds["ranking"] == dims[REGION] and kinds["split"] not in ("", kinds["ranking"])
+    for kind in kinds:
+        res = call(v, "POST", "/views", {"standard": kind, "area": "view_a"})
+        assert res.status_code == 201 and v.run(res.json()["view_id"]).status == "ok", kind
+    for dimension in dims:
+        assert v.get("/values", area="view_a", dimension=dimension).status_code == 200, dimension
+
+
+def test_nothing_is_offered_that_the_user_may_not_see(v):
+    """UI-9. Without the only KPI no kind is left; a hidden split dimension gives no kind and no name of it."""
+    full, = options(v)
+    assert "split" in [k["kind"] for k in full["kinds"]]                                    # control
+    split = next(k["label"] for k in full["kinds"] if k["kind"] == "split")
+    blind, = options(v, role=BLIND)
+    assert blind["kinds"] == [] and [f["dimension"] for f in blind["filters"]] == [REGION, SITE_AREA]
+    no_tier, = options(v, role=NO_TIER)
+    assert [k["kind"] for k in no_tier["kinds"]] == ["metric", "trend", "kpis", "ranking"]
+    assert split not in str(no_tier)
+
+
+def test_an_area_without_page_settings_offers_nothing(cube, fixture_alpha, keys):      # noqa: F811
+    def bare(doc):
+        _mutate(doc)
+        del h.views(doc)[0]["ext"]["page"], h.views(doc)[0]["ext"]["default_kpis"]
+
+    made = Views(publish(cube, fixture_alpha, bare), cube, keys, real=True)
+    assert options(made) == []
 
 
 def test_a_kpi_card_of_home_can_be_a_tile(v):

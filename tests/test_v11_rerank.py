@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -152,11 +153,20 @@ def test_every_failure_keeps_the_order_of_the_search():
 
 
 def test_a_hung_scorer_does_not_stack_calls():
+    release, ended = threading.Event(), threading.Event()
+
+    def hung(q, docs):                    # until the test lets it go: a busy computer cannot end it too early
+        release.wait(30)
+        ended.set()
+        return [0.0] * len(docs)
+
     with limits(rerank_timeout_ms=100):
-        b3_rerank.apply(_pack(), "a", _ctx(), _slow)
+        b3_rerank.apply(_pack(), "a", _ctx(), hung)
         scorer = Scorer()
         _, trace = b3_rerank.apply(_pack(), "b", _ctx(), scorer)     # the first one still runs
     assert trace["code"] == "rerank_timeout" and scorer.calls == []
+    release.set()
+    assert ended.wait(30)
     time.sleep(0.5)
     _, trace = b3_rerank.apply(_pack(), "c", _ctx(), scorer)
     assert "code" not in trace
