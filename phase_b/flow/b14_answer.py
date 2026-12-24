@@ -29,7 +29,7 @@ from phase_b.config import LIMITS
 from phase_b.contracts.response import AnswerCard, HowMade, TurnMetrics, TurnResponse
 from phase_b.contracts.run import QueryRun, TableSpec
 from phase_b.flow.b1_load import LoadedContext
-from phase_b.flow import fmt, notes
+from phase_b.flow import card_view, fmt, notes
 from phase_b.flow.naming import display_name
 from phase_b.flow.steps import Narration, NumberCheckStep, ShapedRun
 from phase_b.flow import problems
@@ -127,7 +127,7 @@ def _measure_notes(info, irs: list) -> list[str]:
         if not info.is_metric(mid):
             continue
         ext = info.metric_ext(mid)
-        out += [f"Business rule for {display_name(info, mid)}: {rule}" for rule in (ext.rules if ext else [])]
+        out += [f"{card_view.RULE_PREFIX}{display_name(info, mid)}: {rule}" for rule in (ext.rules if ext else [])]
         dataset = info._m.ds_ext.get(info.dataset_of(mid))
         if dataset is not None and dataset.row_meaning and _counts_rows(info, mid):
             out.append(f"Meaning of one row for {display_name(info, mid)}: {dataset.row_meaning}")
@@ -269,6 +269,8 @@ class AnswerBuilder:
                 summary = text
             elif text:
                 log.warning("b14 turn summary dropped: failed the number check")
+        # the fields of the screen, after the writer and the check: their input does not change
+        out = [card_view.fill(ctx, c, runs_by_card.get(c.sub_question_id, []), shaped or {}) for c in out]
         return TurnResponse(turn_id=turn_id, trace_id=trace_id, turn_summary=summary, answers=out,
                             overflow_clauses=overflow_clauses, metrics=metrics,
                             locale=policy.get_model(ctx.manifest).tenant.locale if ctx is not None else None)

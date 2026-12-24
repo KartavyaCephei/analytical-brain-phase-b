@@ -192,7 +192,7 @@ class TurnSummarizer:
 
 
 class B12Narrate:
-    """NarrateStep. Headline and follow-ups are dropped here: Narration carries only text and usage.
+    """NarrateStep.
     `number_style`: how the writer gives numbers (7.5; None: the setting)."""
     def __init__(self, llm: Any, *, limits: Limits = LIMITS, number_style: config.NumberStyle | None = None) -> None:
         self._llm = llm
@@ -209,4 +209,5 @@ class B12Narrate:
                                question=question, part=card.question_span, facts=facts, number_style=self._style)
         res = await narrate_card(like, ctx, recorded(self._llm, "narrate", card=card.sub_question_id), _writer_check(ctx, question), limits=self._limits)
         return Narration(text=res.narrative, llm_calls=res.llm_calls, tokens_in=res.tokens_in, tokens_out=res.tokens_out,
-                         cost_usd=res.cost_usd, notice=res.narrative_notice, reason=res.reason)
+                         cost_usd=res.cost_usd, notice=res.narrative_notice, reason=res.reason,
+                         headline=res.headline, follow_ups=tuple(res.follow_ups))

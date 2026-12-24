@@ -13,6 +13,7 @@ from phase_b.contracts.ir import IRv1
 from phase_b.contracts.response import Notice
 from phase_b.contracts.user import UserContext
 from phase_b.db import connect
+from phase_b.flow import fmt
 from phase_b.index import policy
 
 MAX_SHOWN = 3                                           # BEN-45
@@ -91,7 +92,8 @@ def chosen(events: Sequence[Event], info, user: UserContext, ir: IRv1, start: da
                 continue
         shown.append(e)
     shown.sort(key=lambda e: (e.start, e.name))
-    out = [Notice(title=e.name, period_text=f"{e.start.isoformat()} to {e.end.isoformat()}",
+    day = lambda d: fmt.local_date(d, info.tenant.locale)                            # noqa: E731
+    out = [Notice(title=e.name, period_text=f"{day(e.start)} to {day(e.end)}",
                   text=(TEXT_PLACE if e.place else TEXT).format(name=e.name, start=e.start.isoformat(),
                                                                end=e.end.isoformat(),
                                                                place=e.place.value if e.place else ""))

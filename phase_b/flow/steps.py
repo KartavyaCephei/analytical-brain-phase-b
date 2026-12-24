@@ -34,6 +34,8 @@ class Narration:
     cost_usd: float = 0.0
     notice: str | None = None       # shown on the card when there is no text
     reason: str | None = None       # why there is no text or a repaired one (trace only, e.g. too_long)
+    headline: str | None = None     # of a narrate call: checked by the writer, checked again by the turn
+    follow_ups: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
