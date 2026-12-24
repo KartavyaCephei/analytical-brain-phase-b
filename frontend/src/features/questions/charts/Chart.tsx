@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import * as ec from "echarts/core";
-import { BarChart, LineChart, PieChart } from "echarts/charts";
+import { BarChart, LineChart, PieChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import { useTheme } from "../../../styles/theme";
 import { palette, type Option, type Palette } from "./options";
 
-ec.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer]);
+ec.use([BarChart, LineChart, PieChart, ScatterChart, TreemapChart, GridComponent, TooltipComponent, SVGRenderer]);
 
 type ChartProps = { option: (colours: Palette) => Option; label: string; height?: number };
 
