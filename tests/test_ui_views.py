@@ -11,18 +11,28 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
 from phase_b.admin import delete_tenant as dt
+from phase_b.api import serve
 from phase_b.contracts.ir import Compare, Filter, TimeRange
 from phase_b.contracts.plan import ClarifyOption, CombineRequest
+from phase_b.contracts.run import VisualData
 from phase_b.contracts.ui import BlockResult, ExtrasReply, ValuesReply, ViewCreate, ViewCreated, ViewRun
 from phase_b.engine.cube import engine as cube_engine
+from phase_b.db import connect
+from phase_b.db.conversations import DbConversationStore
+from phase_b.engine.base import EngineResult
 from phase_b.engine.cube.live_lookup import live_for
 from phase_b.flow import b7_validate
+from phase_b.flow.access import ModelAccess
 from phase_b.flow.real_steps import real_steps
+from phase_b.flow.s4_session import SessionStoreImpl
+from phase_b.flow.saved_views import ordered
+from phase_b.index import distinct
 from tests import ui_common as ui
 from tests.conftest import FIXTURES, admin_conn_to
 from tests.fixtures import helpers as h
@@ -97,16 +107,23 @@ class NoAI:
 class Views:
     """One turn of user_1, then the four routes with no AI, at any "today"."""
 
-    def __init__(self, world, cube, keys, *sqs, role=None):
+    def __init__(self, world, cube, keys, *sqs, role=None, real=False):
         self.world, self.cube, self.keys = world, cube, keys
-        store = MemoryStore()
+        connect_ = lambda: connect.connect_app(cube.pb_db)      # noqa: E731
+        access = ModelAccess() if real else MemoryAccess()
+        hooks = {"conversations": DbConversationStore(connect_, access) if real else MemoryStore(), "access": access}
         deps = ui.make_deps(world, cube.pb_db, keys.pub, ui.plan_script(*(sqs or [plan(world)])), engine=cube.eng,
-                            conversations=store, access=MemoryAccess())
+                            **hooks)
+        if real:
+            deps = replace(deps, session=SessionStoreImpl(connect_, now=lambda: ui.NOW))
+        self.session_id = str(uuid4()) if real else None
         steps = real_steps(engine=cube.eng, llm=deps.llm, store_connect=deps.store_connect)
         self.freshness = steps["freshness_for"]
         self.deps = replace(deps, shape=steps["shape"], card_visuals=steps["card_visuals"],
-                            freshness_for=self.freshness, live_for=live_for(cube.eng))
-        self.turn = ui.ask(self.deps, ui.token(world, keys, role))
+                            freshness_for=self.freshness, live_for=live_for(cube.eng),
+                            distinct_for=lambda ctx, gctx: distinct.distinct_for(cube.eng._gateway, ctx.manifest)(
+                                ctx, gctx))
+        self.turn = ui.ask(self.deps, ui.token(world, keys, role), session_id=self.session_id)
         self.no_ai = NoAI()
 
     def client(self, today=ui.NOW, **change):
@@ -362,7 +379,8 @@ def publish_without_tier(cube, world):
     h.views(doc)[0]["dimensions"].remove(TIER)
     fields = h.dataset(doc, "segments_a")["fields"]
     fields[:] = [f for f in fields if f["name"] != "tier"]
-    w4.publish_doc(fx, cube.pb_db, doc, tenant=world.tenant, index=True)
+    new = w4.publish_doc(fx, cube.pb_db, doc, tenant=world.tenant, index=True)
+    w4.release_version(cube.pb_db, world.tenant, world.version, new.version)       # B1 serves gated versions only
 
 
 def test_a_removed_name_gives_unavailable(cube, fixture_alpha, keys):
@@ -466,6 +484,70 @@ def test_a_failed_block_does_not_stop_another(world, cube, keys):
     assert v.run(view_id).status == "ok"
 
 
+class Wrapped:
+    """The real engine, with one change in what a run does."""
+
+    def __init__(self, engine, run):
+        self.dialect, self._models, self.register = engine.dialect, engine._models, engine.register
+        self.run = run
+
+
+def test_the_code_of_a_refused_statement_is_traced_and_not_sent(world, cube, keys):
+    """Decision 5: a failed warehouse query is 200 with status `error`; the code goes to the trace only."""
+    v = views(world, cube, keys)
+    view_id = v.pin("kpi_cards")
+
+    async def run(ir, *a, **kw):
+        return EngineResult([], [*ir.measures], "error", "load_window", "SELECT 1", [])
+
+    res = v.post(f"/views/{view_id}/run", {}, engine=Wrapped(cube.eng, run))
+    assert res.status_code == 200 and res.json()["status"] == "error", refused(res)
+    assert "load_window" not in res.text
+    assert "load_window" in [e[5].get("error_code") for e in v.deps.trace.events]
+
+
+def test_a_pinned_visual_is_never_that_of_another_plan(world, cube, keys):
+    """SAV-14: two plans that differ only by a filter. When the run of the pinned one fails, the block is `error`,
+    never the chart or the table of the other plan."""
+    two = ui.sq(1, plans=[world.ir(time=RELATIVE_30, dimensions=[REGION],
+                                   filters=[Filter(member=TIER, op="eq", values=[tier])])
+                          for tier in ("tier_1", "tier_2")])
+    v = views(world, cube, keys, two)
+    assert len(v.turn.answers[0].charts) == 2, v.turn.answers[0].charts
+    view_id = v.pin("charts", 1)
+    assert pairs(v.run(view_id).chart) == close(grouped(world, LAST_30, where="s.tier = 'tier_2'"))
+
+    async def run(ir, *a, **kw):
+        if any("tier_2" in f.values for f in ir.filters):
+            raise RuntimeError("warehouse down")
+        return await cube.eng.run(ir, *a, **kw)
+
+    block = v.run(view_id, engine=Wrapped(cube.eng, run))
+    assert block.status == "error" and block.chart is None and block.table is None, block
+
+
+def test_a_sort_moves_the_texts_with_their_rows():
+    """SAV-10, UI-1: `text`, `tone` and `share_text` belong to a row; a value that is no number stays last."""
+    data = VisualData(columns=["d", "m"], rows=[["a", 1], ["b", "hidden"], ["c", 3]],
+                      text=[["a", "1"], ["b", "h"], ["c", "3"]], tone=[[None, "worse"], [None, None], [None, "better"]],
+                      share_text=["25%", None, "75%"])
+    out = ordered(data, "m", "desc")
+    assert out.rows == [["c", 3], ["a", 1], ["b", "hidden"]]
+    assert out.text == [["c", "3"], ["a", "1"], ["b", "h"]]
+    assert out.tone == [[None, "better"], [None, "worse"], [None, None]]
+    assert out.share_text == ["75%", "25%", None]
+
+
+def test_the_served_app_has_a_value_source_without_more_wiring(world, cube, keys):
+    """SAV-9: `build_app(engine=, llm=)` alone: a filter of a run is checked with the engine's gateway."""
+    wired = serve.build_turn_deps(dbname=cube.pb_db, public_key=keys.pub, engine=cube.eng, llm=object(),
+                                  embed_fn=lambda texts: [])
+    v = views(world, cube, keys)
+    v.deps = replace(v.deps, distinct_for=wired.distinct_for)
+    res = v.get("/values", area="view_a", dimension=REGION)
+    assert res.status_code == 200 and res.json()["values"], refused(res)
+
+
 # ================================================================ period, filter, sort (SAV-9, 10, 13, 15, 16)
 @pytest.mark.parametrize("time_range", [RELATIVE_30, JANUARY], ids=["relative", "fixed_dates"])
 def test_period_days_means_the_last_complete_days(world, cube, keys, time_range):
@@ -500,7 +582,7 @@ def test_period_days_leaves_two_named_periods(world, cube, keys):
     v = views(world, cube, keys, plan(world, time=None, compare=compare))
     current, previous = two_sides(v, {"period_days": 7})
     assert current == close(total(world, JAN)) and previous == close(total(world, ("2024-01-01", "2024-02-01")))
-    assert v.run(v.pin("kpi_cards"), {"period_days": 7}).filters_not_used, "SAV-9: the period is named"
+    assert v.run(v.pin("kpi_cards"), {"period_days": 7}).filters_not_used == ["Period"]
 
 
 def test_period_days_uses_the_new_days_for_both_groups(world, cube, keys):
@@ -514,13 +596,12 @@ def test_period_days_uses_the_new_days_for_both_groups(world, cube, keys):
 
 
 def test_a_filter_on_a_hidden_dimension_does_not_reveal_it(world, cube, keys):
-    """SAV-16, UI-9. Assumption: the reply (refused or reported) never holds the label of a dimension that this user
-    may not see."""
+    """SAV-16, UI-9: a dimension that this user may not see is refused like one that does not exist."""
     v = views(world, cube, keys)
     view_id = v.pin("kpi_cards")
     assert v.run(view_id, role=LIMITED).status == "ok"
     res = v.post(f"/views/{view_id}/run", {"filters": [{"dimension": TIER, "value": "tier_1"}]}, role=LIMITED)
-    assert res.status_code in (200, 422), refused(res)
+    assert refused(res) == (422, {"detail": "invalid_request"})
     assert GRADE.lower() not in res.text.lower()
 
 
@@ -543,7 +624,7 @@ def test_a_filter_that_cannot_be_applied_is_reported(world, cube, keys):
     assert left == close(total(world, LAST_30, where="e.region_code = 'code_1'"))
     assert right == close(total(world, LAST_30, where="e.region_code = 'code_2'"))
     block = v.run(v.pin("kpi_cards"), {"filters": [{"dimension": REGION, "value": "code_3"}]})
-    assert block.status == "ok" and block.filters_not_used in (["Alpha Area"], [REGION]), block.filters_not_used
+    assert block.status == "ok" and block.filters_not_used == ["Alpha Area"], block.filters_not_used
 
 
 def test_a_forbidden_value_is_answered_as_an_unknown_one(world, cube, keys):
@@ -593,7 +674,7 @@ def test_a_sort_of_a_cut_list_sorts_all_rows(world, cube, keys, monkeypatch):
     smallest = ref(world.dsn, "SELECT region_code, SUM(amount_a) FROM wh_a.events_a WHERE date_a >= %s "
                               "AND date_a < %s GROUP BY 1 ORDER BY 2 LIMIT 2", LAST_30)
     visual = block.table or block.chart
-    assert block.truncated is True and len(visual.data.rows) == 2
+    assert block.truncated is True and len(visual.data.rows) == 2 == block.row_count
     assert sorted(numbers(visual)) == close(sorted(float(x) for _, x in smallest))
 
 
@@ -688,6 +769,34 @@ def test_a_kind_without_its_setting_does_not_exist(cube, fixture_alpha, keys):
         assert refused(v.post(f"/views/std:view_a:{kind}/run", {})) == NOT_FOUND, kind
 
 
+def test_a_standard_view_of_a_hidden_member_gives_no_name(world, cube, keys):
+    """SAV-4, SAV-11: POST /views of a kind whose setting this user may not see is like a kind that is not there."""
+    v = views(world, cube, keys)
+    res = v.post("/views", {"standard": "split", "area": "view_a"}, role=LIMITED)
+    assert refused(res) == NOT_FOUND, "no title with the name of the hidden dimension"
+    assert v.run("std:view_a:split", role=LIMITED).status == "no_access"
+
+
+def test_a_filtered_view_twice_sends_no_second_query(cube, fixture_alpha, keys):
+    """SAV-7, HOM-9: also the check of the filter value comes from the cache on the second run."""
+    world = publish(cube, fixture_alpha, paged)
+    v = views(world, cube, keys)
+    view_id = v.pin("kpi_cards")
+
+    def sent() -> int:
+        with admin_conn_to(cube.pb_db) as conn:
+            return conn.execute("SELECT count(*) FROM phase_b.gateway_audit WHERE tenant_id = %s "
+                                "AND (sql LIKE %s OR sql LIKE %s)",
+                                (world.tenant, "%DISTINCT%region_code%", "%amount_a%")).fetchone()[0]
+
+    body = {"period_days": 7, "filters": [{"dimension": REGION, "value": "code_2"}]}
+    before = sent()
+    v.run(view_id, body)
+    first = sent()
+    v.run(view_id, body)
+    assert first - before == 2 and sent() == first, (before, first, sent())
+
+
 # ================================================================ extra blocks (SAV-12)
 def extras(v: Views, card="sq_1") -> list:
     res = v.get(f"/turns/{v.turn.turn_id}/cards/{card}/extras")
@@ -742,6 +851,156 @@ def test_values_are_those_that_the_user_may_see(world, cube, keys):
     assert listed(GRANTS) == ["code_1", "code_2"]
     other = v.get("/values", area="view_a", dimension="segments_a.seg_name")
     assert refused(other) == (422, {"detail": "invalid_request"})
+
+
+# ================================================================ decisions of the lead (24 Dec)
+def three_kpis(doc):
+    paged(doc)
+    h.views(doc)[0]["ext"]["default_kpis"] = [A, B, "events_a.ratio_a"]
+
+
+def test_ranking_detail_of_one_value(cube, fixture_alpha, keys):
+    """SAV-11, HOM-6: `ranking_detail` takes the chosen value as a filter on the ranking dimension: current, change,
+    trend, share of the total, and the other default KPIs of that value."""
+    world = publish(cube, fixture_alpha, three_kpis)
+    v = views(world, cube, keys)
+    view_id = "std:view_a:ranking_detail"
+    block = v.run(view_id, {"filters": [{"dimension": REGION, "value": "code_1"}]})
+    one = "e.region_code = 'code_1'"
+    now, before = total(world, LAST_30, where=one), total(world, PREVIOUS_30, where=one)
+    assert block.status == "ok" and numbers(block.kpi)[0] == close(now)
+    assert block.change.tone == ("better" if now > before else "worse")
+    assert sum(numbers(block.trend)) == close(now)
+    assert block.share.value == pytest.approx(now / total(world, LAST_30), abs=1e-6)
+    ratio = "SUM(e.amount_a) / NULLIF(SUM(e.qty_a), 0)"
+    assert [x.label for x in block.others] == ["Alpha Quantity", "Ratio a"]
+    assert [x.value.value for x in block.others] == close([total(world, LAST_30, SUM_B, one),
+                                                           total(world, LAST_30, ratio, one)])
+    assert all(x.change is not None for x in block.others)
+    assert refused(v.post(f"/views/{view_id}/run", {})) == (422, {"detail": "invalid_request"})
+
+
+def test_the_all_kpis_block_of_several_measures(cube, fixture_alpha, keys):
+    """SAV-11: one row for each default KPI, in their order."""
+    world = publish(cube, fixture_alpha, three_kpis)
+    v = views(world, cube, keys)
+    rows = v.run("std:view_a:kpis").table.data.rows
+    assert [r[0] for r in rows] == ["Alpha Amount", "Alpha Quantity", "Ratio a"]
+    assert [r[2] for r in rows][:2] == close([total(world, LAST_30), total(world, LAST_30, SUM_B)])
+    assert [r[1] for r in rows][:2] == close([total(world, PREVIOUS_30), total(world, PREVIOUS_30, SUM_B)])
+
+
+def test_focus_waits_for_step_17(world, cube, keys):
+    """SAV-11: `focus` is not built yet."""
+    v = views(world, cube, keys)
+    assert refused(v.post("/views/std:view_a:focus/run", {})) == NOT_FOUND
+
+
+def test_a_period_on_fixed_dates_is_no_longer_fixed(world, cube, keys):
+    """Decision 14: `period_days` replaced the fixed dates, so this result has `fixed_period: false`."""
+    v = views(world, cube, keys, plan(world, time=JANUARY))
+    view_id = v.pin("kpi_cards")
+    assert v.run(view_id).fixed_period is True
+    assert v.run(view_id, {"period_days": 7}).fixed_period is False
+
+
+def test_plans_with_different_periods_keep_them(world, cube, keys):
+    """SAV-15: not applied to a card whose plans have different periods."""
+    card = ui.sq(1, plans=[world.ir(time=JANUARY, dimensions=[REGION]),
+                           world.ir(time=RELATIVE_30, dimensions=[REGION], measures=[B])])
+    v = views(world, cube, keys, card)
+    first, second = v.pin("charts", 0), v.pin("charts", 1)
+    one, two = v.run(first, {"period_days": 7}), v.run(second, {"period_days": 7})
+    assert pairs(one.chart) == close(grouped(world, JAN))
+    assert pairs(two.chart) == close(grouped(world, LAST_30, expr=SUM_B))
+    assert one.filters_not_used == ["Period"] == two.filters_not_used
+
+
+def two_areas(doc):
+    """A second area that has no tier."""
+    paged(doc)
+    first = h.views(doc)[0]
+    h.views(doc).append({"name": "view_s", "datasets": ["events_a"], "measures": [A], "dimensions": [REGION],
+                         "time_dimensions": list(first["time_dimensions"]),
+                         "ext": {"default_time_dim": "events_a.date_a"}})
+
+
+def test_a_dimension_that_is_not_in_the_area_is_reported(cube, fixture_alpha, keys):
+    """SAV-16: the user may see the dimension, but the area of the card has none: left out and named."""
+    world = publish(cube, fixture_alpha, two_areas)
+    v = views(world, cube, keys, ui.sq(1, plans=[world.ir(view="view_s", time=RELATIVE_30)]))
+    block = v.run(v.pin("kpi_cards"), {"filters": [{"dimension": TIER, "value": "tier_1"}]})
+    assert block.status == "ok" and block.filters_not_used == [GRADE]
+    assert numbers(block.kpi)[0] == close(total(world, LAST_30))
+
+
+def without_region(code):
+    def mutate(doc):
+        paged(doc)
+        h.views(doc)[0]["ext"]["default_filters"] = [
+            {"filter": {"member": REGION, "op": "neq", "values": [code]}, "overridable": True}]
+    return mutate
+
+
+def test_defaults_are_applied_again(cube, fixture_alpha, keys):
+    """SAV-5: the view holds no default of the day of the turn; a run takes the defaults of today's model."""
+    world = publish(cube, fixture_alpha, without_region("code_5"))
+    v = views(world, cube, keys)
+    view_id = v.pin("kpi_cards")
+    keep = "(e.region_code <> '{}' OR e.region_code IS NULL)"
+    assert numbers(v.run(view_id).kpi)[0] == close(total(world, LAST_30, where=keep.format("code_5")))
+    fx = SimpleNamespace(name="alpha", dsn=world.dsn, model=FIXTURES / "alpha" / "model.yaml")
+    doc = w4.doc_of(fx)
+    without_region("code_4")(doc)
+    new = w4.publish_doc(fx, cube.pb_db, doc, tenant=world.tenant, index=True)
+    w4.release_version(cube.pb_db, world.tenant, world.version, new.version)
+    assert numbers(v.run(view_id).kpi)[0] == close(total(world, LAST_30, where=keep.format("code_4")))
+
+
+def test_a_view_from_a_follow_up_has_fixed_dates(world, cube, keys):
+    """SAV-5, CNV-13: a follow-up keeps the exact dates of the earlier answer."""
+    v = views(world, cube, keys, real=True)
+    edit = {"op": "replace_filter", "filter": {"member": REGION, "op": "eq", "values": ["code_1"]}}
+    reply = {"tool_calls": [], "output": {"sub_questions": [], "overflow_clauses": [],
+                                          "follow_up": {"edits": [edit]}}}
+    v.turn = ui.ask(ui.with_llm(v.deps, reply), ui.token(world, keys), "and for code_1", session_id=v.session_id)
+    assert v.turn.answers[0].status == "ok", v.turn.answers[0]
+    res = v.post("/views", v.body("kpi_cards", card=v.turn.answers[0].sub_question_id))
+    assert res.status_code == 201 and res.json()["fixed_period"] is True, refused(res)
+    block = v.run(res.json()["view_id"], today=LATER)
+    assert numbers(block.kpi)[0] == close(total(world, LAST_30, where="e.region_code = 'code_1'"))
+
+
+def test_a_chart_kind_must_be_one_of_the_visual(world, cube, keys):
+    """6.1 API: the kind of the chart, or one of its alternatives; anything else is 422."""
+    v = views(world, cube, keys, by_region(world))
+    kind = v.turn.answers[0].charts[0].kind
+    assert v.run(v.pin(chart_kind=kind)).chart.kind == kind
+    assert refused(v.post("/views", v.body(chart_kind="scatter"))) == (422, {"detail": "invalid_request"})
+    assert refused(v.post("/views", v.body(index=9))) == (422, {"detail": "invalid_request"})
+
+
+def test_a_stored_view_after_a_lost_column(world, cube, keys):
+    """CNV-9, SAV-4, real store and real access: the old turn is hidden (nothing can be made from it), and the view
+    that was stored before gives `no_access`."""
+    v = views(world, cube, keys, plan(world, dimensions=[TIER]), real=True)
+    view_id = v.pin()
+    assert v.run(view_id).status == "ok"
+    extras_path = f"/turns/{v.turn.turn_id}/cards/sq_1/extras"
+    block_id = v.get(extras_path).json()["blocks"][0]["view_id"]
+    assert refused(v.post("/views", v.body(), role=LIMITED)) == NOT_FOUND
+    assert refused(v.get(extras_path, role=LIMITED)) == NOT_FOUND
+    assert refused(v.post(f"/views/{block_id}/run", {}, role=LIMITED)) == NOT_FOUND
+    assert v.run(view_id, role=LIMITED).status == "no_access"
+
+
+def test_a_stored_view_after_lost_rows(world, cube, keys):
+    """CNV-9, SAV-4: with new row rules the old turn is hidden; the stored view runs with today's rows."""
+    v = views(world, cube, keys, by_region(world), real=True)
+    view_id = v.pin()
+    assert refused(v.post("/views", v.body(), role=GRANTS)) == NOT_FOUND
+    expected = grouped(world, LAST_30)
+    assert pairs(v.run(view_id, role=GRANTS).chart) == close({k: expected[k] for k in ("code_1", "code_2")})
 
 
 # ================================================================ storage (UI-12, UI-13)

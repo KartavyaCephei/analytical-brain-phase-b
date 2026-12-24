@@ -23,7 +23,8 @@ TENANT_TABLES = [
     "s2_routes", "turn_statements", "verdicts", "turn_ratings", "replay_runs", "publish_log", "member_name_vectors",
     "confirmed_numbers", "confirmed_runs", "data_problems",
     "events",                                               # step 9: dated events (migration 012)
-    "conversations", "conversation_turns"]                  # step 14 (migration 013)
+    "conversations", "conversation_turns",                  # step 14 (migration 013)
+    "saved_views"]                                          # step 15 (migration 015)
 # NOT NULL columns without a default, per table (besides tenant_id)
 EXTRA = {
     "model_versions": "version", "member_cards": "model_version, member_id",
@@ -40,7 +41,8 @@ EXTRA = {
     "data_problems": "target, kind, severity, text, state, repaired, source, as_of",
     "events": "position, event",
     "conversations": "user_id, conversation_id, title, turn_count, last_at, last_summary",
-    "conversation_turns": "user_id, turn_id, conversation_id, seq, question, created_at, response, plans, access"}
+    "conversation_turns": "user_id, turn_id, conversation_id, seq, question, created_at, response, plans, access",
+    "saved_views": "user_id, view_id, title, area, kind, visual, plan, question_part, model_version"}
 VALUES = {
     "version": "1", "model_version": "1", "member_id": "'m'", "dimension_id": "'d'",
     "value": "'v'", "question_id": "'q'", "turn_id": "'t1'", "payload": "'{}'::jsonb",
@@ -55,7 +57,9 @@ VALUES = {
     "position": "0", "event": "'{}'::jsonb",
     "conversation_id": "'c'", "title": "'x'", "turn_count": "1", "last_at": "now()", "last_summary": "'{}'::jsonb",
     "seq": "1", "question": "'x'", "created_at": "now()", "response": "'{}'::jsonb", "plans": "'{}'::jsonb",
-    "access": "'{}'::jsonb"}
+    "access": "'{}'::jsonb",
+    "view_id": "'v'", "area": "'a'", "kind": "'charts'", "visual": "'{}'::jsonb", "plan": "'{}'::jsonb",
+    "question_part": "''"}
 CKPT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
 
 
