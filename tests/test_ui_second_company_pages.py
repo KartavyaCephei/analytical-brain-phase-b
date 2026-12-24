@@ -6,13 +6,11 @@ tests/test_ui_second_company.py, never the engine's output.
 The clock is 2025-04-30 22:30 UTC, which is 2025-05-01 00:30 in Berlin. So "today" is 1 May only in the client's zone:
     last 30 complete days 2025-04-01..04-30, the 30 before 2025-03-02..03-31, last 7 days 2025-04-24..04-30.
 
-The model is model_pages.yaml with four changes made here, in memory (the file is not changed):
+The model is model_pages.yaml with three changes made here, in memory:
   - `unit: EUR` on the two measures of the area arrears (the file has none, and a number shows its currency only from
     the unit of its measure);
   - a label for the area arrears (the file has none);
-  - arrears is the default area, so that GET /me and GET /home open it;
-  - the area bank_locations is called "locations". In the file it has the name of its table, the loader accepts that
-    and then the engine can compile no query of this client at all. One test below keeps the name and shows this."""
+  - arrears is the default area, so that GET /me and GET /home open it."""
 from __future__ import annotations
 
 import json
@@ -37,6 +35,7 @@ from phase_b.flow.b14_answer import AnswerBuilder
 from phase_b.flow.real_steps import real_steps
 from phase_b.flow.s4_session import SessionStoreImpl
 from phase_b.index import distinct
+from phase_b.s1.errors import LoaderRefusal
 from tests import ui_common as ui
 from tests.conftest import admin_conn_to
 from tests.fixtures import helpers as h
@@ -78,13 +77,7 @@ def _area(doc, name: str) -> dict:
 
 
 def bank_pages(doc):
-    """The four changes of the module docstring."""
-    pages_only(doc)
-    _area(doc, "bank_locations")["name"] = "locations"
-
-
-def pages_only(doc):
-    """The additions for the pages; the area keeps the name of its table."""
+    """The changes of the module docstring."""
     for name in ("daily_overdue_total", "daily_overdue_avg"):
         h.ext_data(h.metric(doc, "bank_daily_overdue", name))["unit"] = "EUR"
     _area(doc, AREA)["ext"]["label"] = AREA_LABEL
@@ -234,13 +227,16 @@ def test_the_hand_sql_agrees_with_the_expected_numbers(cube):
     assert (before["Seeland"], now["Seeland"], before["Bergland"], now["Bergland"]) == (12000, 21000, 21000, 10500)
 
 
-# ================================================================ the area names of the shipped model
-def test_an_area_named_like_a_table_does_not_stop_the_pages(cube, keys):
-    """The model loads and is published, so its pages must answer. Today the engine refuses the whole model:
-    "Found conflicting cube and view name 'bank_locations'"."""
-    v = Bank(publish(cube, pages_only), cube, keys)
-    block = v.ok("POST", f"/views/std:{AREA}:main/run", {})
-    assert block["status"] == "ok", block
+# ================================================================ the area names
+def test_an_area_named_like_a_table_is_refused_at_load(cube):
+    """With such a name the engine could compile no query of the client, so the model is not published."""
+    def clash(doc):
+        bank_pages(doc)
+        _area(doc, "locations")["name"] = "bank_locations"
+
+    with pytest.raises(LoaderRefusal) as refused:
+        publish(cube, clash)
+    assert (refused.value.code, refused.value.detail) == ("area_named_like_dataset", {"view": "bank_locations"})
 
 
 # ================================================================ 1. /me

@@ -322,7 +322,7 @@ nonportable_extensions:
           ranking_dimension: bank_daily_overdue.region
           split_dimension: bank_daily_overdue.state
           filter_dimension: bank_daily_overdue.city
-    - name: bank_locations
+    - name: locations
       datasets: [bank_locations]
       measures: [bank_locations.overdue_amount_total]
       dimensions: [bank_locations.region, bank_locations.state, bank_locations.city]

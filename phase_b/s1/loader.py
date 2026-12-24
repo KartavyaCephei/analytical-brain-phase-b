@@ -384,6 +384,8 @@ def _refuse_inconsistent(m: _Model) -> None:
                     raise _not_found(relationship=rel["name"], dataset=rel[side], column=c)
     view_names = {v.name for v in m.views}
     for v in m.views:
+        if v.name in m.ds:           # the engine has one name space for both: no query of the model would compile
+            raise _refuse("area_named_like_dataset", view=v.name)
         for ds in v.datasets:
             if ds not in m.ds:
                 raise _not_found(view=v.name, dataset=ds)
