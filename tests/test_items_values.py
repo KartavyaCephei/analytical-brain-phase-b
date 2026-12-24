@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from phase_b import config
-from phase_b.contracts.beside import ConfirmedNumber, Event, Place
+from phase_b.contracts.beside import ConfirmedNumber, DataProblem, Event, Place
 from phase_b.contracts.ir import Compare, Filter, IRv1, RuleUse, TimeRange
 from phase_b.contracts.plan import CrossFactCombine
 from phase_b.db import connect
@@ -27,12 +27,13 @@ from phase_b.engine.cube.live_lookup import CubeLiveLookup
 from phase_b.engine.crossview import run_crossview
 from phase_b.engine.cube.process import CubeProcess
 from phase_b.engine.hidden import Fewer
-from phase_b.flow import b6_resolve
+from phase_b.flow import b6_resolve, problems, routes
 from phase_b.gateway.guard import add_row_limit, check
 from phase_b.index import policy, s2, s3
 from phase_b.index.distinct import GatewayDistinctSource
 from phase_b.index.s2 import StubLiveLookup
-from phase_b.offline import confirmed
+from phase_b.llm.fake_adapter import RecordedLLM
+from phase_b.offline import confirmed, data_problems
 from phase_b.offline.engine_runner import EngineRunner
 from phase_b.s1 import beside, item_checks, loader
 from phase_b.s1.errors import LoaderRefusal
@@ -43,6 +44,7 @@ from tests.fixtures import world4a as w4
 from tests.fixtures.companies import load_company, warehouse
 from tests.fixtures.fake_embed import fake_embed
 from tests.step3b_common import admin_dsn_of, ctx, engine_for, gateway, new_tenant, ref, user
+from tests.test_items_honest import NEUTRAL
 from tests.test_step4c_turn_e2e import Harness, sq
 
 pytest_plugins = ("tests.test_step4c_turn_e2e",)          # keys, _auth_env
@@ -1047,3 +1049,180 @@ def test_a_glossary_word_does_not_change_the_word_of_a_value(termed, app_conn, t
     assert [(i.status, i.value) for i in _resolve(app_conn, termed, term).items] == [("ok", "Cancelled")]
     assert look(app_conn, termed, term, "status_D") == look(app_conn, termed, "xyz", "status_D") == []
     assert scan(app_conn, termed, f"orders with status {term}", "status_D") == []
+
+
+# ================================================================ VAL-13: more operators of a confirmed number
+@pytest.mark.parametrize("op, values, value", [
+    ("neq", ["CANC"], 4), ("not_in", ["C"], 4), ("in", ["d", "P"], 2), ("in", ["Delivered", "P"], 2),
+], ids=["neq_code", "not_in_code", "in_codes", "in_words"])
+def test_a_confirmed_number_of_a_file_with_codes(indexed, turn_world, admin_conn, pb_db, op, values, value):
+    """VAL-13, VAL-12: March 1 to 8 holds the eight rows of the spec."""
+    text = (f"- {{measure: {ORDERS}, start: 2025-03-01, end: 2025-04-01, filters: [{{member: {STATUS}, op: {op}, "
+            f"values: [{', '.join(values)}]}}], value: {value}, tolerance_pct: 0, data_cutoff: 2025-03-31, "
+            f"source: synthetic, confirmed_by: synthetic}}")
+    number, = confirmed.read_records(text)
+    number_id = confirmed.store(admin_conn, indexed.tenant, number)
+    try:
+        runner = EngineRunner(turn_world.eng, lambda: connect.connect_app(pb_db))
+        results = confirmed.check(admin_conn, indexed.tenant, indexed.version, runner).results
+        assert [(r.status, r.code, r.found) for r in results] == [("ok", None, value)]
+    finally:
+        confirmed.retire(admin_conn, indexed.tenant, number_id)
+
+
+# ================================================================ data problems on a column with value meanings
+def a_problem(text: str, target: str = STATUS) -> DataProblem:
+    return DataProblem(target=target, kind="synthetic", severity="critical", text=text, state="open",
+                       repaired=False, source="synthetic", as_of=date(2025, 4, 1))
+
+
+def status_blocked(doc: dict) -> dict:
+    h.tenant(doc)["roles"].append({"name": "no_status", "access_scope": "all_rows", "allowed_views": [VIEW],
+                                   "column_blocks": [STATUS]})
+    return doc
+
+
+def problem_lines(records, ir: IRv1, role: str = "store_owner") -> list[str]:
+    whole = SimpleNamespace(compare=None, time=SimpleNamespace(start=None, end=None))
+    found = problems.for_card(status_blocked(main_doc()), user("t", role), records, [ir], [whole])
+    return [p.text for p in found]
+
+
+@pytest.mark.parametrize("value", ["Cancelled", "CANC"], ids=["word", "stored_code"])
+def test_a_problem_of_the_column_is_found_with_the_word_and_the_code(value):
+    """HON-11, HON-21, VAL-12."""
+    got = problem_lines([a_problem("Status Cancelled is doubled")], plan(on_status("eq", value)))
+    assert got == ["Known problem (critical): Status Cancelled is doubled."]
+
+
+@pytest.mark.parametrize("role, text", [
+    ("status_D", "CANC rows are doubled"), ("no_status", "CANC rows are doubled"),
+    ("no_status", "Rows of canc are doubled"), ("no_status", "Cancelled rows are doubled"),
+], ids=["row_right", "blocked_code", "blocked_code_lower_case", "blocked_word"])
+def test_a_problem_never_names_a_value_that_the_user_may_not_see(role, text):
+    """VAL-23, HON-22: the problem is on the whole table, so the target is visible."""
+    assert problem_lines([a_problem(text, TABLE)], plan(), role) == [NEUTRAL]
+
+
+def test_a_problem_without_a_value_is_shown_to_a_user_with_a_blocked_column():
+    """The nearest allowed case."""
+    assert problem_lines([a_problem("Some orders are doubled", TABLE)], plan(), "no_status") == \
+        ["Known problem (critical): Some orders are doubled."]
+
+
+def test_a_turn_with_a_code_shows_the_problem_and_the_word(ask, indexed, pb_db):
+    """VAL-14, HON-21: the user typed the code; apart from that echo the card holds the word only."""
+    conn = connect.connect_app(pb_db)
+    try:
+        data_problems.replace(conn, indexed.tenant, [a_problem("Status Cancelled is doubled")])
+        _, card = ask(plan(on_status("eq", "CANC")), "how many orders with status CANC")
+    finally:
+        data_problems.replace(conn, indexed.tenant, [])
+        conn.close()
+    assert [p.text for p in card.data_problems] == ["Known problem (critical): Status Cancelled is doubled."]
+    shown_ = card.model_dump(mode="json")
+    shown_.pop("question_span", None)
+    assert "Cancelled" in str(shown_)
+    assert not re.search(r"\bCANC\b", str(shown_)), shown_
+
+
+# ================================================================ the glossary and the right on a value
+def glossary_doc(linked: list[str]) -> dict:
+    doc = status_blocked(main_doc())
+    h.ext_data(doc)["glossary"] = [{"term": "Cancelled", "meaning": "An order that was stopped.",
+                                    "other_words": ["CANC", "stopped"], "linked": linked}]
+    return doc
+
+
+def explained(doc: dict, role: str, word: str) -> tuple:
+    card = routes.explain(SimpleNamespace(manifest=doc, user=user("t", role)), [f"term:{word}"])
+    return card.status, card.not_covered_reason, card.narrative
+
+
+def glossary_words(doc: dict, role: str) -> list[str]:
+    return [w for t in policy.get_model(doc).visible_terms(user("t", role)) for w in (t.term, *t.other_words)]
+
+
+FULL = "Cancelled (also: CANC, stopped): An order that was stopped."
+
+
+@pytest.mark.parametrize("word", ["Cancelled", "CANC"])
+def test_the_glossary_gives_the_word_and_the_code_alike(word):
+    """SRP-33."""
+    assert explained(glossary_doc([STATUS]), "store_owner", word) == ("ok", None, FULL)
+
+
+@pytest.mark.parametrize("role, linked", [
+    ("status_D", [STATUS]), ("no_status", [STATUS]), ("status_D", [ORDERS, STATUS]), ("no_status", [ORDERS, STATUS]),
+])
+def test_the_glossary_hides_the_word_and_the_code_without_the_right(role, linked):
+    """VAL-23, SRP-34."""
+    doc = glossary_doc(linked)
+    unknown = explained(doc, role, "xyz")
+    assert unknown[0] == "not_covered"
+    assert explained(doc, role, "Cancelled") == unknown
+    assert explained(doc, role, "CANC") == unknown
+    assert not {"Cancelled", "CANC"} & set(glossary_words(doc, role))
+
+
+def test_the_glossary_names_only_the_codes_that_the_user_may_see():
+    """VAL-14, VAL-23: the right is the stored code C."""
+    doc = glossary_doc([STATUS])
+    assert glossary_words(doc, "status_C") == ["Cancelled", "stopped"]
+    assert explained(doc, "status_C", "Cancelled") == \
+        ("ok", None, "Cancelled (also: stopped): An order that was stopped.")
+    assert explained(doc, "status_C", "CANC") == explained(doc, "status_C", "xyz")
+    assert glossary_words(doc, "store_owner") == ["Cancelled", "CANC", "stopped"]       # the model is not changed
+
+
+class Prompts(RecordedLLM):
+    """Keeps every prompt of the turns."""
+    seen: list[str] = []
+
+    async def run(self, **kw):
+        Prompts.seen.append(kw["system_prompt"] + "\n" + kw["user_prompt"])
+        return await super().run(**kw)
+
+
+@pytest.fixture(scope="module")
+def glossary_world(dsn, proc, pb_db):
+    pub = w4.publish_doc(SimpleNamespace(dsn=dsn), pb_db, glossary_doc([STATUS]), index=True)
+    engine, runner = engine_for(proc, dsn, pb_db)
+    engine.register(pub.tenant, pub.version, pub.manifest)
+    try:
+        yield SimpleNamespace(name="shop", tenant=pub.tenant, role="store_owner", eng=engine,
+                              w=SimpleNamespace(view=VIEW, measure=ORDERS))
+    finally:
+        runner.close()
+
+
+def test_a_turn_with_a_glossary_tells_nothing_about_a_hidden_value(glossary_world, monkeypatch, pb_db, keys):
+    """VAL-23: the right is D. A glossary links the column; its words are also names of the column for the search."""
+    def one(term: str):
+        Prompts.seen = []
+        harness = Harness(glossary_world, monkeypatch, pb_db, keys)
+        question = f"how many orders with status {term}"
+        card, = harness.run(sq(1, plans=[plan(on_status("eq", term))], span=question), question=question,
+                            role="status_D", llm_cls=Prompts).answers
+        shown_ = [card.status, card.not_covered_reason, card.narrative, card.narrative_notice, card.clarify_question]
+        steps = [(e[2], e[3]) for e in harness.trace.events]
+        prompts = "\n".join(Prompts.seen)
+        return [str(x).replace(term, "<term>") for x in shown_], steps, [c[1] for c in harness.shape.of("sq_1")], prompts
+
+    code, word, unknown = one("CANC"), one("Cancelled"), one("xyz")
+    assert code[:3] == unknown[:3] and word[:3] == unknown[:3]
+    neutral = one("D")[3]                                   # a question that types no hidden value
+    assert neutral and not re.search(r"\b(CANC|Cancelled)\b", neutral)
+
+
+def test_the_glossary_with_a_right_on_another_column():
+    """VAL-23: the right is on the region, so a stored code cannot be checked here: it is left out. The business word
+    stays, as in `s2.word_of`."""
+    doc = glossary_doc([STATUS])
+    h.ext_data(h.field(doc, TABLE, "region"))["field"] = {"row_filterable": True}
+    tenant = h.tenant(doc)
+    tenant["roles"].append({"name": "north", "access_scope": "grants", "allowed_views": [VIEW]})
+    tenant["row_grants"].append({"role": "north", "dataset": {"parts": ["wh_shop", TABLE]}, "column": "region",
+                                 "op": "eq", "value_source": "literal", "values": ["North"]})
+    assert glossary_words(doc, "north") == ["Cancelled", "stopped"]
+    assert explained(doc, "north", "CANC") == explained(doc, "north", "xyz")
