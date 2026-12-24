@@ -12,7 +12,7 @@ from phase_b.contracts.ir import Compare, Filter, IRv1, TimeRange
 from phase_b.contracts.plan import PlannedSubQuestion
 from phase_b.contracts.run import TableSpec, VisualData, VisualSpec
 from phase_b.contracts.ui import BlockOther, BlockResult, Cell, FocusItem, ViewRun
-from phase_b.engine.hidden import Hidden
+from phase_b.engine.hidden import Hidden, Masked
 from phase_b.flow import b6_resolve, naming
 from phase_b.flow import saved_views as sv
 from phase_b.flow.b10_shape import TIME_KEY, baseline_col, derived_key
@@ -346,7 +346,7 @@ BOTH_PERIODS = " Only values with data in both periods are compared."
 
 def _focus(make: _Maker, ran: sv.Ran, need: Setting, days: int) -> dict:
     """HOM-5: the biggest fall and the biggest rise over ALL values of the ranking dimension. No item from a cut list,
-    with a hidden value in the list, or when the empty value changed most."""
+    with a hidden value in the list, or when the empty or a masked value changed most."""
     m, dim = need.measures[0], need.dimension
     sr = _run_of(ran, split=True, compare=True)
     if sr is None or not sr.rows:
@@ -369,8 +369,8 @@ def _focus(make: _Maker, ran: sv.Ran, need: Setting, days: int) -> dict:
             continue
         most = max(c[0] * sign for c in moved)
         first = [c for c in moved if c[0] * sign == most]
-        if any(c[1] is None for c in first):          # nobody can ask about it, and the next one is not the biggest
-            continue
+        if any(c[1] is None or isinstance(c[1], Masked) for c in first):   # nobody can ask about it, and the next
+            continue                                  # one is not the biggest
         diff, value, current, before = min(first, key=lambda c: str(c[1]))
         unit = _unit(sr, m)
         text = f"{name} for {label} {value} {verb} from {make.text(before, m, unit)} to " \

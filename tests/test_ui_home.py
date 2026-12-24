@@ -27,18 +27,24 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 
 from phase_b import config
+from phase_b.contracts.ir import Compare, IRv1
 from phase_b.contracts.ui import BlockResult, ViewCreated
 from phase_b.db import connect, migrate
 from phase_b.engine import crossview
 from phase_b.engine.cube import engine as cube_engine
 from phase_b.engine.cube.live_lookup import live_for
+from phase_b.engine.hidden import Masked
+from phase_b.flow import standard_views
 from phase_b.flow.real_steps import real_steps
 from phase_b.index import distinct
+from phase_b.s1.errors import LoaderRefusal
 from tests import ui_common as ui
 from tests.conftest import admin_conn_to
 from tests.fixtures import gen_alpha, reader
@@ -231,6 +237,20 @@ def ranked_by(column):
              "dimension": {}, "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": {"dimension": {}}}]})
         h.views(doc)[0]["dimensions"].append(f"events_a.{column}")
         h.views(doc)[0]["ext"]["page"]["ranking_dimension"] = f"events_a.{column}"
+    return mutate
+
+
+def ranked_by_masked(masked: bool):
+    """The ranking dimension is a copy of region_code. `masked`: it is a personal column with the mask; else the control."""
+    def mutate(doc):
+        paged(doc)
+        data = {"dimension": {"pii": "mask", "person_key": "region_code"}} if masked else {"dimension": {}}
+        h.dataset(doc, "events_a")["fields"].append(
+            {"name": "market_copy", "expression": {"sql": "region_code"}, "datatype": "String",
+             "display_name": "Market", "dimension": {},
+             "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": data}]})
+        h.views(doc)[0]["dimensions"].append("events_a.market_copy")
+        h.views(doc)[0]["ext"]["page"]["ranking_dimension"] = "events_a.market_copy"
     return mutate
 
 
@@ -572,6 +592,37 @@ def test_focus_never_names_an_empty_value(site, column, expected):
     """HOM-5: nobody can ask about an empty value of the ranking dimension, and the next one is not "the biggest"."""
     found = site(ranked_by(column), column).focus(30)
     assert {kind: codes(item) for kind, item in found.items()} == {k: {v} for k, v in expected.items()}
+
+
+def test_a_masked_column_cannot_be_the_ranking_of_a_page(site):
+    """PAGE-2 to PAGE-5, PRV-4 (spec EF 2.4): a page dimension with personal data is refused at load, so no masked
+    value reaches "In focus" from a published model. Control: the same column without the mask loads and gives items."""
+    open_ = site(ranked_by_masked(False), "market_open").focus(30)
+    assert {kind: codes(item) for kind, item in open_.items()} == {"fall": {"code_6"}, "rise": {"code_7"}}
+    with pytest.raises(LoaderRefusal) as refused_load:
+        site(ranked_by_masked(True), "market_masked")
+    assert refused_load.value.code == "personal_data_not_allowed_here"
+
+
+@pytest.mark.parametrize("masked, expected", [
+    (set(), {"fall": "code_6", "rise": "code_7"}),           # control: no value is masked
+    ({"code_6"}, {"rise": "code_7"}),                        # the masked value fell most: no fall, not the next one
+    ({"code_7"}, {"fall": "code_6"}),                        # the masked value rose most: no rise
+])
+def test_focus_never_names_a_masked_value(monkeypatch, masked, expected):
+    """HOM-5 (lead, builder2-08): a masked value is treated like the empty value, also behind the load check.
+    Rows by hand (30 days, now / before): code_2 879/905 (-26), code_6 15/450 (-435), code_7 250/40 (+210)."""
+    m, dim = "events_a.amount_a", "events_a.market"
+    rows = [{dim: Masked(code) if code in masked else code, m: Decimal(now), f"{m}__baseline": Decimal(before)}
+            for code, now, before in (("code_2", 879, 905), ("code_6", 15, 450), ("code_7", 250, 40))]
+    ir = IRv1(view="view_a", measures=[m], dimensions=[dim], compare=Compare(kind="previous_period"))
+    sr = SimpleNamespace(run=SimpleNamespace(ir=ir, rows_meta=SimpleNamespace(truncated=False)), rows=rows,
+                         columns=[], unit=None)
+    make = SimpleNamespace(info=None, text=lambda v, *_: str(v), tone=lambda *_: "neutral")
+    monkeypatch.setattr(standard_views.naming, "display_name", lambda _info, member: member)
+    found = standard_views._focus(make, SimpleNamespace(shaped={"q": sr}), standard_views.Setting([m], dim), 30)
+    got = {item.kind: item.title.removeprefix(f"Biggest {item.kind}: ") for item in found["items"]}
+    assert got == expected, found
 
 
 @pytest.mark.parametrize("days, role, said", [
