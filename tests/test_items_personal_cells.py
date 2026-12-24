@@ -135,7 +135,7 @@ def test_no_fact_needs_a_hidden_count():
     kinds = {f.kind for f in _facts(ROWS)}
     assert not kinds & {"total", "share", "smallest"}
     assert {"value", "largest", "rank"} <= kinds
-    assert {"total", "share", "smallest"} <= {f.kind for f in _facts(ROWS[:2])}, "the control"
+    assert {"total", "share", "smallest"} <= {f.kind for f in _facts(ROWS[:2], grand_total={M: Decimal(49)})}, "the control"
     unknown = [*ROWS[:2], {REGION: "Westgate", M: NOT_SHOWN}]       # a hidden ratio can be the largest
     assert not {f.kind for f in _facts(unknown)} & {"total", "share", "smallest", "largest", "rank"}
 

@@ -10,13 +10,11 @@ Expected numbers are written by hand from conversation.sql and the rows of data.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import re
 from datetime import date
 
 import pytest
 
-from phase_b import config
 from phase_b.contracts.ir import BenchmarkUse, Filter, IRv1, RuleUse
 from phase_b.db import connect
 from phase_b.flow import turn
@@ -178,19 +176,14 @@ def test_the_release_conversation_in_one_session(world, keys, first_question):
 
 
 @FIRST_WORDS
-def test_the_total_by_region_is_two_and_not_the_sum_of_the_regions(world, keys, monkeypatch, first_question):
-    """REL-2, D.5 turn 2. An answer that is not cut has no total. So the turns 1 and 2 run again with a row limit of 2,
-    which cuts the two regions, and the total query of the engine runs: A1 and E5 are 2; North 2 + South 1 is 3."""
-    from phase_b.engine.cube import engine as engine_module
-    from phase_b.gateway import gateway as gateway_module
-    small = dataclasses.replace(config.LIMITS, gateway_row_limit=2)
-    monkeypatch.setattr(engine_module, "LIMITS", small)
-    monkeypatch.setattr(gateway_module, "LIMITS", small)
+def test_the_total_by_region_is_two_and_not_the_sum_of_the_regions(world, keys, first_question):
+    """REL-2, D.5 turn 2. The list is complete and has the total of the total query: A1 and E5 are 2; North 2 + South 1
+    is 3."""
     talk = Talk(world, keys, "store_owner")
     talk.start(first_question, FIRST)
     talk.follow(Q2, BY_REGION)
     made = talk.shaped[-1]
-    assert made.run.rows_meta.truncated, made.run.rows_meta
+    assert not made.run.rows_meta.truncated, made.run.rows_meta
     assert made.run.rows_meta.grand_total == {CUSTOMERS: EXPECTED[2]["expected_total"]} == {CUSTOMERS: 2}
 
 
