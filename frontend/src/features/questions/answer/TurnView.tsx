@@ -8,13 +8,14 @@ import { AnswerCard } from "./AnswerCard";
 import type { AnswerActions } from "./types";
 
 /** The question of the user and the place of the answer under it. */
-export function Turn({ question, children }: { question: string; children: ReactNode }) {
+export function Turn({ question, askedAt, children }: { question: string; askedAt?: string | undefined; children: ReactNode }) {
   return (
     <div className="pb-7">
-      <div className="mb-5 flex justify-end">
+      <div className="mb-5 flex flex-col items-end gap-1">
         <p className="max-w-[88%] rounded-2xl rounded-tr-sm bg-brand-soft px-4 py-3 text-[15px] leading-6 whitespace-pre-wrap wrap-anywhere">
           {question}
         </p>
+        {askedAt && <p className="text-xs text-muted">{askedAt}</p>}
       </div>
       <div className="flex items-start gap-3">
         <div aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-xl bg-brand text-on-brand sm:grid">
@@ -31,14 +32,14 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
   const { response } = turn;
   if (turn.hidden)
     return (
-      <Turn question={turn.question}>
+      <Turn question={turn.question} askedAt={turn.askedAt}>
         <AccessLost />
       </Turn>
     );
   if (turn.error)
     return (
       <Turn question={turn.question}>
-        <Failed error={turn.error} retry={actions.retry} />
+        <Failed error={turn.error} retry={actions.retry} look={actions.look} />
       </Turn>
     );
   if (!response)
@@ -51,7 +52,7 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
   const left = response.overflow_clauses ?? [];
   const followUps = [...new Set(response.answers.flatMap((a) => a.follow_ups ?? []))];
   return (
-    <Turn question={turn.question}>
+    <Turn question={turn.question} askedAt={turn.askedAt}>
       {response.turn_summary && (
         <section className="box space-y-2" aria-label="Summary">
           <div className="cap">Summary</div>
@@ -74,6 +75,7 @@ export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolea
             turnId={response.turn_id}
             traceId={response.trace_id}
             answered={turn.answered === true}
+            verdicts={turn.verdicts}
             actions={actions}
             heading={several ? "h2" : "h1"}
           />

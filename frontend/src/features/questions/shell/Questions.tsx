@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Grid2X2, Layers, Plus, SquarePen } from "lucide-react";
+import { ArrowUpRight, FileText, Grid2X2, Layers, PanelLeft, Plus, SquarePen } from "lucide-react";
 import { api, ApiError, type Schemas } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { useTheme } from "../../../styles/theme";
@@ -8,10 +8,15 @@ import { Alert } from "../../../components/Alert";
 import { AskPage } from "../ask/AskPage";
 import { useChats } from "../ask/chats";
 import { Transcript } from "../ask/Transcript";
+import { Evidence } from "../evidence/Evidence";
+import { useConversations, useListsFollowAnswers } from "../history/data";
+import { HistoryPage } from "../history/HistoryPage";
+import { HistoryRail } from "../history/HistoryRail";
 import { SaveButton } from "../history/SaveButton";
+import { StoredChat } from "../history/StoredChat";
 import { Dialog } from "./Dialog";
 import { Seg } from "./controls";
-import { preview } from "./features";
+import { features, preview } from "./features";
 import { go, useRoute } from "./route";
 import { TokenScreen } from "./TokenScreen";
 import "./questions.css";
@@ -64,13 +69,34 @@ export function Questions() {
 function Workspace({ me }: { me: Schemas["MeReply"] }) {
   const { page, id } = useRoute();
   const chat = useChats((s) => s.chats[id]);
-  const [explore, setExplore] = useState(false);
+  const [open, setOpen] = useState<"explore" | "drawer" | "evidence" | null>(null);
+  const close = () => { setOpen(null); };
   const { theme, setTheme } = useTheme();
   const inChat = page === "chat" && chat !== undefined;
+  const inHistory = features.history && page === "history";
+  const old = features.history && page === "chat" && chat === undefined && id !== "";
+  const rail = useConversations({ q: "", saved: false });
+  useListsFollowAnswers();
+  const proofs = (inChat ? chat : []).flatMap((t) => {
+    const turnId = t.response?.turn_id ?? t.turnId;
+    return turnId ? [{ turnId, question: t.question }] : [];
+  });
   const inPreview = previews !== null && (page === "case" || page === "preview");
   useEffect(() => {
     if (page !== "chat") window.scrollTo(0, 0);
   }, [page, id]);
+  useEffect(() => {
+    if (!features.history) return;
+    const press = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      setOpen("drawer");
+    };
+    window.addEventListener("keydown", press);
+    return () => {
+      window.removeEventListener("keydown", press);
+    };
+  }, []);
   return (
     <>
       <header className="noprint z-40 border-b border-border bg-surface lg:sticky lg:top-0">
@@ -99,23 +125,36 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
       </header>
       <main className="mx-auto max-w-[1460px] px-4 sm:px-7 lg:px-10">
         <div className="split noprint sticky top-0 z-30 mb-4 bg-page py-3 lg:top-[61px]">
-          {/* The Ask page shows it under the box. */}
-          {(inChat || inPreview) && <p className="sub">{me.data_as_of_text}</p>}
+          <div className="row">
+            {features.history && (
+              <button type="button" className="icon" title="Conversation drawer" aria-label="Conversation drawer" onClick={() => { setOpen("drawer"); }}>
+                <PanelLeft size={17} aria-hidden="true" />
+              </button>
+            )}
+            {/* The Ask page shows it under the box. */}
+            {(inChat || inPreview) && <p className="sub">{me.data_as_of_text}</p>}
+          </div>
           <div className="wrap ml-auto">
             {preview && (
               <Seg label="Style" options={["Light", "Dark"]} value={theme === "dark" ? 1 : 0} set={(i) => { setTheme(i === 1 ? "dark" : "light"); }} />
             )}
             {inChat && (
               <>
-                <SaveButton />
+                {features.history && <SaveButton key={id} id={id} />}
                 <button type="button" className="btn" onClick={() => { go("ask"); }}>
                   <Plus size={15} aria-hidden="true" />
                   New chat
                 </button>
+                {features.evidence && proofs.length > 0 && (
+                  <button type="button" className="btn" onClick={() => { setOpen("evidence"); }}>
+                    <FileText size={15} aria-hidden="true" />
+                    Evidence
+                  </button>
+                )}
               </>
             )}
             {previews && (
-              <button type="button" className="btn" aria-label="Explore" onClick={() => { setExplore(true); }}>
+              <button type="button" className="btn" aria-label="Explore" onClick={() => { setOpen("explore"); }}>
                 <Grid2X2 size={14} aria-hidden="true" />
                 <span className="hidden sm:inline">Explore</span>
               </button>
@@ -127,19 +166,44 @@ function Workspace({ me }: { me: Schemas["MeReply"] }) {
             <Suspense fallback={<p role="status">Opening…</p>}>
               <previews.Screen key={page + "/" + id} page={page} id={id} />
             </Suspense>
-          ) : inChat ? (
-            <Transcript key={id} id={id} turns={chat} />
+          ) : inHistory ? (
+            <HistoryPage />
           ) : (
-            <AskPage me={me} />
+            <div className={features.history ? "mx-auto grid max-w-[1240px] grid-cols-1 lg:grid-cols-[245px_minmax(0,1fr)] lg:gap-10" : ""}>
+              {features.history && (
+                <div className="hidden lg:block">
+                  <HistoryRail
+                    items={rail.list?.items}
+                    current={page === "chat" ? id : undefined}
+                    open={(to) => { go("chat", to); }}
+                    find={() => { setOpen("drawer"); }}
+                    openAll={() => { go("history"); }}
+                  />
+                </div>
+              )}
+              <div className="min-w-0">
+                {inChat ? <Transcript key={id} id={id} turns={chat} /> : old ? <StoredChat key={id} id={id} /> : <AskPage me={me} />}
+              </div>
+            </div>
           )}
         </div>
       </main>
-      {explore && previews && (
-        <Dialog wide title="Explore the workspace" close={() => { setExplore(false); }}>
+      {open === "drawer" && (
+        <Dialog side title="Conversations" close={close}>
+          <HistoryPage compact leave={close} />
+        </Dialog>
+      )}
+      {open === "evidence" && proofs.length > 0 && (
+        <Dialog wide title="Evidence" close={close}>
+          <Evidence turns={proofs} />
+        </Dialog>
+      )}
+      {open === "explore" && previews && (
+        <Dialog wide title="Explore the workspace" close={close}>
           <Suspense fallback={<p role="status">Opening…</p>}>
             <previews.List
               open={(where, what) => {
-                setExplore(false);
+                close();
                 go(where, what);
               }}
             />

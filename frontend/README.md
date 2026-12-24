@@ -11,8 +11,12 @@
 - `src/styles/theme.css`: the only place for colours, light and dark.
 
 ## Empty places to fill (SEAM-F)
-- `history/SaveButton`, `history/HistoryRail` (step 14); `saved/SortedTable`, `saved/ExtraBlocks` (step 15); `boards/PinButton`, `watch/HomeWatch` (step 16); `progress/Progress` lines (step 13); `evidence/EvidenceSheet`.
-- Home, dashboards, watchlist, conversations: the look is there, with data from props. They are open only in `npm run dev` and `dev:mocks` (`shell/features.ts`).
+- `saved/SortedTable`, `saved/ExtraBlocks` (step 15); `boards/PinButton`, `watch/HomeWatch` (step 16).
+
+## Open and closed parts (`shell/features.ts`)
+- Progress (step 13) is open for everybody.
+- Evidence (step 12) and conversations (step 14) are ready, but open only in development. When the server part of step 14 is in the main version, set both to `true`.
+- Home, dashboards, watchlist: the look is there, with data from props. They are open only in `npm run dev` and `dev:mocks` (`shell/features.ts`).
 
 ## Rules that `src/test/guards.test.ts` checks
 - The browser shows the text of the server. It never calculates or formats a business number.

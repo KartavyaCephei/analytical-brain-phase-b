@@ -5,9 +5,13 @@ import { errorText } from "../../../api/errors";
 
 type Verdict = "correct" | "wrong";
 
+/** The test page also stores reasons, such as "wrong_number"; here they are "wrong". */
+const chosen = (stored: string | undefined): Verdict | null =>
+  stored === "correct" ? "correct" : stored?.startsWith("wrong") ? "wrong" : null;
+
 /** Correct or wrong, for one card (ASK-114). A second click on the chosen one takes it back. */
-export function Feedback({ turnId, targetId, initial = null }: { turnId: string; targetId: string; initial?: Verdict | null }) {
-  const [verdict, set] = useState<Verdict | null>(initial);
+export function Feedback({ turnId, targetId, stored, onRated }: { turnId: string; targetId: string; stored?: string | undefined; onRated?: (v: Verdict | null) => void }) {
+  const [verdict, set] = useState(() => chosen(stored));
   const [note, type] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,6 +28,7 @@ export function Feedback({ turnId, targetId, initial = null }: { turnId: string;
         ...(text === undefined ? {} : { note: text }),
       });
       set(next);
+      onRated?.(next);
       setSent(text !== undefined);
     } catch (error) {
       setProblem(errorText(error));

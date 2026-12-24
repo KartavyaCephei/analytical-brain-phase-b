@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { useChats } from "../features/questions/ask/chats";
+import { forgetConversations } from "../mocks/conversations";
 import { server } from "../mocks/server";
 import { resetAuth } from "../state/auth";
 
@@ -11,6 +12,18 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => undefined;
   window.scrollTo = () => undefined;
   window.matchMedia = ((query: string) => ({ matches: false, media: query })) as typeof window.matchMedia;
+  window.IntersectionObserver = class {
+    root = null;
+    rootMargin = "";
+    scrollMargin = "";
+    thresholds = [];
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  };
   window.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -27,7 +40,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   server.events.removeAllListeners();
-  useChats.setState({ chats: {} });
+  useChats.setState({ chats: {}, info: {} });
+  forgetConversations();
   history.replaceState(null, "", location.pathname);
   localStorage.clear();
 });

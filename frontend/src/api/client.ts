@@ -113,9 +113,21 @@ async function stream(path: string, body: unknown, onLine: (line: StreamLine) =>
   }
 }
 
+const chatPath = (id: string) => "/conversations/" + encodeURIComponent(id);
+function query(values: Record<string, string | undefined>): string {
+  const text = new URLSearchParams(Object.entries(values).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString();
+  return text && "?" + text;
+}
+
 export const api = {
   me: () => request<Schemas["MeReply"]>("GET", "/me"),
   ask: (body: Schemas["AskBody"], onLine: (line: StreamLine) => void) => stream("/ask/stream", body, onLine),
   clarify: (body: Schemas["ClarifyBody"], onLine: (line: StreamLine) => void) => stream("/clarify/stream", body, onLine),
+  evidence: (turnId: string) => request<Schemas["EvidenceReply"]>("GET", "/turns/" + encodeURIComponent(turnId) + "/evidence"),
+  conversations: (find: { q?: string; saved?: boolean; cursor?: string }) =>
+    request<Schemas["ConversationList"]>("GET", "/conversations" + query({ q: find.q, saved: find.saved ? "true" : "", cursor: find.cursor })),
+  turns: (id: string, beforeSeq?: number) =>
+    request<Schemas["ConversationTurns"]>("GET", chatPath(id) + "/turns" + query({ before_seq: beforeSeq?.toString() })),
+  save: (id: string, saved: boolean) => request<Schemas["Saved"]>("PUT", chatPath(id) + "/saved", { saved }),
   verdict: (body: Schemas["VerdictBody"]) => request<unknown>("POST", "/verdict", body),
 };

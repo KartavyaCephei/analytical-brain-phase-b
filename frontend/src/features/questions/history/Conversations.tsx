@@ -51,6 +51,7 @@ export function Conversations(p: Props) {
         <label className="field row min-w-0 flex-1">
           <Search size={15} aria-hidden="true" />
           <input
+            data-start={p.compact ? "" : undefined}
             aria-label="Search conversations"
             placeholder="Search any question"
             className="w-full"

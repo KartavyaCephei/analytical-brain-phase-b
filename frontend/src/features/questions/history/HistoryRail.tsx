@@ -5,11 +5,13 @@ type Props = {
   items?: Schemas["ConversationItem"][] | null | undefined;
   current?: string | undefined;
   open: (conversationId: string) => void;
+  /** Opens the drawer with the search. */
+  find: () => void;
   openAll: () => void;
 };
 
 /** The list beside a chat (step 14). Nothing until the list has arrived. */
-export function HistoryRail({ items, current, open, openAll }: Props) {
+export function HistoryRail({ items, current, open, find, openAll }: Props) {
   if (!items) return null;
   return (
     <nav
@@ -18,7 +20,7 @@ export function HistoryRail({ items, current, open, openAll }: Props) {
     >
       <div className="split mb-3">
         <h3>History</h3>
-        <button type="button" className="icon" title="Find conversation" aria-label="Find conversation" onClick={openAll}>
+        <button type="button" className="icon" title="Find conversation" aria-label="Find conversation" onClick={find}>
           <Search size={16} aria-hidden="true" />
         </button>
       </div>

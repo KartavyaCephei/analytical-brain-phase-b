@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import type { Schemas } from "../api/client";
 import { answerTo, clarified } from "./answers";
+import { keepTurn } from "./conversations";
 import type { Reply } from "./make";
 import { ndjson } from "./stream";
 
@@ -25,14 +26,19 @@ export const askHandlers = [
   http.post("/api/ask/stream", async ({ request }) => {
     const { question, session_id } = (await request.json()) as Schemas["AskBody"];
     if (/server is down/i.test(question)) return HttpResponse.json({ detail: "internal_error" }, { status: 500 });
-    const lines = linesOf({ ...answerTo(question), conversation_id: session_id ?? null });
+    const response = { ...answerTo(question), conversation_id: session_id ?? null };
+    keepTurn(session_id, question, response);
+    const lines = linesOf(response);
     if (/connection breaks/i.test(question)) return ndjson(lines.slice(0, 2), { gap, broken: true });
     return ndjson(lines, { gap });
   }),
   http.post("/api/clarify/stream", async ({ request }) => {
     const body = (await request.json()) as Schemas["ClarifyBody"];
     const labels = ["Net sales", "Gross sales", "Units sold"];
-    return ndjson(linesOf(clarified(body.free_text ?? labels[body.option_index ?? 0] ?? "")), { gap });
+    const said = body.free_text ?? labels[body.option_index ?? 0] ?? "";
+    const response = clarified(said);
+    keepTurn(body.session_id, said, response);
+    return ndjson(linesOf(response), { gap });
   }),
   http.post("/api/verdict", () => HttpResponse.json({ ok: true })),
 ];

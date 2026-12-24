@@ -73,11 +73,6 @@ it("ASK-102: a new chat has a new id", async () => {
   expect(sent[1]?.session_id).not.toBe(sent[0]?.session_id);
 });
 
-it("an unknown chat address opens the Ask page", async () => {
-  renderApp("#chat/not-here");
-  expect(await screen.findByRole("heading", { name: "What would you like to know?" })).toBeVisible();
-});
-
 it("ASK-113 case 5: an HTTP error shows its sentence, and Try again sends the same question", async () => {
   let calls = 0;
   server.use(

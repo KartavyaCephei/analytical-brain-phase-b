@@ -141,8 +141,32 @@ export function NoAccess({ card, ask }: { card: Card; ask: AnswerActions["ask"] 
   );
 }
 
+/** The server goes on without the browser and stores the answer (PRG-7). This asks no question again. */
+function Look({ look }: { look: () => Promise<boolean> }) {
+  const [state, set] = useState<"" | "busy" | "none">("");
+  return (
+    <>
+      <button
+        type="button"
+        className="primary"
+        disabled={state === "busy"}
+        onClick={() => {
+          set("busy");
+          look().then(
+            (found) => { if (!found) set("none"); },
+            () => { set("none"); },
+          );
+        }}
+      >
+        Look for the answer
+      </button>
+      {state === "none" && <span role="status">The answer is not ready yet. Look again in a moment.</span>}
+    </>
+  );
+}
+
 /** Case 5: the server answered with an error card, or did not answer at all. */
-export function Failed({ card, error, reference, retry }: { card?: Card; error?: ApiError; reference?: string; retry: () => void }) {
+export function Failed({ card, error, reference, retry, look }: { card?: Card; error?: ApiError; reference?: string; retry: () => void; look?: AnswerActions["look"] }) {
   const closed = error?.code === "invalid_clarify_state";
   const lost = error?.code === "stream_broken"; // the server may have the answer (PRG-7)
   return (
@@ -152,10 +176,13 @@ export function Failed({ card, error, reference, retry }: { card?: Card; error?:
       title="Something went wrong"
       actions={
         !closed && (
-          <button type="button" className="btn" onClick={retry}>
-            <RotateCcw size={13} aria-hidden="true" />
-            {lost ? "Ask again" : "Try again"}
-          </button>
+          <>
+            {lost && look && <Look look={look} />}
+            <button type="button" className="btn" onClick={retry}>
+              <RotateCcw size={13} aria-hidden="true" />
+              {lost ? "Ask again" : "Try again"}
+            </button>
+          </>
         )
       }
     >

@@ -13,7 +13,7 @@ import { Kpis } from "./Kpis";
 import { Benchmark, LevelDown, Notes, Notices, Warnings } from "./Result";
 import type { AnswerActions, Card } from "./types";
 
-type Props = { card: Card; turnId: string; traceId: string; answered: boolean; actions: AnswerActions; heading?: "h1" | "h2" };
+type Props = { card: Card; turnId: string; traceId: string; answered: boolean; verdicts?: Record<string, string> | undefined; actions: AnswerActions; heading?: "h1" | "h2" };
 type Tables = NonNullable<Card["tables"]>;
 
 function Tables({ tables }: { tables: Tables }) {
@@ -54,7 +54,7 @@ function CopyAnswer({ text }: { text: string }) {
   );
 }
 
-function Result({ card, turnId, actions, heading: Heading = "h1" }: Props) {
+function Result({ card, turnId, verdicts, actions, heading: Heading = "h1" }: Props) {
   const headline = headlineOf(card);
   const overflow = card.overflow_tables ?? [];
   const copy = [headline, card.narrative].filter(Boolean).join("\n");
@@ -111,7 +111,7 @@ function Result({ card, turnId, actions, heading: Heading = "h1" }: Props) {
           </button>
         </div>
       </div>
-      {rated && <Feedback turnId={turnId} targetId={card.verdict_target_id} />}
+      {rated && <Feedback turnId={turnId} targetId={card.verdict_target_id} stored={verdicts?.[card.verdict_target_id]} onRated={(v) => { actions.rated?.(card.verdict_target_id, v); }} />}
     </>
   );
 }
