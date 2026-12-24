@@ -390,7 +390,7 @@ def test_settings_limits_and_codes():
 
 # ================================================================ server parts
 def test_verdict_body_takes_wrong_and_clear_and_the_answer_is_as_today(world, pb_db, keys):
-    """ASK-114: the body accepts them; storing them is step 11 (a 422 until then, never a 500)."""
+    """ASK-114, 5.1.2: the body accepts them; `clear` deletes the own row, and with no row nothing changes."""
     from phase_b.api.app import VerdictBody
 
     for verdict in ("wrong", "clear"):
@@ -398,7 +398,7 @@ def test_verdict_body_takes_wrong_and_clear_and_the_answer_is_as_today(world, pb
     client = ui.served(pb_db, keys.pub, object())
     res = client.post("/verdict", json={"turn_id": "t", "verdict_target_id": "t:sq_1", "verdict": "clear"},
                       headers={"Authorization": "Bearer " + ui.token(world, keys)})
-    assert (res.status_code, res.json()) == (422, {"detail": "invalid_request"})
+    assert (res.status_code, res.json()) == (200, {"ok": True})
 
 
 def test_ask_passes_the_reply_through_for_viewer(world, pb_db, keys, monkeypatch):

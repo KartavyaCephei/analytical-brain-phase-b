@@ -438,6 +438,7 @@
      "session_id": {
       "anyOf": [
        {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
        },
        {
@@ -1026,6 +1027,7 @@
      "session_id": {
       "anyOf": [
        {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
        },
        {
@@ -2492,6 +2494,7 @@
      "note": {
       "anyOf": [
        {
+        "maxLength": 500,
         "type": "string"
        },
        {

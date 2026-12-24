@@ -6,22 +6,34 @@ Only the engine (rows written here) and the two LLM calls are fakes. Expected te
 Synthetic names only."""
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import re
+import time
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from phase_b import config
+from phase_b.admin import delete_tenant
+from phase_b.api import routes_me
+from phase_b.contracts.beside import DataProblem, Event
 from phase_b.contracts.ir import Compare, Filter, Share, TimeRange
-from phase_b.db import connect
+from phase_b.contracts.response import AnswerCard
+from phase_b.contracts.run import QueryRun, TableSpec, VisualData, VisualSpec
+from phase_b.contracts.s1_ext import LocaleConfig
+from phase_b.contracts.user import UserContext
+from phase_b.db import connect, user_scope
 from phase_b.engine.base import EngineResult
 from phase_b.engine.crossview import CrossViewResult
-from phase_b.flow import turn
+from phase_b.flow import card_view, notices, number_text, turn
 from phase_b.flow.b14_answer import AnswerBuilder
 from phase_b.flow.real_steps import real_steps
 from phase_b.flow.step_narrate import B12Narrate
+from phase_b.flow.steps import ShapedRun
+from phase_b.index import policy
+from phase_b.offline import data_problems
 from tests import ui_common as ui
 from tests.conftest import admin_conn_to
 from tests.fixtures import helpers as h
@@ -730,3 +742,180 @@ def test_database_refuses_to_delete_another_users_verdict(make, pb_db, keys):
         conn.close()
     assert (gone, own) == (0, 1)
     assert [r[0] for r in other.rows()] == ["user_2"] and mine.rows() == []
+
+
+# ================================================================ 7. warnings stay empty; delete-tenant
+def test_warnings_stay_empty_beside_a_data_problem(make, pb_db, keys):
+    """Lead e: `data_problems` is the field for data problems; `warnings` would show each one twice."""
+    def with_data_problem(doc) -> None:          # its own tenant: the problem stays out of the other tests
+        labelled(doc)
+    world = make(with_data_problem)
+    conn = connect.connect_app(pb_db)
+    try:
+        data_problems.replace(conn, world.tenant, [DataProblem(
+            target=UNITS, kind="gap", severity="critical", text="One day is missing", state="open",
+            repaired=False, source="owner", as_of=date(2025, 3, 1))])
+    finally:
+        conn.close()
+    card = ok(card_of(world, pb_db, keys, world.ir(measures=[UNITS])))
+    assert ["One day is missing" in p.text for p in card.data_problems] == [True], "control"
+    assert card.warnings == []
+
+
+def own_tenant(doc) -> None:
+    labelled(doc)
+
+
+def test_delete_tenant_removes_the_verdicts_of_all_users(make, pb_db, keys):
+    """The restrictive delete policy is for the app role only: the admin command still removes every row."""
+    world = make(own_tenant)
+    deps = deps_of(world, pb_db, keys, [ui.sq(1, plans=[world.ir()])])
+    client = ui.served(pb_db, keys.pub, deps)
+    for uid in ("user_1", "user_2"):
+        reply = client.post("/verdict", json={"turn_id": uid, "verdict_target_id": f"{uid}:sq_1", "verdict": "correct"},
+                            headers={"authorization": f"Bearer {ui.token(world, keys, uid=uid)}"})
+        assert reply.status_code == 200, reply.json()
+
+    def left() -> int:
+        with admin_conn_to(pb_db) as c:
+            return c.execute("SELECT count(*) FROM phase_b.verdicts WHERE tenant_id = %s",
+                             (world.tenant,)).fetchone()[0]
+
+    conn = connect.connect_app(pb_db)
+    try:
+        with user_scope.user_scope(conn, world.tenant, "user_1"):          # control: the policy is there
+            assert conn.execute("DELETE FROM phase_b.verdicts WHERE user_id = 'user_2'").rowcount == 0
+        conn.commit()
+    finally:
+        conn.close()
+    assert left() == 2
+    with admin_conn_to(pb_db) as admin:
+        delete_tenant.delete_tenant(admin, world.tenant, langfuse_delete=lambda tenant: None)
+    assert left() == 0
+
+
+def test_second_user_of_the_same_tenant_cannot_clear_the_first_users_verdict(make, pb_db, keys):
+    """5.1.3: the route refuses it, and the delete policy of the database checks the tenant and the user."""
+    v = Verdicts(make, pb_db, keys, "second_user")
+    assert v.send("correct") == DONE
+    assert v.send("clear", uid="user_2") == REFUSED
+    assert v.rows() == [("user_1", "correct", None)]
+    with admin_conn_to(pb_db) as c:
+        mode, rule = c.execute("SELECT permissive, qual FROM pg_policies WHERE schemaname = 'phase_b' "
+                               "AND tablename = 'verdicts' AND policyname = 'own_delete'").fetchone()
+    assert mode == "RESTRICTIVE" and "app.tenant_id" in rule and "app.user_id" in rule, rule
+
+
+@pytest.mark.parametrize("mutate, first, last", [(labelled, "Feb 3, 2025", "Feb 5, 2025"),
+                                                 (comma_euro, "03.02.2025", "05.02.2025")],
+                         ids=["point_prefix", "comma_suffix"])
+def test_notice_period_has_the_date_format_of_the_client(make, mutate, first, last):
+    """Lead e, UI-1: `notices[].period_text` is ready text in the client's locale."""
+    world = make(mutate)
+    info = policy.get_model(world.manifest)
+    user = UserContext(tenant_id=world.tenant, user_id="user_1", roles=[world.role], attributes={})
+    event = Event(name="Festival A", kind="festival", start=date(2025, 2, 3), end=date(2025, 2, 5),
+                  source="owner", approved=True)
+    shown, _ = notices.chosen([event], info, user, world.ir(), date(2025, 2, 1), date(2025, 3, 1))
+    assert [n.period_text for n in shown] == [f"{first} to {last}"]
+
+
+# ================================================================ 8. cases of the review
+def test_scope_of_a_relative_period(make, pb_db, keys):
+    """ASK-103, ASK-107: "last month" is a bounded period: it is in the scope and gives the previous-period chip."""
+    world = make()
+    last = TimeRange(kind="relative", unit="month", n=1, anchor="completed", time_dim=DATE)
+    card = ok(card_of(world, pb_db, keys, world.ir(time=last)))
+    assert "February 2025" in (card.scope_line or ""), (card.scope_line, card.scope_chips)
+    assert "February 2025" in card.scope_chips, card.scope_chips
+    assert "Same for the previous period" in card.follow_ups, card.follow_ups
+
+
+@pytest.mark.parametrize("label", ["1234-56-78", "2024-01-01 Promo"])
+def test_a_label_that_only_looks_like_a_date_stays(label):
+    """UI-1: a category that is no date is shown as it is, and never breaks the answer."""
+    assert number_text.date_text(label, None, LocaleConfig()) == label
+    assert number_text.date_text("2024-01-01T00:00:00+00:00", None, LocaleConfig()) == "Jan 1, 2024"
+
+
+def no_grant_no_kpis(doc) -> None:
+    no_grant_role(doc)
+    h.views(doc)[0]["ext"].pop("default_kpis", None)
+
+
+def test_me_without_default_measures_lets_in_a_role_with_open_tables(make, pb_db, keys):
+    """A role without row grants still asks about the tables without row rules; /me does not refuse it."""
+    world = make(no_grant_no_kpis)
+    reply = get_me(world, pb_db, keys, tok=ui.token(world, keys, role=w4.ROLE_NONE))
+    assert reply.status_code == 200, reply.json()
+
+
+class SlowOrBroken(Engine):
+    def __init__(self, seconds: float):
+        super().__init__()
+        self.seconds = seconds
+
+    async def read(self, sql, gctx):
+        if not self.seconds:
+            raise RuntimeError("the warehouse is away")
+        await asyncio.sleep(self.seconds)
+        return self.newest
+
+
+@pytest.mark.parametrize("seconds", [0.0, 3.0], ids=["failed_read", "long_read"])
+def test_me_answers_without_the_date_when_it_cannot_be_read(make, pb_db, keys, monkeypatch, seconds):
+    """Lead f: a failure or a long wait gives null, never an error of /me."""
+    monkeypatch.setattr(routes_me, "DATE_WAIT_SECONDS", 0.3)
+    world = make()
+    deps = deps_of(world, pb_db, keys, [ui.sq(1, plans=[world.ir()])], engine=SlowOrBroken(seconds))
+    client = ui.served(pb_db, keys.pub, deps)
+    started = time.monotonic()
+    reply = client.get("/me", headers={"authorization": f"Bearer {ui.token(world, keys)}"})
+    assert (reply.status_code, reply.json()["data_as_of_text"]) == (200, None), reply.json()
+    assert time.monotonic() - started < 2.5
+
+
+def test_alternatives_get_texts_ticks_and_shares(make):
+    """4.2, step 18: each other kind of a chart is filled like the chart."""
+    world = make()
+    info = policy.get_model(world.manifest)
+
+    def spec(kind, columns, rows, **kw):
+        return VisualSpec(kind=kind, run_ids=["r"], title="t", subtitle="s", measure=SALES, priority=1,
+                          data=VisualData(columns=columns, rows=rows), **kw)
+
+    both, one = [REGION, SALES, UNITS], [REGION, SALES]
+    main = spec("bar_h", one, [["code_1", 750.0], ["code_2", 250.0]], dimension=REGION, alternatives=[
+        spec("scatter", both, [["code_1", 750.0, 3.0], ["code_2", 250.0, 9.0]], dimension=REGION,
+             series=[SALES, UNITS]),
+        spec("stacked_bar", [REGION, f"a:{SALES}", f"b:{SALES}"], [["code_1", 900.0, 800.0]], dimension=REGION,
+             series=[f"a:{SALES}", f"b:{SALES}"]),
+        spec("treemap", one, [["code_1", 750.0], ["code_2", 250.0]], dimension=REGION)])
+    run = QueryRun(run_id="r", sub_question_id="sq_1", purpose="breakdown",
+                   ir=world.ir(dimensions=[REGION]), sql=None, params=None, statements=1, rows_meta=None,
+                   shape="category_breakdown", status="ok")
+    shaped = {"r": ShapedRun(run=run, rows=[{REGION: "code_1", SALES: 750.0}, {REGION: "code_2", SALES: 250.0}],
+                             subtitle="s", measure_label="Sales A", unit="USD", dimension_label="Region")}
+    scatter, stacked, treemap = card_view.visual(info, main, shaped).alternatives
+    assert set(scatter.axis_ticks) == {"x", "y"} and scatter.data.text[0][1] == "$750"
+    assert max(t.value for t in stacked.axis_ticks["value"]) >= 1700
+    assert treemap.data.share_text == ["75%", "25%"]
+
+
+def test_the_numbers_of_a_benchmark_table_have_ready_texts(make):
+    """UI-1, UI-2: the value, the target and the difference have the unit of the measure, the change is a percent."""
+    world = make()
+    columns = [REGION, SALES, "events_a.target_x", "difference", "difference_pct", "against_target"]
+    data = VisualData(columns=columns, rows=[["code_1", 1234.25, 1000, 234.25, 0.23425, "above the target"]])
+    card = AnswerCard(sub_question_id="sq_1", question_span="q", route="data", status="ok", narrative=None,
+                      narrative_notice=None, how_made=None, verdict_target_id="t:sq_1",
+                      tables=[TableSpec(run_id="r_bm", title="t", columns=columns, truncated=False, grand_total=None,
+                                        data=data)])
+    run = QueryRun(run_id="r", sub_question_id="sq_1", purpose="breakdown", ir=world.ir(dimensions=[REGION]),
+                   sql=None, params=None, statements=1, rows_meta=None, shape="category_breakdown", status="ok")
+    shaped = {"r": ShapedRun(run=run, rows=[], subtitle="s", measure_label="Sales A", unit="USD",
+                             dimension_label="Region")}
+    user = UserContext(tenant_id=world.tenant, user_id="user_1", roles=[world.role], attributes={})
+    ctx = SimpleNamespace(manifest=world.manifest, user=user)
+    (table,) = card_view.fill(ctx, card, [run], shaped).tables
+    assert table.data.text == [["code_1", "$1,234.25", "$1,000", "$234.25", "23.43%", "above the target"]]
