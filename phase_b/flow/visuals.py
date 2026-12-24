@@ -448,13 +448,16 @@ def _case2_groups(shaped):
     return merged, [s for s in shaped if id(s) not in used]
 
 
-def _grand_total_card(sr) -> VisualSpec | None:
+def _grand_total_card(sr) -> list[VisualSpec]:
+    """One card for each measure that has a total (LEV-29)."""
     meta = sr.run.rows_meta
     if sr.run.shape not in _BREAKDOWN or not meta or not meta.grand_total:
-        return None
-    complete = (len(sr.rows) > 1 and not _compare(sr) and not sr.run.ir.having         # LEV-29
-                and meta.grand_total.get(_measure(sr)) is not None)
-    return _kpi(sr, _priority(sr), suffix=_TOTAL_SUFFIX) if meta.truncated or complete else None
+        return []
+    complete = len(sr.rows) > 1 and not _compare(sr) and not sr.run.ir.having
+    if not (meta.truncated or complete):
+        return []
+    return [_kpi(sr, _priority(sr), suffix=_TOTAL_SUFFIX, measure=m)
+            for m in _measures(sr) if meta.grand_total.get(m) is not None]
 
 
 def is_total_card(spec: VisualSpec) -> bool:
@@ -532,9 +535,9 @@ def build_card_visuals(shaped: "list[ShapedRun]", *, dispatch: "Dispatch | None"
         k, c = _items_for(sr, limits, bool(_compare(sr)) or cross_derived, additive)
         kpis += k
         charts += c
-        # LEV-29: a complete list shows its total also alone on a card; a cut one as before (case 3)
-        if (g := _grand_total_card(sr)) is not None and (case == 3 or not sr.run.rows_meta.truncated):
-            kpis.append(_Item(g, [sr]))
+        # LEV-29: a complete list shows its totals also alone on cards; a cut one as before (case 3)
+        if (totals := _grand_total_card(sr)) and (case == 3 or not sr.run.rows_meta.truncated):
+            kpis += [_Item(g, [sr]) for g in totals]
     keep_c, over_c = _split(_order(charts), limits.max_charts_per_card)
     keep_k, over_k = _split(_order(kpis), limits.max_kpi_cards_per_card)
     out.charts = [i.spec if additive is None else _noted(i.spec) for i in keep_c]
