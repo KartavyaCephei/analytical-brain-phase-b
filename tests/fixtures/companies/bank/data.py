@@ -26,6 +26,14 @@ CREATE TABLE wh_bank.loan_book (
 CREATE TABLE wh_bank.bank_locations (
   branch_code text PRIMARY KEY, region text NOT NULL, state text NOT NULL, city text NOT NULL,
   overdue_amount numeric(14,2) NOT NULL, snapshot_date date NOT NULL);
+-- New table for task T3 (second company pages). Existing tables and rows are untouched,
+-- so every old expected.sql result stays unchanged.
+-- Daily overdue amount by region over 61 days: 2025-03-02 to 2025-05-01 (today).
+-- "Today" is 2025-05-01; last 30 complete days = 2025-04-01 to 2025-04-30;
+-- 30 days before them = 2025-03-02 to 2025-03-31.
+CREATE TABLE wh_bank.bank_daily_overdue (
+  overdue_date date NOT NULL, region text NOT NULL, state text NOT NULL, city text NOT NULL,
+  overdue_amount numeric(14,2) NOT NULL);
 """
 
 USERS = {
@@ -70,8 +78,32 @@ def rows() -> dict[str, list[tuple]]:
         ("LOC-4", "Bergland", "S3", "Hilltop", Decimal("300.00"), date(2025, 3, 31)),
     ]
     # "Springfield" is one city name in two states (S1, S2) with different overdue amounts.
+    # Daily overdue amount by region: 61 days from 2025-03-02 to 2025-05-01 (today).
+    # "Today" is 2025-05-01; last 30 complete days = 2025-04-01 to 2025-04-30;
+    # 30 days before them = 2025-03-02 to 2025-03-31.
+    # Keep a row for today itself (2025-05-01) to prove today is left out.
+    DAILY_OVERDUE_START = date(2025, 3, 2)
+    DAILY_OVERDUE_TODAY = date(2025, 5, 1)
+    # 7 regions across 3 states; Seeland goes UP, Bergland goes DOWN between periods.
+    # Every region has its own total across all days.
+    REGIONS = [
+        ("Seeland", "S1", "Springfield", 400, 700),   # goes UP
+        ("Bergland", "S1", "Hilltop", 700, 350),        # goes DOWN
+        ("Northwood", "S5", "North Town", 500, 500),     # flat
+        ("Southvale", "S5", "South Town", 450, 450),     # flat
+        ("Westford", "S2", "West Town", 550, 650),       # goes UP
+        ("Eastport", "S2", "East Town", 600, 620),       # goes UP slightly
+        ("Centralville", "S2", "Central Town", 520, 600), # goes UP slightly
+    ]
+    BANK_DAILY_OVERDUE = [
+        (DAILY_OVERDUE_START + timedelta(days=i), region, state, city,
+         Decimal(p1_base if i < 30 else p2_base))
+        for i in range(61)  # 2025-03-02 to 2025-05-01 inclusive
+        for j, (region, state, city, p1_base, p2_base) in enumerate(REGIONS)
+    ]
     return {"branch_office": BRANCHES,
             "deposit_account": [a[:3] for a in ACCOUNTS],
             "daily_position": positions,
             "loan_book": loans,
-            "bank_locations": BANK_LOCATIONS}
+            "bank_locations": BANK_LOCATIONS,
+            "bank_daily_overdue": BANK_DAILY_OVERDUE}
