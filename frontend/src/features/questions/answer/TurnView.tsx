@@ -3,7 +3,7 @@ import { ArrowUpRight, Layers } from "lucide-react";
 import type { ChatTurn } from "../ask/chats";
 import { Alert } from "../../../components/Alert";
 import { Progress } from "../progress/Progress";
-import { Failed } from "../states/states";
+import { AccessLost, Failed } from "../states/states";
 import { AnswerCard } from "./AnswerCard";
 import type { AnswerActions } from "./types";
 
@@ -29,6 +29,12 @@ export function Turn({ question, children }: { question: string; children: React
 /** One question with its answers, in the order of the server (ASK-113). */
 export function TurnView({ turn, last, actions }: { turn: ChatTurn; last: boolean; actions: AnswerActions }) {
   const { response } = turn;
+  if (turn.hidden)
+    return (
+      <Turn question={turn.question}>
+        <AccessLost />
+      </Turn>
+    );
   if (turn.error)
     return (
       <Turn question={turn.question}>

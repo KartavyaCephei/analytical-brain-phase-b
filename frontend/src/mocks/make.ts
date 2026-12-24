@@ -66,6 +66,7 @@ const how: Schemas["HowMade"] = {
   rls_applied: true,
   share_scope: null,
   stale: false,
+  sql: ["SELECT region, SUM(net_amount) AS net_sales\nFROM sales\nWHERE sold_on >= DATE '2026-11-01' AND sold_on < DATE '2026-12-01'\nGROUP BY region"],
 };
 
 let count = 0;

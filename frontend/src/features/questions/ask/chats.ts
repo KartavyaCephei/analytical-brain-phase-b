@@ -5,7 +5,9 @@ import { api, ApiError, type Schemas } from "../../../api/client";
 export type ChatTurn = {
   key: string;
   question: string;
-  /** Neither: the answer is on its way. */
+  /** An old answer that this user may not see any more; there is no `response` then (step 14). */
+  hidden?: boolean;
+  /** None of the three: the answer is on its way. */
   response?: Schemas["TurnResponse"];
   error?: ApiError;
   /** This turn answers a question back; "Try again" sends the same reply again. */

@@ -13,7 +13,7 @@ export function Transcript({ id, turns, fromTop = false }: { id: string; turns: 
     if (count > 1 && !(fromTop && count === opened.current)) latest.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [id, count, fromTop]);
   const last = turns.at(-1);
-  const busy = last !== undefined && !last.response && !last.error;
+  const busy = last !== undefined && !last.response && !last.error && !last.hidden;
   const scope = turns.findLast((t) => t.response)?.response?.answers.at(-1)?.scope_chips;
   return (
     <div role="region" aria-label="Chat transcript" className="mx-auto max-w-[850px] [overflow-anchor:none]">

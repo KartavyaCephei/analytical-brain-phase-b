@@ -108,6 +108,24 @@ describe("card", () => {
     expect(container).not.toHaveTextContent(/disclosure:|internal/);
   });
 
+  it("shows the SQL to everybody, closed until it is opened", async () => {
+    const one = november();
+    const { user } = show([{ ...one, how_made: { ...(one.how_made as NonNullable<Card["how_made"]>), sql: ["SELECT 1", "SELECT 2"] } }]);
+    expect(screen.getByText("SELECT 1")).not.toBeVisible();
+    await user.click(screen.getByText("How this was calculated"));
+    await user.click(screen.getByText("SQL"));
+    expect(screen.getByText("SELECT 1")).toBeVisible();
+    expect(screen.getByText("SELECT 2").tagName).toBe("PRE");
+  });
+
+  it("an old answer after a loss of rights is hidden and its question stays", () => {
+    const { container } = show([november()], {}, { hidden: true, question: "Net sales?" });
+    expect(screen.getByText("Net sales?")).toBeVisible();
+    expect(screen.getByText("You no longer have access to this answer.")).toBeVisible();
+    expect(container).not.toHaveTextContent("€");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("offers the other correct charts of the server", async () => {
     const { user } = show([], fullAnswer());
     const choice = screen.getByRole("combobox", { name: "Chart type" });

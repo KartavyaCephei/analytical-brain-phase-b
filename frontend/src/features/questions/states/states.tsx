@@ -164,3 +164,13 @@ export function Failed({ card, error, reference, retry }: { card?: Card; error?:
     </Alert>
   );
 }
+
+/** An old answer after a loss of rights. The server gives no reason, so the screen gives none. */
+export function AccessLost() {
+  return (
+    <section className="box row" aria-label="No access">
+      <Lock size={16} aria-hidden="true" />
+      <p>You no longer have access to this answer.</p>
+    </section>
+  );
+}

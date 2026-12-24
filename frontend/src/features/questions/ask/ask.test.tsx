@@ -89,3 +89,13 @@ it("ASK-113 case 5: an HTTP error shows its sentence, and Try again sends the sa
   expect(screen.queryByRole("alert")).toBeNull();
   expect(calls).toBe(2);
 });
+
+it("ASK-112: a used or expired question back says so, and offers no new try", async () => {
+  server.use(http.post("/api/clarify", () => HttpResponse.json({ detail: "invalid_clarify_state" }, { status: 403 })));
+  const { user } = renderApp("#ask");
+  await user.type(await box(), "Show sales for North last month{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Units sold" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This question can no longer be answered. Ask again.");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Units sold" })).toBeDisabled();
+});
