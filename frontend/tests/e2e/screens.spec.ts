@@ -38,15 +38,50 @@ for (const [size, viewport] of Object.entries(sizes))
       test("Ask page and an answer", async ({ page }) => {
         await expect(page.getByRole("heading", { name: "What would you like to know?" })).toBeVisible();
         // The reset must not win over the design (order of the CSS layers).
-        const example = page.getByRole("button", { name: "Net sales by region" });
+        const example = page.getByRole("button", { name: "Net sales by region", exact: true });
         await expect(example).toHaveCSS("border-top-width", "1px");
         await expect(example).not.toHaveCSS("padding-left", "0px");
         await check(page, `${size}-${style}-ask`);
         await page.getByLabel("Your question").fill("How were net sales in November?");
         await page.keyboard.press("Enter");
+        await expect(page.getByText("Reading your question")).toBeVisible();
+        await page.getByRole("button", { name: "Show answer" }).click();
+        await expect(page.getByText("Writing the text")).toBeVisible();
         await expect(page.getByRole("heading", { level: 1, name: /Net sales fell/ })).toBeVisible();
         await expect(page.locator("svg text").first()).toBeVisible();
         await check(page, `${size}-${style}-answer`);
+      });
+      test("old chat, conversations and evidence", async ({ page }) => {
+        await page.goto("/#chat/c-1");
+        await expect(page.getByRole("heading", { name: "Answer 25: €25,000" })).toBeInViewport();
+        // CNV-6: older turns come above, and what the user reads stays in its place.
+        const read = page.getByText("Question 16", { exact: true });
+        for (const [first, next] of [["Question 16", "Question 6"], ["Question 6", "Question 1"]] as const) {
+          const mark = page.getByText(first, { exact: true });
+          await mark.evaluate((el) => { window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 400); });
+          const before = await mark.evaluate((el) => el.getBoundingClientRect().top);
+          await expect(page.getByText(next, { exact: true })).toBeAttached();
+          const after = await mark.evaluate((el) => el.getBoundingClientRect().top);
+          expect(Math.abs(after - before), first + " stays in its place").toBeLessThan(3);
+        }
+        await expect(page.getByRole("button", { name: "Show older questions" })).toHaveCount(0);
+        await expect(read).toHaveCount(1);
+        await page.goto("/#chat/c-2");
+        await expect(page.getByText("You no longer have access to this answer.")).toBeVisible();
+        await check(page, `${size}-${style}-old-chat`);
+        await page.getByRole("button", { name: "Evidence" }).click();
+        await page.getByLabel("Choose the answer").selectOption({ index: 0 });
+        await page.getByText("Calculate the result").click();
+        await expect(page.getByText("SUM(s.net_amount)", { exact: true })).toBeVisible();
+        await check(page, `${size}-${style}-evidence`);
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Control+k");
+        await expect(page.getByRole("dialog", { name: "Conversations" }).getByText("Orders in week 1", { exact: true })).toBeVisible();
+        await check(page, `${size}-${style}-drawer`);
+        await page.getByRole("button", { name: "Open full history" }).click();
+        await expect(page.getByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
+        await expect(page.getByText("Orders in week 1", { exact: true })).toBeVisible();
+        await check(page, `${size}-${style}-conversations`);
       });
       test("21 cases", async ({ page }) => {
         test.setTimeout(90_000);
@@ -67,6 +102,12 @@ for (const [size, viewport] of Object.entries(sizes))
       });
     });
   }
+
+test("the page has an icon", async ({ page, request }) => {
+  await page.goto("/");
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  expect((await request.get(icon ?? "/none")).headers()["content-type"]).toContain("image/svg+xml");
+});
 
 test("token screen", async ({ page }) => {
   await page.setViewportSize(sizes.phone);

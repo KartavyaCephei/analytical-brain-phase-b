@@ -17,7 +17,7 @@ export function History() {
   const [savedOnly, setSavedOnly] = useState(false);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <HistoryRail items={conversations.items} current="c-1" open={nothing} openAll={nothing} />
+      <HistoryRail items={conversations.items} current="c-1" open={nothing} find={nothing} openAll={nothing} />
       <Conversations
         list={conversations}
         search={search}

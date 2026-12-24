@@ -30,8 +30,10 @@ async function errorCode(response: Response): Promise<string> {
   return "internal_error";
 }
 
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
 /** On 401 the token screen opens, the request waits for the new token and is sent again. */
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call(method: Method, path: string, body?: unknown): Promise<Response> {
   let { token } = useAuth.getState();
   if (useAuth.getState().needed) token = await useAuth.getState().renew(token);
   for (;;) {
@@ -53,17 +55,79 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
       continue;
     }
     if (!response.ok) throw new ApiError(response.status, await errorCode(response));
-    try {
-      return (await response.json()) as T;
-    } catch {
-      throw new ApiError(response.status, "internal_error");
-    }
+    return response;
   }
+}
+
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const response = await call(method, path, body);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(response.status, "internal_error");
+  }
+}
+
+/** A line of the progress of a turn (step 13). */
+export type StreamLine = Schemas[
+  | "AcceptedLine"
+  | "InterpretedLine"
+  | "RecordsLine"
+  | "ChartLine"
+  | "CheckingLine"
+  | "CheckedLine"
+  | "DoneLine"
+  | "ErrorLine"];
+
+/**
+ * One JSON object per line; `done` has the answer (PRG-6). A stream that ends without `done` or `error` is
+ * "stream_broken". The question is never sent again from here: the server goes on with it and stores it (PRG-7).
+ */
+async function stream(path: string, body: unknown, onLine: (line: StreamLine) => void): Promise<Schemas["TurnResponse"]> {
+  const response = await call("POST", path, body);
+  const broken = () => new ApiError(0, "stream_broken");
+  if (!response.body) throw broken();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const chunk = await reader.read().catch(() => {
+      throw broken();
+    });
+    rest += chunk.done ? decoder.decode() + "\n" : decoder.decode(chunk.value, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop() ?? "";
+    for (const text of lines) {
+      if (!text.trim()) continue;
+      let line: StreamLine;
+      try {
+        line = JSON.parse(text) as StreamLine;
+      } catch {
+        throw broken();
+      }
+      if (line.type === "done") return line.response;
+      if (line.type === "error") throw new ApiError(0, line.code);
+      onLine(line);
+    }
+    if (chunk.done) throw broken();
+  }
+}
+
+const chatPath = (id: string) => "/conversations/" + encodeURIComponent(id);
+function query(values: Record<string, string | undefined>): string {
+  const text = new URLSearchParams(Object.entries(values).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString();
+  return text && "?" + text;
 }
 
 export const api = {
   me: () => request<Schemas["MeReply"]>("GET", "/me"),
-  ask: (body: Schemas["AskBody"]) => request<Schemas["TurnResponse"]>("POST", "/ask", body),
-  clarify: (body: Schemas["ClarifyBody"]) => request<Schemas["TurnResponse"]>("POST", "/clarify", body),
+  ask: (body: Schemas["AskBody"], onLine: (line: StreamLine) => void) => stream("/ask/stream", body, onLine),
+  clarify: (body: Schemas["ClarifyBody"], onLine: (line: StreamLine) => void) => stream("/clarify/stream", body, onLine),
+  evidence: (turnId: string) => request<Schemas["EvidenceReply"]>("GET", "/turns/" + encodeURIComponent(turnId) + "/evidence"),
+  conversations: (find: { q?: string; saved?: boolean; cursor?: string }) =>
+    request<Schemas["ConversationList"]>("GET", "/conversations" + query({ q: find.q, saved: find.saved ? "true" : "", cursor: find.cursor })),
+  turns: (id: string, beforeSeq?: number) =>
+    request<Schemas["ConversationTurns"]>("GET", chatPath(id) + "/turns" + query({ before_seq: beforeSeq?.toString() })),
+  save: (id: string, saved: boolean) => request<Schemas["Saved"]>("PUT", chatPath(id) + "/saved", { saved }),
   verdict: (body: Schemas["VerdictBody"]) => request<unknown>("POST", "/verdict", body),
 };
