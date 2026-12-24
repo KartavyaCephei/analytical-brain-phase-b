@@ -1,79 +1,55 @@
 # Step 16 (server): dashboards and watchlist
 
-24 Dec 2026, Dev 2. Branch `items-16`, from `onboarding-items` at `501b54c`.
-State: **the failing tests are ready for the review of the lead. No product code is written.**
+24 Dec 2026, Dev 2. Branch `items-16`, base `onboarding-items` at `501b54c` (not merged with a newer version, as asked).
+State: **built. Ready for the review of the lead.**
 
 ## 1. Tests
 
-| File | Functions | Cases | Result |
-|---|---|---|---|
-| `tests/test_ui_boards.py` | 25 | 58 | 58 failed |
-| `tests/test_ui_watch.py` | 23 | 74 | 74 failed |
-| **Total** | **48** | **132** | **132 failed, 0 setup errors, 28 s** |
+| Run | Result |
+|---|---|
+| `tests/test_ui_boards.py` | 73 passed |
+| `tests/test_ui_watch.py` | 89 passed |
+| All of `test_ui_*`, `test_step7_api*`, `test_step6_delete_tenant`, and also `test_step0_platform`, in one run | **314 passed**, 0 failed, 274 s |
 
-Before this work, `tests/test_ui_seam.py`: 32 passed. The other old tests were not run. No old file is changed.
+- The parts ran one after the other, not at the same time: the lock of the test database allows one run.
+- The full suite of the repository was not run.
 
-Failing output, grouped:
+- Before the build, with your changes in the tests: boards 61 failed and 5 passed (row security and "delete a client": the tables were there already); watchlist 87 failed and 2 passed (the same reason). No setup errors.
+- One test of the watchlist uses the real engine and gateway and compares with hand-written SQL: a limited user gets the value of the limited rows.
+- Changed old files: `phase_b/api/app.py` (list of routers) and `tests/test_step6_delete_tenant.py` (lists of tables). No other old file.
 
-```
-uv run pytest tests/test_ui_boards.py tests/test_ui_watch.py -q --tb=line
-     71 E   AssertionError: (404, '{"detail":"Not Found"}')
-     53 E   AssertionError: {"detail":"Not Found"}
-      1 E   AssertionError: assert (404, {'detail': 'Not Found'}) == (401, {'detai...nauthorized'})
-      3 E   Failed: table phase_b.boards is absent
-      2 E   Failed: table phase_b.user_preferences is absent
-      2 E   Failed: table phase_b.watch_rules is absent
-132 failed in 28.43s
-```
+## 2. What is built
 
-- `Not Found` is the reply of the web framework for a route that does not exist. Ours is `not_found`, so a missing route cannot pass a 404 test.
-- The tests are not yet proved against working code. That happens in the build.
+| File | Content |
+|---|---|
+| `db/migrations/016_boards_watch.sql` | `boards`, `user_preferences`, `watch_rules`; forced row security with tenant and user |
+| `contracts/ui_pages.py` | Requests and replies |
+| `db/boards.py`, `db/watch.py` | Storage. The writes of one user run one after the other (a lock in the transaction) |
+| `flow/watch.py` | What a user may watch; value, state, difference, bar. One function writes numbers (`_text`), one converts percent (`_from_typed`) |
+| `api/routes_boards.py`, `api/routes_watch.py` | The routes |
 
-What they cover:
-- **Boards:** DSH-1, DSH-2, DSH-6, DSH-7, and the server part of DSH-3 and DSH-4.
-- **Watchlist:** DSH-8 to DSH-12. One test uses the real engine and gateway, and compares with hand-written SQL.
-- **Both:** UI-1, UI-4, UI-8, UI-9, UI-12 to UI-15; row security in the database; creates at the same time at the limit; "delete a client". Boards also: four saves at the same time with one revision.
-- **Not on the server, so not tested here:** DSH-5 (filters are in the URL) and DSH-13 (hidden button).
+All your answers and changes are built and tested.
 
-## 2. Questions for the lead
+## 3. Connection points for the lead
 
-| # | Question | What the tests expect now |
-|---|---|---|
-| 1 | **Delete a dashboard.** Q-4 says "add delete for dashboards (and their views)". The routes of 6.2 have no delete, and section 9 says "no button". Without it, a user with 50 boards cannot make a new one. Do we build `DELETE /boards/{id}`? | No route, no test |
-| 2 | **Rule that is not available now.** `GET /watch-rules` must not show its name and limit. We send `null` for area, measure, value, limit and their texts. The screen of Dev 4 has these fields as "always there". Is `null` right? Then Dev 4 must change the types | `null` |
-| 3 | **Several areas.** The screen has one list of values for all measures. Two areas can have different ranking dimensions. Can each measure in `options` get its own `scope_label` and `scopes`? | One list, as the screen has now |
-| 4 | **Measure with the unit `pct`.** Our texts treat `pct` as a fraction (0.12 is "12%"). Does the user type 12 or 0.12? | Not tested |
-| 5 | **A view of a saved tile is gone later.** May the user still save the board with this tile? What does the preview show? Our proposal: a tile that is already on the board may stay; the preview shows an empty title, as in the sample data of Dev 4 | Not tested |
-| 6 | **Values for `scopes`.** `GET /watch-rules` must run no query, so the values come from the stored value index. A dimension with live lookup has no stored values. Is an empty list right there? | Only an indexed dimension is tested |
-| 7 | **`scripts/export_ui_schema.py`** makes the types of the frontend, but does not read `contracts/ui_pages.py`. It is not in our list of files. Will you add it? | Not tested |
+| Function | Notes |
+|---|---|
+| `routes_boards.titles_of(ctx, view_ids) -> dict[str, str]` | On create and save it is called inside the transaction, with the ids of new tiles only, and must open its own connection. Until connected: no view is known |
+| `routes_boards.drop_views(conn, ctx, view_ids)` | In the transaction of the delete. Gets no `std:` id. An `x:` id is passed on, because your answer names only `std:` |
+| `routes_watch.run_plan(ctx, plan) -> float or None` | `plan` is a `PlannedSubQuestion`. It must go through B6 (`resolve_ir`), as in the test with the real engine. A percentage is a fraction (0.12). Until connected: each rule is `unavailable` |
+| `flow/watch.py`, `_text` | The place for `flow/number_text.py` |
 
-## 3. Choices that we made
+If a single view can be deleted later (not only with its board), that delete must take the same lock (`db/boards._one_writer`). Else a view can go between the check and the save.
 
-**Boards**
-- A missing view in a tile, a repeated `tile_id`, a wrong `chart_kind` and a title of 51 characters: 422 `invalid_request`. 13 tiles or a 51st board: 422 `limit_reached`.
-- The first `revision` is 1. The list shows the newest edit first.
-- `edited_text` is "Edited Mar 10, 2025": date in the locale and the time zone of the client. The sample data of Dev 4 has "Edited 22 Dec".
-- Un-pinning a board that is not pinned changes nothing.
-- The stored row has `schema_version` (UI-14).
-
-**Watchlist**
-- "Above" is triggered when value > limit; "below" when value < limit.
-- The bar has the length 1.1 x the larger of value and limit, as in the design. Positions are 0 to 1, as in the sample data of Dev 4. A negative number, or two zeros: no bar.
-- `difference_text` is value minus limit with a sign: "+200 unit_a". `limit_text` and `value_text` follow `text_repair.number_text` (UI-2). `flow/number_text.py` is not in this branch yet.
-- A run that fails gives `unavailable`. No result gives `no_data` with the "no value" text of the model.
-- A hidden thing and a thing that is gone give the same message.
-- `scope_label` without a value is "All".
-
-**Connection points for the lead**
-- `routes_boards.title_of(ctx, view_id) -> str | None`
-- `routes_watch.run_plan(ctx, plan) -> float | None`; `plan` is a `PlannedSubQuestion` with one query plan (last 30 complete days). `flow/watch.py` gets it as an argument.
-- Until they are connected: `title_of` gives None (each view is unknown), and `run_plan` fails (each rule is `unavailable`).
-
-## 4. Notes for the build
-- `Api.handle` always answers 200 with a JSON body. 201 and an empty 204 must be made in our route files, because `api/common.py` is not ours.
-- The migration needs new entries in the table lists of `tests/test_step6_delete_tenant.py`. We add them together with the migration.
-- A role without row grants does not give 403: B1 refuses only a user without a known role (amendment 6). The 403 tests use an unknown role.
+## 4. Questions and open points
+1. **Limits from 10,000 up are shown short.** `number_text` writes 95,250 as "95.25 K". The sample data of Dev 4 shows "€95,000". For a limit that the user typed, the full number is clearer. Shall `limit_text` be the full number?
+2. **`unit_label` of money** is the code ("USD"), as in the sample data of Dev 4. The texts show the symbol ("$").
+3. **`negative_format: parentheses`** of a client is not used: `number_text` does not use it either.
+4. **A failed run** has the message "This rule could not be checked now." Hidden and gone have "This rule is not available. You can delete it."
+5. **NUL character** in an id or a title gave 500 in the first build. Now: 404 in an address, 422 in a body. The other routes of the API with an id in the address may have the same fault; not checked.
+6. A removed tile (a save, not a delete of the board) leaves its saved view in the table of step 15. Your answer names only the delete of a board.
 
 ## 5. Which model did what
-- **Sonnet:** the route tests of both files.
-- **Opus:** the brief, the tests of row security, saves at the same time and "delete a client", the review, the test runs, this file.
+- **Sonnet:** the changes in the route tests, `routes_boards.py`, `routes_watch.py`, `flow/watch.py`, `db/watch.py`.
+- **Opus:** migration, contracts, `db/boards.py` (save with a revision, delete, limit), the tests of row security and of saves at the same time, the two corrections after the build (view check inside the transaction, NUL), the review, this file.
+- **Haiku:** not used. The test runs were single commands.

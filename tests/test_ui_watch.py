@@ -31,6 +31,7 @@ AREA, AREA_Z = "view_a", "view_z"
 A, RATIO, B = "events_a.measure_a", "events_a.ratio_a", "events_a.measure_b"
 REGION = "events_a.region_code"
 NOT_OFFERED = "event_items_a.measure_c"
+SHARE, MONEY, MIXED = "events_a.share_a", "events_a.money_a", "events_a.mixed_a"
 ROLE_BLIND = "role_no_measure_a"        # all rows, measure_a blocked
 ROLE_ONE_AREA = "role_one_area"         # all rows, view_a only
 ROLE_UNKNOWN = "role_not_in_the_model"  # B1 refuses: zero grants
@@ -58,6 +59,23 @@ def _mutate(dsn):
     return mutate
 
 
+def _units(dsn):
+    """One more world: a percentage, an amount of money and a number whose unit only its rows say."""
+    def mutate(doc):
+        _mutate(dsn)(doc)
+        metrics = h.dataset(doc, "events_a")["metrics"]
+        for name, sql, ext in (("share_a", "SUM(qty_a) / NULLIF(SUM(amount_a), 0)",
+                                {"unit": "pct", "additivity": "non_additive"}),
+                               ("money_a", "SUM(amount_a)", {"unit": "USD", "additivity": "additive"}),
+                               ("mixed_a", "SUM(amount_a)", {"unit_column": "region_code", "additivity": "additive"})):
+            metrics.append({"name": name, "expression": {"sql": sql}, "datatype": "Decimal",
+                            "nonportable_extensions": [{"vendor_name": "CEPHEI", "data": ext}]})
+        view = h.views(doc)[0]
+        view["measures"] += [SHARE, MONEY, MIXED]
+        view["ext"]["default_kpis"] += [SHARE, MONEY, MIXED]
+    return mutate
+
+
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     ui.auth_env(monkeypatch)
@@ -71,6 +89,11 @@ def keys():
 @pytest.fixture(scope="module")
 def world(pb_db, fixture_alpha):
     return ui.make_world(fixture_alpha, pb_db, _mutate(fixture_alpha))
+
+
+@pytest.fixture(scope="module")
+def units(pb_db, fixture_alpha):
+    return ui.make_world(fixture_alpha, pb_db, _units(fixture_alpha))
 
 
 # ================================================================ helpers
@@ -167,6 +190,14 @@ def assert_unavailable(entry) -> str:
     return entry["message"]
 
 
+def areas(listing) -> dict:
+    return {a["area"]: a for a in listing["options"]["areas"]}
+
+
+def codes(*numbers) -> list[dict]:
+    return [{"value": f"code_{i}", "label": f"code_{i}"} for i in numbers]
+
+
 def assert_hollow(got, made):
     assert got["rule_id"] == made["rule_id"]
     assert {k: got[k] for k in NULLABLE} == dict.fromkeys(NULLABLE)
@@ -201,27 +232,27 @@ def test_a_rule_is_created_listed_changed_and_deleted_without_a_query(user, monk
 
 
 def test_the_options_offer_main_and_default_measures_once_and_the_ranking_values(user, monkeypatch):
-    """DSH-9, UI-9: each offered measure once, with label and unit; the values of the ranking dimension."""
+    """DSH-9, UI-9: each offered measure once, with label and unit; per area the values of its ranking dimension."""
     run = Run(monkeypatch)
     got = user.listing()
     assert got["rules"] == []
     options = got["options"]
+    assert set(options) == {"measures", "areas"}
     assert sorted(options["measures"], key=lambda m: (m["area"], m["measure"])) == [
         {"area": AREA, "measure": A, "label": "Measure a", "unit_label": "unit_a"},
         {"area": AREA, "measure": RATIO, "label": "Shown ratio", "unit_label": "unit_a"},
         {"area": AREA_Z, "measure": B, "label": "Measure b", "unit_label": "unit_a"}]
-    assert options["scope_label"] == "Region code"
-    assert sorted(options["scopes"], key=lambda s: s["value"]) == [
-        {"value": f"code_{i}", "label": f"code_{i}"} for i in range(1, 6)]
+    assert len(options["areas"]) == 2
+    assert areas(got) == {AREA: {"area": AREA, "scope_label": "Region code", "scopes": codes(1, 2, 3, 4, 5)},
+                          AREA_Z: {"area": AREA_Z, "scope_label": None, "scopes": []}}
     assert run.calls == []
 
 
-@pytest.mark.parametrize("role,values", [(w4.ROLE_G, ["code_1"]), ("role_a", ["code_1", "code_2"])])
+@pytest.mark.parametrize("role,values", [(w4.ROLE_G, (1,)), ("role_a", (1, 2))])
 def test_a_restricted_role_is_offered_only_its_values(user, monkeypatch, role, values):
     """DSH-9, UI-9."""
     Run(monkeypatch)
-    scopes = user.as_role(role).listing()["options"]["scopes"]
-    assert sorted(s["value"] for s in scopes) == values and sorted(s["label"] for s in scopes) == values
+    assert areas(user.as_role(role).listing())[AREA]["scopes"] == codes(*values)
 
 
 def test_a_hidden_measure_and_area_are_not_offered(user, monkeypatch):
@@ -230,8 +261,8 @@ def test_a_hidden_measure_and_area_are_not_offered(user, monkeypatch):
     offered = {(m["area"], m["measure"]) for m in user.listing()["options"]["measures"]}
     assert {(AREA, A), (AREA_Z, B)} <= offered                                                   # control
     assert A not in {m["measure"] for m in user.as_role(ROLE_BLIND).listing()["options"]["measures"]}
-    areas = {m["area"] for m in user.as_role(ROLE_ONE_AREA).listing()["options"]["measures"]}
-    assert areas == {AREA}
+    got = user.as_role(ROLE_ONE_AREA).listing()
+    assert {m["area"] for m in got["options"]["measures"]} == {AREA} and set(areas(got)) == {AREA}
 
 
 # ================================================================ check: the plan, states, texts, positions
@@ -312,6 +343,59 @@ def test_texts_follow_the_locale_of_the_tenant(pb_db, fixture_alpha, keys, monke
     assert (entry["value_text"], entry["difference_text"]) == ("1.234,5 unit_a", "+234,5 unit_a")
 
 
+@pytest.mark.parametrize("above,value,limit,state,value_text,difference,positions", [
+    (True, 0.15, 12, "triggered", "15%", "+3 pp", (0.909091, 0.727273)),
+    (True, 0.09, 12, "within", "9%", "-3 pp", (0.681818, 0.909091)),
+    (True, 0.12, 12, "within", "12%", "0 pp", (0.909091, 0.909091)),
+    (True, 0.07, 7, "within", "7%", "0 pp", (0.909091, 0.909091)),
+    (False, 0.07, 7, "within", "7%", "0 pp", (0.909091, 0.909091))])
+def test_a_percentage_is_typed_as_shown_and_compared_without_a_float_error(units, pb_db, keys, monkeypatch, above,
+                                                                          value, limit, state, value_text,
+                                                                          difference, positions):
+    """DSH-9, DSH-11: the user types 12 for 12 %; our values are fractions; differences in percentage points."""
+    Run(monkeypatch, value)
+    user = User(_client(units, pb_db, keys), units, keys)
+    made = user.add(SHARE, limit, above=above)
+    assert (made["limit"], made["limit_text"], made["unit_label"]) == (limit, f"{limit}%", "%")
+    assert user.listing()["rules"] == [made]
+    entry, = user.check()["rules"]
+    assert (entry["state"], entry["value_text"], entry["difference_text"]) == (state, value_text, difference)
+    assert (entry["value_position"], entry["limit_position"]) == tuple(map(pos, positions))
+
+
+@pytest.mark.parametrize("value,limit,value_text,limit_text,difference", [
+    (300, 100, "$300", "$100", "+$200"), (100, 300, "$100", "$300", "-$200"),
+    (-5, 100, "-$5", "$100", "-$105"), (100, -5, "$100", "-$5", "+$105"), (100, 100, "$100", "$100", "$0")])
+def test_the_sign_stands_before_the_currency_symbol(units, pb_db, keys, monkeypatch, value, limit, value_text,
+                                                    limit_text, difference):
+    """DSH-9, DSH-11, UI-1."""
+    Run(monkeypatch, float(value))
+    user = User(_client(units, pb_db, keys), units, keys)
+    assert user.add(MONEY, limit)["limit_text"] == limit_text
+    entry, = user.check()["rules"]
+    assert (entry["value_text"], entry["difference_text"]) == (value_text, difference)
+
+
+def test_units_of_the_options_and_of_a_measure_without_a_fixed_unit(units, pb_db, keys, monkeypatch):
+    """DSH-9: "%" for a percentage, the code for money, "" when only the rows say the unit."""
+    Run(monkeypatch, 5.0)
+    user = User(_client(units, pb_db, keys), units, keys)
+    labels = {m["measure"]: m["unit_label"] for m in user.listing()["options"]["measures"]}
+    assert (labels[SHARE], labels[MONEY], labels[MIXED]) == ("%", "USD", "")
+    made = user.add(MIXED, 10)
+    assert (made["limit_text"], made["unit_label"]) == ("10", "")
+    assert user.check()["rules"][0]["value_text"] == "5"
+
+
+def test_a_very_large_limit_does_not_break_the_list(user, monkeypatch):
+    """DSH-9: any finite limit that is accepted can be shown."""
+    Run(monkeypatch, 1.0)
+    made = user.add(A, 1e40)
+    assert made["limit"] == 1e40 and made["limit_text"].endswith(" unit_a")
+    assert user.listing()["rules"] == [made]
+    assert user.check()["rules"][0]["state"] == "within"
+
+
 def test_no_data_is_never_shown_as_zero(user, monkeypatch):
     """DSH-11, DSH-12, UI-4: an unknown value is not 0, has no position and does not count."""
     run = Run(monkeypatch, None)
@@ -381,12 +465,65 @@ def test_a_rule_on_a_hidden_thing_shows_nothing_and_runs_nothing(user, monkeypat
     assert result["outside_count"] == 0 and run.calls == []
 
     hidden = [*secrets, "4321", "4,321", "8765", "8,765"]
-    got["options"].pop("scopes")                 # a blind role still sees code_3 there, as a value of its own
+    for one in got["options"]["areas"]:
+        one.pop("scopes")                        # a blind role still sees code_3 there, as a value of its own
     for text in (json.dumps(got), checked.text):
         text = text.replace(made["rule_id"], "ID")
         assert [s for s in hidden if s in text] == []
     assert ok(other.call("DELETE", f"/watch-rules/{made['rule_id']}"), 204) == b""
     assert user.listing()["rules"] == []
+
+
+def test_a_paused_rule_on_a_hidden_thing_is_unavailable(user, monkeypatch):
+    """DSH-12: not "paused", and no query."""
+    run = Run(monkeypatch, 500.0)
+    user.add(A, 100, enabled=False)
+    state_only(user.check()["rules"][0], "paused")                                              # control
+    assert_unavailable(user.as_role(ROLE_BLIND).check()["rules"][0])
+    assert run.calls == []
+
+
+def _next_version(fixture_alpha, pb_db, world, change) -> None:
+    fx = _fx(fixture_alpha)
+    doc = w4.doc_of(fx)
+    _mutate(fixture_alpha)(doc)
+    change(doc)
+    new = w4.publish_doc(fx, pb_db, doc, tenant=world.tenant, index=True)
+    w4.release_version(pb_db, world.tenant, world.version, new.version)
+
+
+def test_a_measure_that_is_no_longer_offered_still_runs(pb_db, fixture_alpha, keys, monkeypatch):
+    """DSH-9, DSH-12: it left the default KPIs but is still in the area; a change needs an offered measure."""
+    world = ui.make_world(fixture_alpha, pb_db, _mutate(fixture_alpha))
+    user = User(_client(world, pb_db, keys), world, keys)
+    run = Run(monkeypatch, 500.0)
+    made = user.add(RATIO, 100)
+    _next_version(fixture_alpha, pb_db, world, lambda doc: h.views(doc)[0]["ext"].update(default_kpis=[A]))
+
+    got = user.listing()
+    assert got["rules"] == [made]
+    assert RATIO not in {m["measure"] for m in got["options"]["measures"]}
+    entry, = user.check()["rules"]
+    assert (entry["state"], entry["value_text"]) == ("triggered", "500 unit_a") and len(run.calls) == 1
+    path = f"/watch-rules/{made['rule_id']}"
+    refused(user.call("PUT", path, rule(RATIO, 100)), 422, "invalid_request")
+    assert user.listing()["rules"] == [made]
+    ok(user.call("PUT", path, rule(A, 100)))                                                   # control
+
+
+def test_a_ranking_dimension_with_live_lookup_offers_no_values(pb_db, fixture_alpha, keys, monkeypatch):
+    """DSH-9: its label and an empty list; a rule with a value is refused, one without works."""
+    def live(doc):
+        _mutate(fixture_alpha)(doc)
+        h.dim_ext(doc, "events_a", "region_code")["lookup_mode"] = "live"
+
+    world = ui.make_world(fixture_alpha, pb_db, live)
+    user = User(_client(world, pb_db, keys), world, keys)
+    Run(monkeypatch, 500.0)
+    assert areas(user.listing())[AREA] == {"area": AREA, "scope_label": "Region code", "scopes": []}
+    refused(user.call("POST", "/watch-rules", rule(A, 100, scope="code_1")), 422, "invalid_request")
+    user.add(A, 100)                                                                            # control
+    assert user.check()["rules"][0]["state"] == "triggered"
 
 
 def test_hidden_and_gone_give_the_same_state_and_message(pb_db, fixture_alpha, keys, monkeypatch):
@@ -417,7 +554,7 @@ def test_hidden_and_gone_give_the_same_state_and_message(pb_db, fixture_alpha, k
     for made in gone:
         assert_hollow(by_id[made["rule_id"]], made)
     assert by_id[kept["rule_id"]] == kept
-    assert got["options"]["scope_label"] is None and got["options"]["scopes"] == []
+    assert got["options"]["areas"] == [{"area": AREA, "scope_label": None, "scopes": []}]
     result = user.check()
     states = {r["rule_id"]: r for r in result["rules"]}
     assert {assert_unavailable(states[m["rule_id"]]) for m in gone} == messages
@@ -481,7 +618,7 @@ def test_the_rules_of_another_user_do_not_exist(user, client, world, keys, monke
     run = Run(monkeypatch, 500.0)
     made = user.add(A, 100)
     other = User(client, world, keys)
-    for rule_id in (made["rule_id"], str(uuid.uuid4()), "nothing"):
+    for rule_id in (made["rule_id"], str(uuid.uuid4()), "nothing", "a%00b"):
         refused(other.call("PUT", f"/watch-rules/{rule_id}", rule(A, 1)), 404, "not_found")
         refused(other.call("DELETE", f"/watch-rules/{rule_id}"), 404, "not_found")
     assert other.listing()["rules"] == []

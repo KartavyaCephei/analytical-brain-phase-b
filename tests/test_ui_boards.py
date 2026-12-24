@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from importlib.util import find_spec
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -17,7 +17,7 @@ from tests.fixtures import helpers as h
 
 ROLE_UNKNOWN = "role_not_in_the_model"       # B1 refuses it: zero grant roles
 UNKNOWN = "00000000-0000-0000-0000-000000000000"
-TITLES = {"v_a": "First view", "v_b": "Second view", "v_c": "Third view"}
+TITLES = {"v_a": "First view", "v_b": "Second view", "v_c": "Third view", "std:kpi": "Standard view"}
 KINDS = ["kpi_card", "line", "bar_h", "bar_grouped", "bar_diverging", "donut", "stacked_bar", "treemap", "heatmap",
          "scatter"]
 ROUTES = {          # name: (method, path, body or None, status of success)
@@ -27,6 +27,7 @@ ROUTES = {          # name: (method, path, body or None, status of success)
     "save": ("PUT", "/boards/{id}", {"title": "Renamed", "tiles": [], "revision": 1}, 200),
     "pin": ("PUT", "/boards/{id}/pin", {"pinned": True}, 200),
     "start": ("PUT", "/preferences/start-page", {"board_id": "{id}"}, 200),
+    "delete": ("DELETE", "/boards/{id}", None, 204),
 }
 
 
@@ -36,15 +37,18 @@ def _env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _titles(monkeypatch):
-    """The hook title_of: three standard views, and one own view "own_<user id>" per user."""
-    if find_spec("phase_b.api.routes_boards") is None:
-        return                          # the HTTP tests then fail on their own status assert
+def views(monkeypatch):
+    """The hook titles_of: the views of TITLES and one own view "own_<user id>" per user. `calls` holds the ids of each
+    call; an id in `gone` is a view that no longer exists."""
+    seen = SimpleNamespace(calls=[], gone=set())
 
-    def title_of(ctx, view_id):
-        return "Own view" if view_id == f"own_{ctx.user.user_id}" else TITLES.get(view_id)
+    def titles_of(ctx, view_ids):
+        seen.calls.append(list(view_ids))
+        known = TITLES | {f"own_{ctx.user.user_id}": "Own view"}
+        return {v: known[v] for v in view_ids if v in known and v not in seen.gone}
 
-    monkeypatch.setattr("phase_b.api.routes_boards.title_of", title_of)
+    monkeypatch.setattr("phase_b.api.routes_boards.titles_of", titles_of)
+    return seen
 
 
 @pytest.fixture(scope="module")
@@ -101,6 +105,9 @@ class User:
     def pin(self, board_id, pinned=True):
         return self.call("PUT", f"/boards/{board_id}/pin", {"pinned": pinned})
 
+    def delete(self, board_id):
+        return self.call("DELETE", f"/boards/{board_id}")
+
     def start(self, board_id):
         return self.call("PUT", "/preferences/start-page", {"board_id": board_id})
 
@@ -121,6 +128,9 @@ def user2(client, world, keys):
 
 def ok(resp, status=200):
     assert resp.status_code == status, resp.text
+    if status == 204:
+        assert resp.content == b""
+        return None
     return resp.json()
 
 
@@ -196,7 +206,7 @@ def test_a_save_with_an_old_revision_is_a_conflict_and_changes_nothing(user, use
 
 
 def test_the_list_shows_count_and_the_first_two_views(user):
-    """DSH-1: block_count and preview (first two tiles, titles from title_of); no board gives an empty list."""
+    """DSH-1: block_count and preview (first two tiles, titles from titles_of); no board gives an empty list."""
     assert user.boards() == []
     full = user.create("Full", [tile("v_c"), tile(f"own_{user.uid}"), tile("v_a")])
     empty = user.create("Empty")
@@ -234,6 +244,126 @@ def test_edited_text_is_a_date_of_the_tenant(request, client, keys, admin_conn, 
     assert [b["edited_text"] for b in user.boards()] == [expected]
 
 
+def test_the_titles_are_asked_once_for_the_whole_list(user, views):
+    """DSH-1: one call of titles_of for a request, with each preview view once (not once per board or tile)."""
+    user.create("One", [tile("v_a"), tile("v_b"), tile(f"own_{user.uid}")])
+    user.create("Two", [tile("v_b"), tile("v_a")])
+    user.create("Three", [tile("v_c")])
+    views.calls.clear()
+    assert len(user.boards()) == 3
+    assert [sorted(c) for c in views.calls] == [["v_a", "v_b", "v_c"]]
+
+
+def test_a_tile_whose_view_is_gone_may_stay_but_cannot_be_added(user, views):
+    """DSH-3, DSH-7: a stored tile (same tile_id and view_id) is saved again; a new tile needs a view."""
+    old = {"tile_id": "a", "view_id": "v_a", "chart_kind": None, "wide": False}
+    bid = user.create("Has it", [old])["board_id"]
+    other = user.create("Other")["board_id"]
+    views.gone.add("v_a")
+    assert [b["preview"] for b in user.boards() if b["board_id"] == bid] == [[{"view_id": "v_a", "title": ""}]]
+    kept = ok(user.save(bid, 1, [old | {"wide": True}, tile("v_b")]))
+    assert kept["tiles"][0] == old | {"wide": True} and kept["revision"] == 2
+    for added in ([old, tile("v_a", tile_id="new")], [old, tile("v_a")], [old | {"view_id": "v_missing"}]):
+        refused(user.save(bid, 2, added), 422, "invalid_request")
+    refused(user.save(other, 1, [old]), 422, "invalid_request")
+    refused(user.call("POST", "/boards", {"title": "New", "tiles": [old]}), 422, "invalid_request")
+    assert user.get(bid) == kept and user.get(other)["tiles"] == []
+    views.gone.clear()                                        # control: the same requests succeed with the view
+    ok(user.save(other, 1, [old]))
+    ok(user.call("POST", "/boards", {"title": "New", "tiles": [old]}), 201)
+
+
+def test_a_new_view_is_checked_while_the_boards_of_the_user_are_locked(user, world, pb_db, monkeypatch):
+    """DSH-7: the check is in the transaction of the revision, so a delete of the view cannot come between them."""
+    free = []
+
+    def titles_of(ctx, view_ids):
+        with connect.connect_app(pb_db) as conn:
+            free.append(conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                                     (f"boards:{world.tenant}:{user.uid}",)).fetchone()[0])
+        return dict.fromkeys(view_ids, "View")
+
+    monkeypatch.setattr("phase_b.api.routes_boards.titles_of", titles_of)
+    bid = user.create(tiles=[tile("v_a")])["board_id"]
+    ok(user.save(bid, 1, [tile("v_b")]))
+    assert free == [False, False]
+    user.boards()
+    assert free == [False, False, True]                       # control: a list holds no lock
+
+
+@pytest.mark.parametrize("name", ["open", "save", "pin", "delete"])
+def test_a_nul_character_in_an_id_is_an_unknown_board(user, name):
+    """Spec 2.2: 404, not 500. In a body: 422 (BAD_BOARDS)."""
+    method, path, body, status = ROUTES[name]
+    refused(user.call(method, path.replace("{id}", "a%00b"), body), 404, "not_found")
+    bid = user.create()["board_id"]
+    ok(user.call(method, fill(path, bid), body), status)
+
+
+# ================================================================ delete
+@pytest.fixture
+def dropped(monkeypatch):
+    """A fake of the hook drop_views: (user id, ids) of each call."""
+    calls = []
+    monkeypatch.setattr("phase_b.api.routes_boards.drop_views",
+                        lambda conn, ctx, view_ids: calls.append((ctx.user.user_id, list(view_ids))))
+    return calls
+
+
+def test_a_deleted_board_is_gone(user):
+    """Q-4: 204 with an empty body; then 404, as for an unknown board; the other boards stay."""
+    bid, stays = user.create("Gone")["board_id"], user.create("Stays")["board_id"]
+    ok(user.delete(bid), 204)
+    refused(user.call("GET", f"/boards/{bid}"), 404, "not_found")
+    refused(user.delete(bid), 404, "not_found")
+    refused(user.delete(UNKNOWN), 404, "not_found")
+    assert [b["board_id"] for b in user.boards()] == [stays]
+
+
+def test_delete_resets_only_the_pin_and_start_page_of_that_board(user, world, admin_conn):
+    """Q-4: the pin and the start page are reset when they point to the deleted board, not otherwise."""
+    def stored():
+        return admin_conn.execute("SELECT pinned_board_id, start_board_id FROM phase_b.user_preferences "
+                                  "WHERE tenant_id = %s AND user_id = %s", (world.tenant, user.uid)).fetchone()
+
+    a, b, c = (user.create(t)["board_id"] for t in "ABC")
+    ok(user.pin(a))
+    ok(user.start(b))
+    ok(user.delete(c), 204)
+    assert stored() == (a, b) and user.flags() == {"A": (True, False), "B": (False, True)}
+    ok(user.delete(a), 204)
+    assert stored() == (None, b) and user.flags() == {"B": (False, True)}
+    ok(user.delete(b), 204)
+    assert stored() == (None, None)
+
+
+def test_delete_drops_the_views_that_no_other_board_of_the_user_uses(user, user2, dropped):
+    """Q-4: each view once; not a view of another board of this user, never a "std:" view; a board of another user does
+    not count."""
+    own = f"own_{user.uid}"
+    bid = user.create("Gone", [tile("v_a"), tile("v_b"), tile("v_b"), tile("std:kpi"), tile(own)])["board_id"]
+    user.create("Stays", [tile("v_a")])
+    user2.create("Theirs", [tile("v_b")])
+    ok(user.delete(bid), 204)
+    assert [(uid, sorted(ids)) for uid, ids in dropped] == [(user.uid, sorted([own, "v_b"]))]
+
+
+def test_when_the_views_cannot_be_dropped_nothing_is_deleted(user, monkeypatch):
+    """Q-4: drop_views runs in the transaction of the delete."""
+    def fail(conn, ctx, view_ids):
+        raise RuntimeError("no")
+
+    bid = user.create("Kept", [tile(tile_id="a")])["board_id"]
+    ok(user.pin(bid))
+    ok(user.start(bid))
+    before = user.get(bid)
+    with monkeypatch.context() as broken:
+        broken.setattr("phase_b.api.routes_boards.drop_views", fail)
+        refused(user.delete(bid), 500, "internal_error")
+    assert user.get(bid) == before and user.flags() == {"Kept": (True, True)}
+    ok(user.delete(bid), 204)                                 # control
+
+
 # ================================================================ pin and start page
 def test_one_board_is_pinned_per_user(user, user2):
     """DSH-1: pin B unpins A; un-pinning a board that is not pinned changes nothing; other users keep their pin."""
@@ -267,7 +397,7 @@ def test_the_start_page_is_set_replaced_and_reset(user):
 
 
 # ================================================================ rights
-@pytest.mark.parametrize("name", ["open", "save", "pin", "unpin", "start"])
+@pytest.mark.parametrize("name", ["open", "save", "pin", "unpin", "start", "delete"])
 def test_another_user_gets_the_same_404_as_for_an_unknown_board(user, user2, name):
     """DSH-7, UI-12: every route with a board id; nothing of the owner changes."""
     method, path, body, status = ROUTES["pin" if name == "unpin" else name]
@@ -296,7 +426,8 @@ def test_a_user_of_another_tenant_with_the_same_user_id_sees_nothing(client, wor
     ok(mine.pin(bid))
     before = mine.get(bid)
     assert twin.boards() == []
-    for resp in (twin.call("GET", f"/boards/{bid}"), twin.save(bid, 1, []), twin.pin(bid, False), twin.start(bid)):
+    for resp in (twin.call("GET", f"/boards/{bid}"), twin.save(bid, 1, []), twin.pin(bid, False), twin.start(bid),
+                 twin.delete(bid)):
         refused(resp, 404, "not_found")
     ok(twin.pin(twin.create("Twin")["board_id"]))
     assert mine.get(bid) == before and mine.flags() == {"Mine": (True, False)}
@@ -350,6 +481,8 @@ BAD_BOARDS = {          # name: change of the valid body {title, tiles}
     "unknown_view": {"tiles": [tile("v_missing")]},
     "view_of_another_user": {"tiles": [tile("own_somebody_else")]},
     "repeated_tile_id": {"tiles": [tile("v_a", tile_id="same"), tile("v_b", tile_id="same")]},
+    "nul_title": {"title": "a\x00b"},
+    "nul_tile_id": {"tiles": [tile(tile_id="a\x00b")]},
     "bad_chart_kind": {"tiles": [tile(chart_kind="pie")]},
 }
 
@@ -414,6 +547,9 @@ def test_the_51st_board_is_refused(user, user2):
     refused(user.call("POST", "/boards", {"title": "One too many"}), 422, "limit_reached")
     assert len(user.boards()) == 50
     user2.create("One too many")
+    ok(user.delete(user.boards()[0]["board_id"]), 204)          # a delete frees a place
+    user.create("One more")
+    assert len(user.boards()) == 50
 
 
 # ================================================================ the database itself: row security, two saves at once
